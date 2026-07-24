@@ -74,26 +74,37 @@ def process_split_plan(plan_file: Path):
 
         print(f"Chop: {clip_name}.mp4 ({start_tc} -> {end_tc})")
 
-        duration = max(0.0, end_seconds - start_seconds)
-        cmd = [
+        cmd_copy = [
             "ffmpeg",
             "-y",
             "-ss", str(start_seconds),
             "-i", str(main_video),
             "-t", str(duration),
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-crf", "18",
-            "-c:a", "aac",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
             str(output_file),
         ]
         
         try:
-            # Run silently or capture output
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-        except subprocess.CalledProcessError as e:
-            print(f"  ffmpeg failed for segment {idx + 1}: {e}")
-            continue
+            subprocess.run(cmd_copy, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        except subprocess.CalledProcessError:
+            cmd_reencode = [
+                "ffmpeg",
+                "-y",
+                "-ss", str(start_seconds),
+                "-i", str(main_video),
+                "-t", str(duration),
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "18",
+                "-c:a", "aac",
+                str(output_file),
+            ]
+            try:
+                subprocess.run(cmd_reencode, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            except subprocess.CalledProcessError as e:
+                print(f"  ffmpeg failed for segment {idx + 1}: {e}")
+                continue
 
         # Prepare metadata
         meta = {"tags": tags}

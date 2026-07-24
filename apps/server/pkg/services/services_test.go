@@ -2,6 +2,7 @@ package services
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -149,3 +150,26 @@ func TestSyncAndGetCachedMediaItems(t *testing.T) {
 		t.Fatalf("Expected 2 media items, got %d", len(items))
 	}
 }
+
+func TestChopVideoSegment(t *testing.T) {
+	tempDir := t.TempDir()
+	mainVideo := filepath.Join(tempDir, "main.mp4")
+	outputClip := filepath.Join(tempDir, "clip.mp4")
+
+	// Generate a 5s synthetic test video
+	cmd := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=duration=5:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", mainVideo)
+	if err := cmd.Run(); err != nil {
+		t.Skipf("Skipping ChopVideoSegment test because ffmpeg test video generation failed: %v", err)
+	}
+
+	err := ChopVideoSegment(mainVideo, 1.0, 3.0, outputClip)
+	if err != nil {
+		t.Fatalf("ChopVideoSegment failed: %v", err)
+	}
+
+	stat, err := os.Stat(outputClip)
+	if err != nil || stat.Size() == 0 {
+		t.Fatalf("Expected non-empty output clip at %s", outputClip)
+	}
+}
+

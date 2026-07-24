@@ -160,7 +160,7 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	return nil
 }
 
-// ChopVideoSegment slices a segment from a main video file into a clip file using x264/aac.
+// ChopVideoSegment slices a segment from a main video file into a clip file using stream copy (-c copy), with fallback to re-encoding.
 func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -169,7 +169,28 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 	if duration < 0 {
 		duration = 0
 	}
-	args := []string{
+
+	// Try stream copy first: near-zero CPU usage, instantaneous copy, 100% loss-free
+	copyArgs := []string{
+		"-y",
+		"-ss", fmt.Sprintf("%.3f", start),
+		"-i", mainVideoPath,
+		"-t", fmt.Sprintf("%.3f", duration),
+		"-c", "copy",
+		"-avoid_negative_ts", "make_zero",
+		outputPath,
+	}
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", copyArgs...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err == nil {
+		return nil
+	}
+
+	// Fallback to re-encoding if stream copy fails (e.g. non-seekable stream or codec container mismatch)
+	reencodeArgs := []string{
 		"-y",
 		"-ss", fmt.Sprintf("%.3f", start),
 		"-i", mainVideoPath,
@@ -181,15 +202,15 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		outputPath,
 	}
 
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	cmdReencode := exec.CommandContext(ctx, "ffmpeg", reencodeArgs...)
+	var stderrReencode bytes.Buffer
+	cmdReencode.Stderr = &stderrReencode
 
-	if err := cmd.Run(); err != nil {
+	if err := cmdReencode.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return fmt.Errorf("ffmpeg clip chopping timed out after 120s")
 		}
-		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderr.String())
+		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderrReencode.String())
 	}
 
 	return nil

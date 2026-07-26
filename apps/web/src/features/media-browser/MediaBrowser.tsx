@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ScannedMediaItem } from "@reference-vault/shared";
-import { scanMedia, deleteMedia, categorizeMedia, ApiError } from "../../lib/api";
+import { scanMedia, deleteMedia, categorizeMedia, ApiError, captureFrame } from "../../lib/api";
 
 // ─── Storage keys ─────────────────────────────────────────────────────────────
 const MEDIA_ROOT_KEY = "reference-vault.media-root";
@@ -183,6 +183,51 @@ function MediaCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
 
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [captureResult, setCaptureResult] = useState<string | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+
+  function togglePlayPause() {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play().catch(() => {});
+    } else {
+      videoRef.current.pause();
+    }
+  }
+
+  async function handleCaptureFrame() {
+    if (!videoRef.current) return;
+    setIsCapturing(true);
+    setCaptureError(null);
+    setCaptureResult(null);
+
+    if (!videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+
+    try {
+      const response = await captureFrame({
+        rootPath,
+        mediaPath: item.relativePath,
+        timestamp: videoRef.current.currentTime,
+      });
+      setCaptureResult(response.savedPath);
+      setTimeout(() => {
+        setCaptureResult(null);
+      }, 4000);
+    } catch (err) {
+      setCaptureError(err instanceof ApiError ? err.message : "Failed to capture frame.");
+      setTimeout(() => {
+        setCaptureError(null);
+      }, 5000);
+    } finally {
+      setIsCapturing(false);
+    }
+  }
+
   useEffect(() => {
     function handleResize() {
       setIsMobile(window.innerWidth <= 640);
@@ -312,12 +357,19 @@ function MediaCard({
       >
         {isVideo ? (
           <video
+            ref={videoRef}
             key={url}
             src={url}
             autoPlay
             loop
             muted={isMuted}
             playsInline
+            onPlay={() => setIsPaused(false)}
+            onPause={() => setIsPaused(true)}
+            onClick={(e) => {
+              e.stopPropagation();
+              togglePlayPause();
+            }}
             onLoadedMetadata={(e) => {
               const video = e.currentTarget;
               if (video.videoWidth && video.videoHeight) {
@@ -330,7 +382,10 @@ function MediaCard({
               setLoaded(false);
               setImgError(true);
             }}
-            style={mediaStyle}
+            style={{
+              ...mediaStyle,
+              cursor: "pointer",
+            }}
           />
         ) : (
           <img
@@ -353,6 +408,53 @@ function MediaCard({
             loading="eager"
             decoding="async"
           />
+        )}
+
+        {/* Frame Capture Toast / Feedback */}
+        {(captureResult || captureError || isCapturing) && (
+          <div
+            style={{
+              position: "absolute",
+              top: 20,
+              left: 20,
+              zIndex: 40,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "6px 12px",
+              borderRadius: 8,
+              background: captureError
+                ? "rgba(239, 68, 68, 0.25)"
+                : "rgba(16, 185, 129, 0.25)",
+              border: captureError
+                ? "1px solid rgba(239, 68, 68, 0.45)"
+                : "1px solid rgba(16, 185, 129, 0.45)",
+              color: captureError ? "#f87171" : "#34d399",
+              fontFamily: "monospace",
+              fontSize: 11,
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
+              boxShadow: "0 4px 16px rgba(0,0,0,0.5)",
+              animation: "mb-fadein 0.2s ease",
+            }}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                background: captureError ? "#f87171" : "#34d399",
+                animation: isCapturing ? "mb-spin 0.7s linear infinite" : undefined,
+              }}
+            />
+            <span>
+              {isCapturing
+                ? "Capturing frame..."
+                : captureResult
+                ? `Saved: ${captureResult.split("/").pop()}`
+                : `Error: ${captureError}`}
+            </span>
+          </div>
         )}
 
         {/* Bottom-left metadata overlay inside the vertical viewport */}
@@ -493,6 +595,72 @@ function MediaCard({
           >
             🏷️
           </button>
+
+          {/* Play/Pause Toggle (videos only) */}
+          {isVideo && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlayPause();
+              }}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                background: isPaused ? "rgba(240, 192, 96, 0.25)" : "rgba(0, 0, 0, 0.6)",
+                border: isPaused ? "1px solid rgba(240, 192, 96, 0.5)" : "1px solid rgba(255, 255, 255, 0.2)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: isPaused ? "#f0c060" : "#fff",
+                fontSize: 16,
+                cursor: "pointer",
+                boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
+                backdropFilter: "blur(8px)",
+                transition: "transform 0.15s, background-color 0.15s",
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.1)")}
+              onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+              title={isPaused ? "Play video" : "Pause video"}
+            >
+              {isPaused ? "▶️" : "⏸️"}
+            </button>
+          )}
+
+          {/* Frame Capture Button (videos only) */}
+          {isVideo && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCaptureFrame();
+              }}
+              disabled={isCapturing}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                background: isCapturing ? "rgba(240, 192, 96, 0.35)" : "rgba(0, 0, 0, 0.6)",
+                border: isCapturing ? "1px solid rgba(240, 192, 96, 0.6)" : "1px solid rgba(255, 255, 255, 0.2)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: isCapturing ? "#f0c060" : "#fff",
+                fontSize: 16,
+                cursor: isCapturing ? "not-allowed" : "pointer",
+                boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
+                backdropFilter: "blur(8px)",
+                transition: "transform 0.15s, background-color 0.15s",
+                opacity: isCapturing ? 0.7 : 1,
+              }}
+              onMouseEnter={(e) => {
+                if (!isCapturing) e.currentTarget.style.transform = "scale(1.1)";
+              }}
+              onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+              title="Pause & capture current frame"
+            >
+              📷
+            </button>
+          )}
 
           {/* Mute/Unmute Toggle (videos only) */}
           {isVideo && (

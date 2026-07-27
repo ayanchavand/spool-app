@@ -176,6 +176,36 @@ func TestMediaScanAndCategorizeEndpoints(t *testing.T) {
 	if _, err := os.Stat(catPath); err != nil {
 		t.Errorf("Expected categorized file to exist at %s", catPath)
 	}
+
+	// Test file collision: create another refvault_media/images/photo.jpg and categorize it to "images/favorites"
+	secondPhotoPath := filepath.Join(tempDir, "refvault_media", "images", "photo.jpg")
+	_ = os.WriteFile(secondPhotoPath, []byte("second photo content"), 0644)
+
+	catBody2, _ := json.Marshal(models.CategorizeMediaRequest{
+		RootPath:          tempDir,
+		MediaRelativePath: "refvault_media/images/photo.jpg",
+		Category:          &cat,
+	})
+	catReq2 := httptest.NewRequest("POST", "/api/media/categorize", bytes.NewBuffer(catBody2))
+	catReq2.Header.Set("Content-Type", "application/json")
+
+	catW2 := httptest.NewRecorder()
+	r.ServeHTTP(catW2, catReq2)
+
+	if catW2.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for duplicate file categorization, got %d. Body: %s", catW2.Code, catW2.Body.String())
+	}
+
+	var catResp2 models.CategorizeMediaResponse
+	_ = json.Unmarshal(catW2.Body.Bytes(), &catResp2)
+	if catResp2.NewRelativePath != "refvault_media/images/favorites/photo_1.jpg" {
+		t.Errorf("Expected NewRelativePath to be refvault_media/images/favorites/photo_1.jpg, got %s", catResp2.NewRelativePath)
+	}
+
+	catPath2 := filepath.Join(tempDir, "refvault_media", "images", "favorites", "photo_1.jpg")
+	if _, err := os.Stat(catPath2); err != nil {
+		t.Errorf("Expected auto-incremented file to exist at %s", catPath2)
+	}
 }
 
 func TestVideosPlaceholderAndUploadDeleteEndpoints(t *testing.T) {

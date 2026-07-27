@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -58,6 +59,42 @@ func isContained(root, target string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func getUniqueDestPath(destDir, filename, srcPath string) string {
+	destPath := filepath.Join(destDir, filename)
+	if srcPath != "" && destPath == srcPath {
+		return destPath
+	}
+	if _, err := os.Stat(destPath); os.IsNotExist(err) {
+		return destPath
+	}
+
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+
+	prefix := base
+	startNum := 1
+
+	re := regexp.MustCompile(`^(.*)_(\d+)$`)
+	matches := re.FindStringSubmatch(base)
+	if len(matches) == 3 {
+		prefix = matches[1]
+		if num, err := strconv.Atoi(matches[2]); err == nil {
+			startNum = num + 1
+		}
+	}
+
+	for i := startNum; ; i++ {
+		candidateName := fmt.Sprintf("%s_%d%s", prefix, i, ext)
+		candidatePath := filepath.Join(destDir, candidateName)
+		if srcPath != "" && candidatePath == srcPath {
+			return candidatePath
+		}
+		if _, err := os.Stat(candidatePath); os.IsNotExist(err) {
+			return candidatePath
+		}
+	}
 }
 
 func resolveAndValidateLibraryRoot(rootPath string) (string, *models.ApiErrorResponse, int) {
@@ -796,21 +833,15 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				_ = os.MkdirAll(destDir, 0755)
-				destPath := filepath.Join(destDir, filename)
+				destPath := getUniqueDestPath(destDir, filename, srcPath)
 
 				if srcPath != destPath {
-					if destInfo, err := os.Stat(destPath); err == nil {
-						if destInfo.Size() == srcInfo.Size() {
+					if err := os.Rename(srcPath, destPath); err != nil {
+						if err := copyFile(srcPath, destPath); err == nil {
 							_ = os.Remove(srcPath)
 						} else {
-							sendError(w, http.StatusBadRequest, "FILE_ALREADY_EXISTS", fmt.Sprintf(`A different file named "%s" already exists in "%s".`, filename, destCategory), filename)
+							sendError(w, http.StatusInternalServerError, "CATEGORIZE_FAILED", "Failed to move file.", req.MediaRelativePath)
 							return
-						}
-					} else {
-						if err := os.Rename(srcPath, destPath); err != nil {
-							if err := copyFile(srcPath, destPath); err == nil {
-								_ = os.Remove(srcPath)
-							}
 						}
 					}
 				}

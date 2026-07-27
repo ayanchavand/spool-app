@@ -1719,6 +1719,8 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
       });
 
       if (response.success) {
+        // If a file with the same name already exists in target folder, API auto-increments (_1, _2, etc.)
+        // and returns the unique newRelativePath in response.newRelativePath.
         setItems((prev) =>
           prev.map((item) =>
             item.relativePath === activeItem.relativePath

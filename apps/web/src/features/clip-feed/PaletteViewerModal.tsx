@@ -16,6 +16,8 @@ import {
   Layers,
   Loader2,
   Code2,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
 import {
   extractRepresentativePalette,
@@ -41,16 +43,26 @@ interface PaletteViewerModalProps {
   imageSrc: string;
   imageTitle: string;
   onClose: () => void;
+  onDeleteMedia?: () => Promise<void> | void;
 }
 
 type ColorFormatMode = "hex" | "rgb" | "hsl" | "oklch";
 
-export function PaletteViewerModal({ imageSrc, imageTitle, onClose }: PaletteViewerModalProps) {
+export function PaletteViewerModal({
+  imageSrc,
+  imageTitle,
+  onClose,
+  onDeleteMedia,
+}: PaletteViewerModalProps) {
   const [basePalette, setBasePalette] = useState<ColorFormats[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeVariation, setActiveVariation] = useState<VariationType>("Original");
   const [formatMode, setFormatMode] = useState<ColorFormatMode>("hex");
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
+
+  // Delete confirm state
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Sub-style selections
   const [cinematicSub, setCinematicSub] = useState<CinematicSubStyle>("Teal & Orange");
@@ -170,6 +182,16 @@ export function PaletteViewerModal({ imageSrc, imageTitle, onClose }: PaletteVie
     URL.revokeObjectURL(url);
   };
 
+  const handleDelete = async () => {
+    if (!onDeleteMedia) return;
+    try {
+      setIsDeleting(true);
+      await onDeleteMedia();
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const variationsList: { id: VariationType; label: string; icon: React.ReactNode }[] = [
     { id: "Original", label: "1. Original", icon: <Palette className="h-3.5 w-3.5" /> },
     { id: "Vibrant", label: "2. Vibrant", icon: <Sparkles className="h-3.5 w-3.5 text-amber-400" /> },
@@ -208,12 +230,25 @@ export function PaletteViewerModal({ imageSrc, imageTitle, onClose }: PaletteVie
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onDeleteMedia && !showDeleteConfirm && (
+              <button
+                onClick={() => setShowDeleteConfirm(true)}
+                title="Delete this media file"
+                className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            )}
+
+            <button
+              onClick={onClose}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Content Body */}
@@ -227,6 +262,44 @@ export function PaletteViewerModal({ imageSrc, imageTitle, onClose }: PaletteVie
             </div>
           ) : (
             <>
+              {/* Delete Confirmation Banner if active */}
+              {showDeleteConfirm && (
+                <div className="flex items-center justify-between rounded-2xl border border-rose-500/40 bg-rose-500/15 p-4 animate-[rv-fade-up_0.15s_ease-out]">
+                  <div className="flex items-center gap-3">
+                    <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0" />
+                    <div>
+                      <h4 className="text-sm font-bold text-rose-200">
+                        Delete this media file permanently?
+                      </h4>
+                      <p className="text-xs text-rose-300/80 font-mono">
+                        This will remove the file from your library filesystem.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono text-xs">
+                    <button
+                      onClick={handleDelete}
+                      disabled={isDeleting}
+                      className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-white font-bold hover:bg-rose-500 transition disabled:opacity-50 shadow-md"
+                    >
+                      {isDeleting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Confirm Delete
+                    </button>
+                    <button
+                      onClick={() => setShowDeleteConfirm(false)}
+                      disabled={isDeleting}
+                      className="rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-white hover:bg-white/20 transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Image & Base Summary Banner */}
               <div className="flex flex-col md:flex-row gap-4 items-center rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <img

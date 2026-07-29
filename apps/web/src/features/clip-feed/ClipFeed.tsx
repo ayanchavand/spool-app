@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vault/shared";
-import { scanMedia, scanLibrary, ApiError } from "../../lib/api";
+import { scanMedia, scanLibrary, deleteMedia, deleteClip, deleteVideo, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import { PaletteViewerModal } from "./PaletteViewerModal";
@@ -23,6 +23,7 @@ import {
   Loader2,
   Maximize2,
   Palette,
+  Trash2,
 } from "lucide-react";
 
 interface ClipFeedProps {
@@ -297,6 +298,36 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Delete media item handler
+  const handleDeleteMediaItem = async (item: FeedMediaItem) => {
+    try {
+      if (item.mediaType === "clip") {
+        if (!item.videoRelPath) throw new Error("Missing parent video path for clip.");
+        await deleteClip({
+          rootPath,
+          videoRelativePath: item.videoRelPath,
+          clipMediaPath: item.mediaPath,
+        });
+      } else if (item.mediaType === "video") {
+        await deleteVideo({
+          rootPath,
+          videoRelativePath: item.mediaPath,
+        });
+      } else {
+        await deleteMedia({
+          rootPath,
+          mediaRelativePath: item.mediaPath,
+        });
+      }
+
+      setItems((prev) => prev.filter((i) => i.id !== item.id));
+      if (activeModalItem?.id === item.id) setActiveModalItem(null);
+      if (paletteModalItem?.id === item.id) setPaletteModalItem(null);
+    } catch (cause) {
+      alert(cause instanceof ApiError ? cause.message : "Failed to delete media asset.");
+    }
+  };
 
   // Complete Lock on all scroll containers & handle Escape key when modal active
   useEffect(() => {
@@ -766,6 +797,18 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                     Extract Palette & Variations
                   </button>
 
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`Are you sure you want to delete "${activeModalItem.title}" permanently?`)) {
+                        handleDeleteMediaItem(activeModalItem);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 hover:border-rose-500 transition"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete File
+                  </button>
+
                   <a
                     href={activeModalItem.mediaUrl}
                     target="_blank"
@@ -792,6 +835,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           }
           imageTitle={paletteModalItem.title}
           onClose={() => setPaletteModalItem(null)}
+          onDeleteMedia={() => handleDeleteMediaItem(paletteModalItem)}
         />
       )}
     </div>

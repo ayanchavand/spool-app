@@ -1032,6 +1032,167 @@ button, input, textarea, select {
 
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   LAYOUT — App Shell
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.rv-app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background: var(--surface-0);
+  color: var(--text-primary);
+}
+
+/* The body area below the toolbar: sidebar + main content */
+.rv-app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Main content area — scrollable, takes remaining space */
+.rv-app-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-6) var(--space-6) var(--space-8);
+}
+
+/* On mobile, reduce main padding and add bottom padding for tab bar */
+@media (max-width: 639px) {
+  .rv-app-main {
+    padding: var(--space-4) var(--space-3) calc(var(--space-16) + var(--space-6));
+  }
+}
+
+/* Onboarding layout — fullscreen, centered */
+.rv-app-onboarding {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--surface-0);
+  color: var(--text-primary);
+}
+
+/* Loading fallback — centered text */
+.rv-app-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--text-body-sm);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-widest);
+  color: var(--text-ghost);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LAYOUT — Mobile Bottom Tab Bar
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.rv-mobile-tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  background: rgba(15, 15, 18, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid var(--border-default);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5);
+  animation: rv-slide-up var(--duration-fast) var(--ease-out);
+}
+
+@keyframes rv-slide-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.rv-mobile-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wider);
+  color: var(--text-tertiary);
+  transition: color var(--duration-fast), transform var(--duration-fast);
+}
+
+.rv-mobile-tab:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.rv-mobile-tab-active {
+  color: var(--color-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.rv-mobile-tab-icon {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  transition: transform var(--duration-fast), filter var(--duration-fast);
+}
+
+.rv-mobile-tab-active .rv-mobile-tab-icon {
+  transform: scale(1.1);
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
+}
+
+/* Cmd+K trigger button in toolbar */
+.rv-cmdk-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--surface-2);
+  color: var(--text-ghost);
+  font-size: var(--text-body-sm);
+  cursor: pointer;
+  transition: border-color var(--duration-fast), background var(--duration-fast), color var(--duration-fast);
+}
+
+.rv-cmdk-trigger:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-3);
+  color: var(--text-tertiary);
+}
+
+.rv-cmdk-trigger kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  border: 1px solid var(--border-default);
+  color: var(--text-ghost);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
    UTILITY CLASSES
    ═══════════════════════════════════════════════════════════════════════════ */
 

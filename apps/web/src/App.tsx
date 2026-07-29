@@ -9,9 +9,33 @@ import type {
   ProjectInfo,
 } from "@reference-vault/shared";
 
-import { Library, Tag, Upload, Image, Settings as SettingsIcon, ChevronLeft, ChevronRight, RefreshCw, Sparkles } from "lucide-react";
+import {
+  Library,
+  Tag,
+  Upload,
+  Image,
+  Settings as SettingsIcon,
+  RefreshCw,
+  Sparkles,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 
-// Lazy-loaded components mapped from named exports to defaults
+// Layout components (Wave 1)
+import { Toolbar } from "./components/layout/Toolbar";
+import { Sidebar } from "./components/layout/Sidebar";
+import { StatusBar } from "./components/layout/StatusBar";
+import { Breadcrumb } from "./components/layout/Breadcrumb";
+import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
+
+// UI components (Wave 1)
+import { LoadingBar } from "./components/ui/LoadingBar";
+
+// Command palette (Wave 1)
+import { CommandPalette } from "./components/CommandPalette";
+
+// Lazy-loaded feature components
 const Settings = lazy(() =>
   import("./features/settings/Settings").then((m) => ({ default: m.Settings }))
 );
@@ -55,86 +79,46 @@ function shuffleVideos(videos: ScannedVideo[]): ScannedVideo[] {
   return shuffled;
 }
 
-// Global keyframes shared by shimmer thumbnails and the top loading bar
-// across every feature component. Defined once here since App is always
-// mounted at the root.
-function GlobalMotionStyles() {
-  return (
-    <style>{`
-      @keyframes rv-shimmer {
-        0% { transform: translateX(-100%); }
-        100% { transform: translateX(100%); }
-      }
-      @keyframes rv-progress {
-        0% { transform: translateX(-100%); }
-        50% { transform: translateX(20%); }
-        100% { transform: translateX(110%); }
-      }
-      @keyframes rv-slide-down {
-        from { opacity: 0; transform: translateY(-8px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-
-      /* --- New animations --- */
-
-      /* View route entrance */
-      @keyframes rv-fade-up {
-        from { opacity: 0; transform: translateY(14px); }
-        to   { opacity: 1; transform: translateY(0); }
-      }
-
-      /* Staggered card entrance */
-      @keyframes rv-card-in {
-        from { opacity: 0; transform: translateY(18px) scale(0.98); }
-        to   { opacity: 1; transform: translateY(0) scale(1); }
-      }
-
-      /* Tag pill spring pop on selection */
-      @keyframes rv-spring-pop {
-        0%   { transform: scale(1); }
-        40%  { transform: scale(1.1); }
-        70%  { transform: scale(0.96); }
-        100% { transform: scale(1); }
-      }
-
-      /* Danger hover glow pulse */
-      @keyframes rv-danger-pulse {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(244,63,94,0); }
-        50%       { box-shadow: 0 0 0 5px rgba(244,63,94,0.18); }
-      }
-
-      /* Success message slide-in from right */
-      @keyframes rv-success-in {
-        from { opacity: 0; transform: translateX(14px); }
-        to   { opacity: 1; transform: translateX(0); }
-      }
-
-      /* Error message shake */
-      @keyframes rv-shake {
-        0%, 100% { transform: translateX(0); }
-        20%      { transform: translateX(-5px); }
-        40%      { transform: translateX(5px); }
-        60%      { transform: translateX(-3px); }
-        80%      { transform: translateX(3px); }
-      }
-
-      /* Segment marker drop-in */
-      @keyframes rv-drop-in {
-        from { opacity: 0; transform: translateY(-10px); }
-        to   { opacity: 1; transform: translateY(0); }
-      }
-
-      /* Respect prefers-reduced-motion */
-      @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after {
-          animation-duration: 0.01ms !important;
-          animation-iteration-count: 1 !important;
-          transition-duration: 0.01ms !important;
-        }
-      }
-    `}</style>
-  );
+function extractTags(metadata?: JsonObject): string[] {
+  if (!metadata) {
+    return [];
+  }
+  const tags = metadata.tags;
+  if (typeof tags === "string") {
+    return [tags];
+  }
+  if (!Array.isArray(tags)) {
+    return [];
+  }
+  return tags.filter((item): item is string => typeof item === "string");
 }
+
+// ─── Mobile Tab Bar ──────────────────────────────────────────────────────────
+
+interface MobileTabItem {
+  label: string;
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "BROWSE_MEDIA" | "SETTINGS";
+  icon: typeof Library;
+  requiresProject: boolean;
+}
+
+const mobileTabItems: MobileTabItem[] = [
+  { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
+  { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
+  { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
+  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
+  { label: "Media",    view: "BROWSE_MEDIA",   icon: Image,        requiresProject: false },
+  { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
+];
+
+function isMobileTabActive(activeView: string, itemView: string): boolean {
+  if (itemView === "BROWSE_LIBRARY") {
+    return activeView === "BROWSE_LIBRARY" || activeView === "VIEW_VIDEO";
+  }
+  return activeView === itemView;
+}
+
+// ─── Pagination (kept for now; Wave 3 will remove it) ────────────────────────
 
 interface VideoListPaginationProps {
   currentPage: number;
@@ -144,8 +128,6 @@ interface VideoListPaginationProps {
   onNextPage: () => void;
 }
 
-// Simple prev/next pager for the video grid. Styled to match the
-// amber/dark theme used everywhere else in the app.
 function VideoListPagination({
   currentPage,
   totalPages,
@@ -163,43 +145,43 @@ function VideoListPagination({
         type="button"
         onClick={onPrevPage}
         disabled={currentPage === 1}
-        className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-4 py-2 font-mono text-[0.7rem] uppercase tracking-widest text-white/70 transition hover:bg-white/[0.06] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100"
+        className="rv-btn rv-btn-secondary flex items-center gap-1.5"
+        style={{ fontSize: "var(--text-label)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "var(--tracking-wider)" }}
       >
-        <ChevronLeft className="h-3.5 w-3.5" />
+        <ChevronLeft style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
         Prev
       </button>
-      <span className="font-mono text-[0.7rem] uppercase tracking-widest text-white/40">
+      <span
+        style={{
+          fontFamily: "var(--font-mono)",
+          fontSize: "var(--text-label)",
+          textTransform: "uppercase",
+          letterSpacing: "var(--tracking-wider)",
+          color: "var(--text-ghost)",
+        }}
+      >
         Page {currentPage} of {totalPages}
         {totalVideos !== undefined && (
-          <span className="ml-1 text-white/60">({totalVideos} total videos)</span>
+          <span style={{ marginLeft: "var(--space-1)", color: "var(--text-tertiary)" }}>
+            ({totalVideos} total videos)
+          </span>
         )}
       </span>
       <button
         type="button"
         onClick={onNextPage}
         disabled={currentPage === totalPages}
-        className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-4 py-2 font-mono text-[0.7rem] uppercase tracking-widest text-white/70 transition hover:bg-white/[0.06] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100"
+        className="rv-btn rv-btn-secondary flex items-center gap-1.5"
+        style={{ fontSize: "var(--text-label)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "var(--tracking-wider)" }}
       >
         Next
-        <ChevronRight className="h-3.5 w-3.5" />
+        <ChevronRight style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
       </button>
     </div>
   );
 }
 
-function extractTags(metadata?: JsonObject): string[] {
-  if (!metadata) {
-    return [];
-  }
-  const tags = metadata.tags;
-  if (typeof tags === "string") {
-    return [tags];
-  }
-  if (!Array.isArray(tags)) {
-    return [];
-  }
-  return tags.filter((item): item is string => typeof item === "string");
-}
+// ─── App Component ───────────────────────────────────────────────────────────
 
 export function App() {
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -216,6 +198,10 @@ export function App() {
   const [videoPage, setVideoPage] = useState(1);
   const [libraryConfig, setLibraryConfig] = useState<LibraryConfig>({ fields: [] });
 
+  // Sidebar + Command Palette state
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
   const globalTags = useMemo(() => {
     if (!scanResult) return [];
     const set = new Set<string>();
@@ -227,6 +213,27 @@ export function App() {
     });
     return Array.from(set).sort();
   }, [scanResult?.videos]);
+
+  // ─── Cmd+K global shortcut ────────────────────────────────────────────────
+
+  useEffect(() => {
+    function handleGlobalKeyDown(e: KeyboardEvent) {
+      // Cmd+K or Ctrl+K opens the command palette
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+      // Cmd+\ or Ctrl+\ toggles sidebar
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
+  // ─── Data loading ─────────────────────────────────────────────────────────
 
   const loadProjectData = useCallback(async (projPath: string) => {
     setError(null);
@@ -410,132 +417,85 @@ export function App() {
       )
     : [];
 
-  // Render onboarding fullscreen if no project active or selecting library
+  // ─── Computed values for layout ───────────────────────────────────────────
+
+  const totalClips = useMemo(() => {
+    if (!scanResult) return 0;
+    return scanResult.videos.reduce((sum, v) => sum + v.clips.length, 0);
+  }, [scanResult]);
+
+  // Breadcrumb for video detail view
+  const breadcrumbItems = useMemo<BreadcrumbItem[]>(() => {
+    if (activeRoute.view !== "VIEW_VIDEO") return [];
+
+    const videoName = videoDetail
+      ? (videoDetail.metadata?.title as string | undefined) ||
+        videoDetail.relativePath.split("/").pop() ||
+        "Video"
+      : "Loading…";
+
+    return [
+      { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+      { label: videoName },
+    ];
+  }, [activeRoute.view, videoDetail]);
+
+  // ─── Render: Onboarding (fullscreen, no shell) ───────────────────────────
+
   if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isLoading)) {
     return (
-      <main className="m-0 min-h-screen bg-[#0A0B0D] text-white">
-        <GlobalMotionStyles />
-        <Suspense fallback={
-          <div className="flex min-h-screen items-center justify-center text-sm font-mono uppercase tracking-widest text-white/30">
-            Loading…
-          </div>
-        }>
+      <main className="rv-app-onboarding">
+        <Suspense fallback={<div className="rv-app-loading">Loading…</div>}>
           <Onboarding onComplete={handleProjectCreated} />
         </Suspense>
       </main>
     );
   }
 
+  // ─── Render: Main App Shell ───────────────────────────────────────────────
+
   return (
-    <main className="m-0 min-h-screen bg-[#0A0B0D] text-white">
-      <GlobalMotionStyles />
+    <div className="rv-app-shell">
+      {/* Global loading bar */}
+      <LoadingBar visible={isBusy} />
 
-      {/* Global top loading bar */}
-      {isBusy && (
-        <div className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-white/[0.06]">
-          <div className="h-full w-1/3 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(232,163,61,0.7)] animate-[rv-progress_1.3s_ease-in-out_infinite]" />
-        </div>
-      )}
+      {/* Toolbar (top bar) */}
+      <Toolbar
+        isBusy={isBusy}
+        projects={projects}
+        activeProject={activeProject}
+        onSelectProject={handleSelectProject}
+        onProjectCreated={handleProjectCreated}
+        breadcrumb={breadcrumbItems.length > 0 ? <Breadcrumb items={breadcrumbItems} /> : undefined}
+        actions={
+          <button
+            type="button"
+            className="rv-cmdk-trigger hidden sm:flex"
+            onClick={() => setCommandPaletteOpen(true)}
+          >
+            <Search style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
+            <span>Search…</span>
+            <kbd>⌘K</kbd>
+          </button>
+        }
+      />
 
-      <div className="flex h-screen w-full flex-col px-2 pt-0 pb-6 sm:px-10 sm:pt-8 sm:pb-8">
-        <header className="relative flex flex-col gap-4 border-b border-white/[0.06] pt-2.5 pb-2.5 sm:pt-0 sm:pb-6 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-0">
-          <div className="flex items-center gap-3">
-            <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(232,163,61,0.8)] ${
-                isBusy ? "animate-pulse" : ""
-              }`}
-            />
-            <h1 className="text-xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-br from-white to-white/60 sm:text-2xl">
-              Reference Vault
-            </h1>
+      {/* Body: Sidebar + Main Content */}
+      <div className="rv-app-body">
+        {/* Sidebar (desktop only — hidden on mobile via CSS class) */}
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          activeRoute={activeRoute}
+          hasActiveProject={!!activeRootPath}
+        />
 
-            {projects.length > 0 && (
-              <ProjectSelector
-                projects={projects}
-                activeProject={activeProject}
-                onSelectProject={handleSelectProject}
-                onProjectCreated={handleProjectCreated}
-              />
-            )}
-          </div>
-
-          {/* Desktop navbar */}
-          <nav className="hidden sm:flex sm:items-center sm:gap-2">
-            {[
-              {
-                label: "Library",
-                view: "BROWSE_LIBRARY" as const,
-                requiresVideo: true,
-                icon: Library,
-                active: activeRoute.view === "BROWSE_LIBRARY" || activeRoute.view === "VIEW_VIDEO",
-              },
-              {
-                label: "Feed",
-                view: "CLIP_FEED" as const,
-                requiresVideo: true,
-                icon: Sparkles,
-                active: activeRoute.view === "CLIP_FEED",
-              },
-              {
-                label: "Tags",
-                view: "BROWSE_TAGS" as const,
-                requiresVideo: true,
-                icon: Tag,
-                active: activeRoute.view === "BROWSE_TAGS",
-              },
-              {
-                label: "Import",
-                view: "IMPORT_VIDEO" as const,
-                requiresVideo: true,
-                icon: Upload,
-                active: activeRoute.view === "IMPORT_VIDEO",
-              },
-              {
-                label: "Media",
-                view: "BROWSE_MEDIA" as const,
-                requiresVideo: false,
-                icon: Image,
-                active: activeRoute.view === "BROWSE_MEDIA",
-              },
-              {
-                label: "Settings",
-                view: "SETTINGS" as const,
-                requiresVideo: false,
-                icon: SettingsIcon,
-                active: activeRoute.view === "SETTINGS",
-              },
-            ].map((item) => {
-              const isDisabled = item.requiresVideo && !activeRootPath;
-              return (
-                <button
-                  key={item.label}
-                  disabled={isDisabled}
-                  onClick={() => navigate({ view: item.view })}
-                  className={`relative flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-wider transition-all duration-300 ${
-                    isDisabled
-                      ? "opacity-25 cursor-not-allowed text-white/40"
-                      : item.active
-                      ? "bg-amber-400 font-semibold text-[#0A0B0D] shadow-[0_0_15px_rgba(251,191,36,0.3)]"
-                      : "text-white/60 hover:bg-white/[0.04] hover:text-white"
-                  }`}
-                >
-                  <item.icon className="h-3.5 w-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </header>
-
-        <section className="flex flex-col flex-1 min-h-0 overflow-y-auto pt-0 pb-24 sm:pt-12 sm:pb-12">
-          <Suspense fallback={
-            <div className="flex flex-1 items-center justify-center p-8 text-sm font-mono uppercase tracking-widest text-white/30">
-              Loading view…
-            </div>
-          }>
+        {/* Main content area */}
+        <main className="rv-app-main">
+          <Suspense fallback={<div className="rv-app-loading">Loading view…</div>}>
 
             {activeRoute.view === "BROWSE_LIBRARY" && scanResult && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+              <div className="rv-view-enter">
                 <VideoList
                   rootPath={activeRootPath!}
                   videos={paginatedVideos}
@@ -558,13 +518,13 @@ export function App() {
             )}
 
             {activeRoute.view === "CLIP_FEED" && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+              <div className="rv-view-enter">
                 <ClipFeed rootPath={activeRootPath!} />
               </div>
             )}
 
             {activeRoute.view === "IMPORT_VIDEO" && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+              <div className="rv-view-enter">
                 <VideoImport
                   rootPath={activeRootPath!}
                   libraryConfig={libraryConfig}
@@ -593,7 +553,7 @@ export function App() {
             )}
 
             {activeRoute.view === "BROWSE_TAGS" && scanResult && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+              <div className="rv-view-enter">
                 <TagBrowser
                   rootPath={activeRootPath!}
                   videos={scanResult.videos}
@@ -604,7 +564,7 @@ export function App() {
             )}
 
             {activeRoute.view === "VIEW_VIDEO" && videoDetail && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both]">
+              <div className="rv-view-enter">
                 <VideoDetail
                   rootPath={activeRootPath!}
                   video={videoDetail}
@@ -635,13 +595,13 @@ export function App() {
             )}
 
             {activeRoute.view === "BROWSE_MEDIA" && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0 flex flex-col flex-1 min-h-0 h-full">
+              <div className="rv-view-enter" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
                 <MediaBrowser rootPath={activeRootPath!} onGoToSettings={() => navigate({ view: "SETTINGS" })} />
               </div>
             )}
 
             {activeRoute.view === "SETTINGS" && (
-              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+              <div className="rv-view-enter">
                 <Settings
                   videoLibraryPath={activeRootPath ?? ""}
                   libraryConfig={libraryConfig}
@@ -650,77 +610,41 @@ export function App() {
               </div>
             )}
           </Suspense>
-        </section>
+        </main>
       </div>
 
+      {/* Status Bar (desktop only — hidden on mobile via CSS class) */}
+      <StatusBar
+        videoCount={scanResult?.videos.length}
+        clipCount={totalClips}
+      />
+
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed bottom-0 inset-x-0 z-50 flex items-center justify-around border-t border-white/[0.06] bg-[#0E1012]/90 backdrop-blur-xl px-2 py-2.5 sm:hidden shadow-[0_-8px_30px_rgba(0,0,0,0.6)] animate-[rv-slide-down_0.2s_ease-out]">
-        {[
-          {
-            label: "Library",
-            view: "BROWSE_LIBRARY" as const,
-            requiresVideo: true,
-            icon: Library,
-            active: activeRoute.view === "BROWSE_LIBRARY" || activeRoute.view === "VIEW_VIDEO",
-          },
-          {
-            label: "Feed",
-            view: "CLIP_FEED" as const,
-            requiresVideo: true,
-            icon: Sparkles,
-            active: activeRoute.view === "CLIP_FEED",
-          },
-          {
-            label: "Tags",
-            view: "BROWSE_TAGS" as const,
-            requiresVideo: true,
-            icon: Tag,
-            active: activeRoute.view === "BROWSE_TAGS",
-          },
-          {
-            label: "Import",
-            view: "IMPORT_VIDEO" as const,
-            requiresVideo: true,
-            icon: Upload,
-            active: activeRoute.view === "IMPORT_VIDEO",
-          },
-          {
-            label: "Media",
-            view: "BROWSE_MEDIA" as const,
-            requiresVideo: false,
-            icon: Image,
-            active: activeRoute.view === "BROWSE_MEDIA",
-          },
-          {
-            label: "Settings",
-            view: "SETTINGS" as const,
-            requiresVideo: false,
-            icon: SettingsIcon,
-            active: activeRoute.view === "SETTINGS",
-          },
-        ].map((item) => {
-          const isDisabled = item.requiresVideo && !activeRootPath;
+      <nav className="rv-mobile-tabbar sm:hidden">
+        {mobileTabItems.map((item) => {
+          const isDisabled = item.requiresProject && !activeRootPath;
+          const active = isMobileTabActive(activeRoute.view, item.view);
+
           return (
             <button
               key={item.label}
+              type="button"
               disabled={isDisabled}
               onClick={() => navigate({ view: item.view })}
-              className={`flex flex-col items-center gap-1 px-3 py-1 font-mono transition duration-200 ${
-                isDisabled
-                  ? "opacity-25 cursor-not-allowed text-white/40"
-                  : item.active
-                  ? "text-amber-400 font-semibold"
-                  : "text-white/60 hover:text-white"
-              }`}
+              className={`rv-mobile-tab ${active ? "rv-mobile-tab-active" : ""}`}
             >
-              <item.icon className={`h-5 w-5 transition-transform ${item.active && !isDisabled ? "scale-110 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]" : ""}`} />
-              <span className="text-[0.58rem] uppercase tracking-wider">
-                {item.label}
-              </span>
+              <item.icon className="rv-mobile-tab-icon" />
+              <span>{item.label}</span>
             </button>
           );
         })}
       </nav>
-    </main>
+
+      {/* Command Palette */}
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+    </div>
   );
 }

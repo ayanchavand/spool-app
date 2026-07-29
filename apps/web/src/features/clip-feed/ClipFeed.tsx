@@ -12,27 +12,30 @@ import {
   X,
   Video,
   Film,
+  Image as ImageIcon,
   RefreshCw,
   Search,
   ExternalLink,
   Loader2,
+  Maximize2,
 } from "lucide-react";
 
 interface ClipFeedProps {
   rootPath: string;
 }
 
-export interface VideoClipItem {
+export type FeedMediaType = "video" | "image" | "gif" | "clip";
+
+export interface FeedMediaItem {
   id: string;
   title: string;
-  source: "refvault_media" | "library_clip";
+  mediaType: FeedMediaType;
   mediaPath: string;
-  videoUrl: string;
+  mediaUrl: string;
   thumbnailUrl: string;
   aspectRatio: "16:9" | "9:16" | "4:3" | "1:1";
-  sizeSpan: "small" | "big"; // small card vs big featured card
+  sizeSpan: "small" | "big";
   tags: string[];
-  durationStr?: string;
   videoRelPath?: string;
 }
 
@@ -56,20 +59,15 @@ function shuffleArray<T>(array: T[]): T[] {
 const INITIAL_BATCH_SIZE = 24;
 const BATCH_INCREMENT = 16;
 
-/**
- * High-Performance Lazy Video Card Component
- * Uses IntersectionObserver to defer rendering thumbnail image & video stream
- * until the card scrolls into or near the viewport.
- */
-interface LazyClipCardProps {
-  item: VideoClipItem;
+interface LazyFeedCardProps {
+  item: FeedMediaItem;
   rootPath: string;
   globalMuted: boolean;
   onToggleGlobalMute: () => void;
   onClickCard: () => void;
 }
 
-function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClickCard }: LazyClipCardProps) {
+function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClickCard }: LazyFeedCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isInView, setIsInView] = useState(false);
@@ -77,7 +75,6 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
-  // IntersectionObserver for lazy loading card content
   useEffect(() => {
     const node = cardRef.current;
     if (!node) return;
@@ -89,14 +86,13 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
           observer.disconnect();
         }
       },
-      { rootMargin: "350px" } // Start loading 350px before entering viewport
+      { rootMargin: "350px" }
     );
 
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
-  // Handle video element play/pause on hover
   useEffect(() => {
     if (isHovered && videoRef.current) {
       videoRef.current.play().catch(() => {});
@@ -109,6 +105,7 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
   else if (item.aspectRatio === "1:1") aspectClass = "aspect-[1/1]";
 
   const minHeightStyle = item.sizeSpan === "big" ? "min-h-[260px]" : "min-h-[160px]";
+  const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
 
   return (
     <div
@@ -116,45 +113,41 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onClick={onClickCard}
-      className="group relative break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.08] bg-[#121418] shadow-lg transition-all duration-300 hover:-translate-y-1 hover:border-amber-400/50 hover:shadow-[0_8px_30px_rgba(251,191,36,0.18)] cursor-pointer"
+      className="group relative break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.08] bg-[#121418] shadow-lg transition-all duration-300 hover:-translate-y-1.5 hover:border-amber-400/50 hover:shadow-[0_10px_35px_rgba(251,191,36,0.2)] cursor-pointer"
     >
       <div className={`relative w-full ${aspectClass} ${minHeightStyle} bg-[#16181E] overflow-hidden`}>
         {!isInView ? (
-          /* Placeholder Shimmer skeleton before entering viewport */
           <div className="absolute inset-0 bg-gradient-to-r from-white/[0.02] via-white/[0.06] to-white/[0.02] animate-pulse flex items-center justify-center">
-            <Film className="h-6 w-6 text-white/10" />
+            {isVideoOrClip ? <Film className="h-6 w-6 text-white/10" /> : <ImageIcon className="h-6 w-6 text-white/10" />}
           </div>
         ) : (
           <>
-            {/* Thumbnail Poster Image */}
-            {!imgError ? (
+            {/* Image display for Images, GIFs or Video Posters */}
+            {(!isVideoOrClip || !isHovered) && (
               <img
-                src={item.thumbnailUrl}
+                src={item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl}
                 alt={item.title}
                 onLoad={() => setImgLoaded(true)}
                 onError={() => setImgError(true)}
                 className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-105 ${
-                  imgLoaded ? "opacity-100" : "opacity-0"
+                  imgLoaded || item.mediaType === "image" || item.mediaType === "gif" ? "opacity-100" : "opacity-0"
                 }`}
                 loading="lazy"
               />
-            ) : null}
+            )}
 
-            {/* Fallback image / video preview if image fails or before loaded */}
-            {(!imgLoaded || imgError) && !isHovered && (
+            {/* Fallback box if image error */}
+            {imgError && isVideoOrClip && !isHovered && (
               <div className="absolute inset-0 bg-[#16181E] flex flex-col items-center justify-center p-4 text-center">
                 <Video className="h-8 w-8 text-amber-400/40 mb-1" />
-                <span className="font-mono text-[0.6rem] text-white/40 uppercase tracking-wider line-clamp-1">
-                  {item.title}
-                </span>
               </div>
             )}
 
-            {/* Lazy Video Stream on Hover */}
-            {isHovered && (
+            {/* Video stream on hover */}
+            {isVideoOrClip && isHovered && (
               <video
                 ref={videoRef}
-                src={item.videoUrl}
+                src={item.mediaUrl}
                 autoPlay
                 loop
                 muted={globalMuted}
@@ -163,59 +156,29 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
               />
             )}
 
-            {/* Glassmorphic Gradient Overlay */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent opacity-65 transition-opacity duration-300 group-hover:opacity-90 z-20 pointer-events-none" />
+            {/* Glassmorphic Gradient Overlay on Hover */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 z-20 pointer-events-none" />
 
-            {/* Top Left Aspect Ratio & Source Badge */}
-            <div className="absolute left-3 top-3 z-30 flex items-center gap-1.5 rounded-full bg-black/60 backdrop-blur-md px-2.5 py-1 font-mono text-[0.6rem] font-semibold text-white/90 border border-white/10 shadow-sm">
-              <Video className="h-3 w-3 text-amber-400" />
-              <span>{item.aspectRatio}</span>
-              {item.sizeSpan === "big" && (
-                <span className="ml-1 rounded bg-amber-400/30 px-1 text-[0.55rem] text-amber-300 uppercase">
-                  Featured
-                </span>
-              )}
-            </div>
-
-            {/* Top Right Hover Actions */}
-            <div className="absolute right-3 top-3 z-30 flex items-center gap-1 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleGlobalMute();
-                }}
-                title={globalMuted ? "Unmute preview" : "Mute preview"}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 transition hover:scale-110 hover:bg-amber-400 hover:text-black"
-              >
-                {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              </button>
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-black shadow-md">
-                {isHovered ? <Pause className="h-3.5 w-3.5 fill-black" /> : <Play className="h-3.5 w-3.5 fill-black ml-0.5" />}
-              </div>
-            </div>
-
-            {/* Bottom Info Overlay */}
-            <div className="absolute inset-x-0 bottom-0 p-4 z-30 pointer-events-none">
-              <h4 className="line-clamp-2 text-xs font-semibold text-white group-hover:text-amber-300 transition-colors">
-                {item.title}
-              </h4>
-
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[0.58rem] font-medium uppercase tracking-wider ${
-                    item.source === "refvault_media"
-                      ? "bg-amber-400/20 text-amber-300 border border-amber-400/30"
-                      : "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
-                  }`}
+            {/* Clean Hover Controls (Mute / Play / Expand) */}
+            <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+              {isVideoOrClip && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleGlobalMute();
+                  }}
+                  title={globalMuted ? "Unmute preview" : "Mute preview"}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 transition hover:scale-110 hover:bg-amber-400 hover:text-black"
                 >
-                  {item.source === "refvault_media" ? "media/videos" : "library clip"}
-                </span>
-
-                {item.tags.slice(0, 2).map((t) => (
-                  <span key={t} className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.58rem] text-white/70">
-                    #{t}
-                  </span>
-                ))}
+                  {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                </button>
+              )}
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-black shadow-md transition hover:scale-110">
+                {isVideoOrClip ? (
+                  isHovered ? <Pause className="h-3.5 w-3.5 fill-black" /> : <Play className="h-3.5 w-3.5 fill-black ml-0.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5 stroke-[2.5]" />
+                )}
               </div>
             </div>
           </>
@@ -226,14 +189,14 @@ function LazyClipCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
 }
 
 export function ClipFeed({ rootPath }: ClipFeedProps) {
-  const [items, setItems] = useState<VideoClipItem[]>([]);
+  const [items, setItems] = useState<FeedMediaItem[]>([]);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_BATCH_SIZE);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterSource, setFilterSource] = useState<"all" | "refvault_media" | "library_clip">("refvault_media");
+  const [filterType, setFilterType] = useState<"all" | "video" | "image" | "gif" | "clip">("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeModalItem, setActiveModalItem] = useState<VideoClipItem | null>(null);
+  const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -247,20 +210,14 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         scanLibrary(rootPath).catch(() => null),
       ]);
 
-      const clipItems: VideoClipItem[] = [];
+      const mediaItems: FeedMediaItem[] = [];
 
-      // 1. Process items from refvault_media/videos
+      // 1. Process items from scanMedia (refvault_media - images, gifs, videos)
       if (mediaRes && mediaRes.items) {
-        const mediaVideos = mediaRes.items.filter((item) => {
-          const lower = item.relativePath.toLowerCase();
-          return item.type === "video" || lower.includes("refvault_media/videos") || lower.includes("refvault_media/video");
-        });
-
-        mediaVideos.forEach((item, idx) => {
-          const filename = item.relativePath.split("/").pop() || `Video ${idx + 1}`;
+        mediaRes.items.forEach((item, idx) => {
+          const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
           const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
 
-          // Dynamic aspect ratio calculation based on index pattern for variety
           const isPortrait = idx % 3 === 1;
           const isSquare = idx % 5 === 4;
           const isBig = idx % 4 === 0;
@@ -269,12 +226,16 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           if (isPortrait) aspect = "9:16";
           else if (isSquare) aspect = "1:1";
 
-          clipItems.push({
+          let type: FeedMediaType = "image";
+          if (item.type === "video") type = "video";
+          else if (item.type === "gif") type = "gif";
+
+          mediaItems.push({
             id: `media-${item.relativePath}`,
             title: cleanTitle,
-            source: "refvault_media",
+            mediaType: type,
             mediaPath: item.relativePath,
-            videoUrl: buildMediaUrl(rootPath, item.relativePath),
+            mediaUrl: buildMediaUrl(rootPath, item.relativePath),
             thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
             aspectRatio: aspect,
             sizeSpan: isBig ? "big" : "small",
@@ -299,12 +260,12 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               clipTags.push(...(vid.metadata.tags as string[]));
             }
 
-            clipItems.push({
+            mediaItems.push({
               id: `clip-${clip.mediaPath}`,
               title: `${vid.relativePath.split("/").pop() || "Video"} • ${cleanTitle}`,
-              source: "library_clip",
+              mediaType: "clip",
               mediaPath: clip.mediaPath,
-              videoUrl: buildMediaUrl(rootPath, clip.mediaPath),
+              mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
               thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
               aspectRatio: aspect,
               sizeSpan: isBig ? "big" : "small",
@@ -316,10 +277,10 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       }
 
       // Default random shuffle for dynamic Pinterest wall layout ("div all randomwhere")
-      setItems(shuffleArray(clipItems));
+      setItems(shuffleArray(mediaItems));
       setVisibleLimit(INITIAL_BATCH_SIZE);
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Failed to load video clips feed.");
+      setError(cause instanceof ApiError ? cause.message : "Failed to load media feed.");
     } finally {
       setIsLoading(false);
     }
@@ -341,7 +302,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   // Filter items
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      if (filterSource !== "all" && item.source !== filterSource) return false;
+      if (filterType !== "all" && item.mediaType !== filterType) return false;
       if (selectedTag && !item.tags.includes(selectedTag)) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -352,7 +313,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       }
       return true;
     });
-  }, [items, filterSource, selectedTag, searchQuery]);
+  }, [items, filterType, selectedTag, searchQuery]);
 
   // Paginated slice of visible items
   const visibleItems = useMemo(() => {
@@ -390,34 +351,36 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-amber-400 animate-pulse" />
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-              Pinterest Video Feed
+              Pinterest Media Wall
             </h2>
             <span className="rounded-full bg-amber-400/10 border border-amber-400/20 px-2.5 py-0.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-amber-300">
-              Showing {visibleItems.length} of {filteredItems.length} {filteredItems.length === 1 ? "Clip" : "Clips"}
+              Showing {visibleItems.length} of {filteredItems.length} {filteredItems.length === 1 ? "Item" : "Items"}
             </span>
           </div>
           <p className="mt-1 text-xs text-white/50 font-mono">
-            Lazy loaded Pinterest layout featuring 16:9 widescreen & 9:16 portrait video clips from <span className="text-amber-300/80">refvault_media/videos</span>
+            Organic Pinterest wall combining videos, clips, images, and GIFs with lazy loading
           </p>
         </div>
 
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Source Filter Tabs */}
+          {/* Media Type Filter Tabs */}
           <div className="flex items-center rounded-lg border border-white/[0.08] bg-white/[0.02] p-1 font-mono text-[0.7rem]">
             {[
-              { id: "refvault_media" as const, label: "refvault_media/videos" },
-              { id: "library_clip" as const, label: "Library Clips" },
-              { id: "all" as const, label: "All Clips" },
+              { id: "all" as const, label: "All" },
+              { id: "video" as const, label: "Videos" },
+              { id: "clip" as const, label: "Clips" },
+              { id: "image" as const, label: "Images" },
+              { id: "gif" as const, label: "GIFs" },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => {
-                  setFilterSource(tab.id);
+                  setFilterType(tab.id);
                   setVisibleLimit(INITIAL_BATCH_SIZE);
                 }}
                 className={`rounded-md px-3 py-1.5 transition ${
-                  filterSource === tab.id
+                  filterType === tab.id
                     ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
                     : "text-white/60 hover:text-white hover:bg-white/[0.05]"
                 }`}
@@ -449,7 +412,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         </div>
       </div>
 
-      {/* Filter and Search controls */}
+      {/* Search and Tag controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
@@ -460,7 +423,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               setSearchQuery(e.target.value);
               setVisibleLimit(INITIAL_BATCH_SIZE);
             }}
-            placeholder="Search video title, path or tags…"
+            placeholder="Search title, path or tags…"
             className="w-full rounded-lg border border-white/[0.08] bg-white/[0.03] pl-9 pr-4 py-2 font-mono text-[0.75rem] text-white placeholder-white/30 focus:border-amber-400/50 focus:outline-none focus:ring-1 focus:ring-amber-400/50"
           />
           {searchQuery && (
@@ -520,7 +483,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Loader2 className="h-10 w-10 animate-spin text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.5)]" />
           <p className="mt-4 font-mono text-xs uppercase tracking-widest text-white/50">
-            Scanning video clips from refvault_media/videos…
+            Scanning videos, clips, and images…
           </p>
         </div>
       )}
@@ -543,29 +506,19 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       {!isLoading && !error && filteredItems.length === 0 && (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.01] py-20 px-6 text-center">
           <Film className="h-12 w-12 text-white/20" />
-          <h3 className="mt-4 text-base font-medium text-white/80">No Video Clips Found</h3>
+          <h3 className="mt-4 text-base font-medium text-white/80">No Media Items Found</h3>
           <p className="mt-1 max-w-md font-mono text-xs text-white/40">
-            {filterSource === "refvault_media"
-              ? "No videos found under refvault_media/videos in this project library. Place .mp4 files inside refvault_media/videos/ to see them here!"
-              : "No clips match your current search or filter criteria."}
+            No items match your current filter or search criteria.
           </p>
-          {filterSource === "refvault_media" && (
-            <button
-              onClick={() => setFilterSource("all")}
-              className="mt-5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-4 py-2 font-mono text-xs text-amber-300 hover:bg-amber-400/20"
-            >
-              Show All Available Video Clips
-            </button>
-          )}
         </div>
       )}
 
-      {/* Pinterest Masonry Grid with Lazy Clips */}
+      {/* Clean Pinterest Masonry Grid */}
       {!isLoading && !error && visibleItems.length > 0 && (
         <>
           <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 2xl:columns-5 space-y-4">
             {visibleItems.map((item) => (
-              <LazyClipCard
+              <LazyFeedCard
                 key={item.id}
                 item={item}
                 rootPath={rootPath}
@@ -576,7 +529,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             ))}
           </div>
 
-          {/* Infinite Scroll / Load More Sentinel */}
+          {/* Infinite Scroll / Load More Trigger */}
           {visibleLimit < filteredItems.length && (
             <div ref={loadMoreRef} className="flex flex-col items-center justify-center py-10">
               <button
@@ -584,14 +537,14 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                 className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-6 py-2.5 font-mono text-xs text-white/80 hover:bg-white/[0.08] hover:text-white transition"
               >
                 <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                Load More Video Clips ({filteredItems.length - visibleLimit} remaining)
+                Load More Media ({filteredItems.length - visibleLimit} remaining)
               </button>
             </div>
           )}
         </>
       )}
 
-      {/* Lightbox Modal */}
+      {/* Lightbox Details Modal */}
       {activeModalItem && (
         <div
           onClick={() => setActiveModalItem(null)}
@@ -604,7 +557,11 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
               <div className="flex items-center gap-3">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-400">
-                  <Film className="h-4 w-4" />
+                  {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
+                    <Film className="h-4 w-4" />
+                  ) : (
+                    <ImageIcon className="h-4 w-4" />
+                  )}
                 </span>
                 <div>
                   <h3 className="text-base font-bold text-white line-clamp-1">
@@ -624,21 +581,26 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             </div>
 
             <div className="relative flex-1 bg-black flex items-center justify-center min-h-[300px] overflow-hidden">
-              <video
-                src={activeModalItem.videoUrl}
-                controls
-                autoPlay
-                className="max-h-[65vh] w-full object-contain"
-              />
+              {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
+                <video
+                  src={activeModalItem.mediaUrl}
+                  controls
+                  autoPlay
+                  className="max-h-[65vh] w-full object-contain"
+                />
+              ) : (
+                <img
+                  src={activeModalItem.mediaUrl}
+                  alt={activeModalItem.title}
+                  className="max-h-[65vh] w-full object-contain"
+                />
+              )}
             </div>
 
             <div className="flex flex-col gap-3 border-t border-white/10 bg-[#12151B] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold text-amber-300">
-                  Aspect: {activeModalItem.aspectRatio}
-                </span>
-                <span className="rounded-md bg-white/[0.08] px-2 py-0.5 font-mono text-[0.65rem] text-white/70">
-                  Source: {activeModalItem.source}
+                <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
+                  Type: {activeModalItem.mediaType}
                 </span>
                 {activeModalItem.tags.map((t) => (
                   <span key={t} className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[0.65rem] text-white/60">
@@ -649,13 +611,13 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
 
               <div className="flex items-center gap-2">
                 <a
-                  href={activeModalItem.videoUrl}
+                  href={activeModalItem.mediaUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  Open Direct
+                  Open Direct File
                 </a>
               </div>
             </div>

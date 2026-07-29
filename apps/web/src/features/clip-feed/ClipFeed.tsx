@@ -35,7 +35,7 @@ export interface FeedMediaItem {
   mediaPath: string;
   mediaUrl: string;
   thumbnailUrl: string;
-  aspectRatio: "16:9" | "9:16" | "4:3" | "1:1";
+  aspectRatio: number;
   sizeSpan: "small" | "big";
   tags: string[];
   videoRelPath?: string;
@@ -58,6 +58,54 @@ function shuffleArray<T>(array: T[]): T[] {
   return arr;
 }
 
+export function getInitialAspectRatio(item: { mediaPath: string; mediaType: string; aspectRatio?: number }): number {
+  if (item.aspectRatio && typeof item.aspectRatio === "number" && item.aspectRatio > 0) {
+    return item.aspectRatio;
+  }
+
+  const lowerPath = item.mediaPath.toLowerCase();
+
+  if (
+    lowerPath.includes("vertical") ||
+    lowerPath.includes("portrait") ||
+    lowerPath.includes("mobile") ||
+    lowerPath.includes("story") ||
+    lowerPath.includes("reel") ||
+    lowerPath.includes("tiktok") ||
+    lowerPath.includes("9x16") ||
+    lowerPath.includes("9_16") ||
+    lowerPath.includes("9-16")
+  ) {
+    return 9 / 16;
+  }
+
+  if (
+    lowerPath.includes("square") ||
+    lowerPath.includes("1x1") ||
+    lowerPath.includes("1_1") ||
+    lowerPath.includes("1-1")
+  ) {
+    return 1;
+  }
+
+  if (lowerPath.includes("4x3") || lowerPath.includes("4_3") || lowerPath.includes("4-3")) {
+    return 4 / 3;
+  }
+
+  if (item.mediaType === "video" || item.mediaType === "clip") {
+    return 16 / 9;
+  }
+
+  // Deterministic variety matching typical pin proportions (3:4, 4:3, 1:1, 16:9, 9:16)
+  let hash = 0;
+  for (let i = 0; i < lowerPath.length; i++) {
+    hash = (hash << 5) - hash + lowerPath.charCodeAt(i);
+    hash |= 0;
+  }
+  const choices = [4 / 3, 3 / 4, 1, 16 / 9, 9 / 16];
+  return choices[Math.abs(hash) % choices.length]!;
+}
+
 const INITIAL_BATCH_SIZE = 24;
 const BATCH_INCREMENT = 16;
 
@@ -78,8 +126,8 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [detectedRatio, setDetectedRatio] = useState<number | null>(() => {
-    return feedAspectRatioCache.get(item.id) ?? null;
+  const [detectedRatio, setDetectedRatio] = useState<number>(() => {
+    return feedAspectRatioCache.get(item.id) ?? item.aspectRatio ?? getInitialAspectRatio({ mediaPath: item.mediaPath, mediaType: item.mediaType });
   });
 
   useEffect(() => {
@@ -106,16 +154,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
     }
   }, [isHovered]);
 
-  const defaultRatio =
-    item.aspectRatio === "9:16"
-      ? 9 / 16
-      : item.aspectRatio === "4:3"
-      ? 4 / 3
-      : item.aspectRatio === "1:1"
-      ? 1
-      : 16 / 9;
-
-  const currentRatio = detectedRatio ?? defaultRatio;
+  const currentRatio = detectedRatio;
   const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
 
   return (
@@ -291,6 +330,8 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           if (item.type === "video") type = "video";
           else if (item.type === "gif") type = "gif";
 
+          const initialAspect = item.aspectRatio || getInitialAspectRatio({ mediaPath: item.relativePath, mediaType: type });
+
           mediaItems.push({
             id: `media-${item.relativePath}`,
             title: cleanTitle,
@@ -298,7 +339,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             mediaPath: item.relativePath,
             mediaUrl: buildMediaUrl(rootPath, item.relativePath),
             thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
-            aspectRatio: "16:9",
+            aspectRatio: initialAspect,
             sizeSpan: isBig ? "big" : "small",
             tags: item.tags || [],
           });
@@ -319,6 +360,8 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               clipTags.push(...(vid.metadata.tags as string[]));
             }
 
+            const initialClipAspect = getInitialAspectRatio({ mediaPath: clip.mediaPath, mediaType: "clip" });
+
             mediaItems.push({
               id: `clip-${clip.mediaPath}`,
               title: `${vid.relativePath.split("/").pop() || "Video"} • ${cleanTitle}`,
@@ -326,7 +369,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               mediaPath: clip.mediaPath,
               mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
               thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
-              aspectRatio: "16:9",
+              aspectRatio: initialClipAspect,
               sizeSpan: isBig ? "big" : "small",
               tags: clipTags,
               videoRelPath: vid.relativePath,
@@ -378,6 +421,23 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const visibleItems = useMemo(() => {
     return filteredItems.slice(0, visibleLimit);
   }, [filteredItems, visibleLimit]);
+
+  // Background dimension preloader for upcoming items
+  useEffect(() => {
+    visibleItems.forEach((item) => {
+      if (!feedAspectRatioCache.has(item.id)) {
+        const url = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
+        if (!url) return;
+        const img = new Image();
+        img.onload = () => {
+          if (img.naturalWidth && img.naturalHeight) {
+            feedAspectRatioCache.set(item.id, img.naturalWidth / img.naturalHeight);
+          }
+        };
+        img.src = url;
+      }
+    });
+  }, [visibleItems]);
 
   // Infinite Scroll Trigger
   useEffect(() => {

@@ -4,6 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -516,6 +520,20 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 	return result, nil
 }
 
+func probeImageDimensions(fullPath string) (int, int) {
+	file, err := os.Open(fullPath)
+	if err != nil {
+		return 0, 0
+	}
+	defer file.Close()
+
+	cfg, _, err := image.DecodeConfig(file)
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return 0, 0
+	}
+	return cfg.Width, cfg.Height
+}
+
 // SyncMediaCache scans all media items in library and populates media_items SQLite table inside an atomic transaction.
 func SyncMediaCache(libraryRoot string) error {
 	database, err := db.GetVaultDb(libraryRoot)
@@ -571,15 +589,22 @@ func SyncMediaCache(libraryRoot string) error {
 		tags := ExtractTagsFromPath(forwardRel)
 		tagsBytes, _ := json.Marshal(tags)
 
+		var width, height int
+		if mType == "image" || mType == "gif" {
+			width, height = probeImageDimensions(path)
+		}
+
 		_, err = tx.Exec(`
-			INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
-			VALUES (?, ?, ?, ?, ?)
+			INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(relative_path) DO UPDATE SET
 				type = excluded.type,
 				size_bytes = excluded.size_bytes,
 				tags_json = excluded.tags_json,
+				width = excluded.width,
+				height = excluded.height,
 				mtime_ms = excluded.mtime_ms
-		`, forwardRel, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
+		`, forwardRel, mType, info.Size(), string(tagsBytes), width, height, info.ModTime().UnixMilli())
 
 		return nil
 	})
@@ -616,7 +641,7 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 		return nil, err
 	}
 
-	rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json FROM media_items")
+	rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height FROM media_items")
 	if err != nil {
 		return nil, err
 	}
@@ -627,13 +652,21 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 	for rows.Next() {
 		var item models.ScannedMediaItem
 		var tagsJ string
+		var wNull, hNull sql.NullInt64
 
-		if err := rows.Scan(&item.RelativePath, &item.Type, &item.SizeBytes, &tagsJ); err == nil {
+		if err := rows.Scan(&item.RelativePath, &item.Type, &item.SizeBytes, &tagsJ, &wNull, &hNull); err == nil {
 			var tags []string
 			_ = json.Unmarshal([]byte(tagsJ), &tags)
 			item.Tags = tags
 			if item.Tags == nil {
 				item.Tags = []string{}
+			}
+			if wNull.Valid && hNull.Valid && wNull.Int64 > 0 && hNull.Int64 > 0 {
+				w := int(wNull.Int64)
+				h := int(hNull.Int64)
+				item.Width = w
+				item.Height = h
+				item.AspectRatio = float64(w) / float64(h)
 			}
 			items = append(items, item)
 		}

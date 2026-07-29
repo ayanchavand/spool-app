@@ -77,6 +77,8 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		type TEXT NOT NULL,
 		size_bytes INTEGER NOT NULL,
 		tags_json TEXT NOT NULL,
+		width INTEGER,
+		height INTEGER,
 		mtime_ms INTEGER NOT NULL
 	);
 
@@ -88,6 +90,10 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("failed to create sqlite tables: %w", err)
 	}
+
+	// Schema migrations for existing databases
+	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN width INTEGER;")
+	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN height INTEGER;")
 
 	dbCache[cleanRoot] = db
 	return db, nil

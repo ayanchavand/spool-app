@@ -86,8 +86,9 @@ function GridMediaItemCard({
   const isVid = item.type === "video";
   const isG = item.type === "gif";
   const name = item.relativePath.split("/").pop() ?? "";
-  const [detectedRatio, setDetectedRatio] = useState<number | null>(() => {
-    return gridAspectRatioCache.get(item.relativePath) ?? null;
+  const initialRatio = item.aspectRatio ?? (isVid ? 16 / 9 : 4 / 3);
+  const [detectedRatio, setDetectedRatio] = useState<number>(() => {
+    return gridAspectRatioCache.get(item.relativePath) ?? initialRatio;
   });
 
   const mediaUrl = `/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`;
@@ -103,7 +104,7 @@ function GridMediaItemCard({
     >
       <div
         className="relative overflow-hidden bg-black w-full"
-        style={{ aspectRatio: `${detectedRatio ?? 16 / 9}` }}
+        style={{ aspectRatio: `${detectedRatio}` }}
       >
         {isVid ? (
           <video

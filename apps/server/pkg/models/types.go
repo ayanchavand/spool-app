@@ -123,6 +123,9 @@ type ScannedMediaItem struct {
 	Type         string   `json:"type"`
 	SizeBytes    int64    `json:"sizeBytes"`
 	Tags         []string `json:"tags"`
+	Width        int      `json:"width,omitempty"`
+	Height       int      `json:"height,omitempty"`
+	AspectRatio  float64  `json:"aspectRatio,omitempty"`
 }
 
 type ScanMediaResponse struct {

@@ -138,6 +138,12 @@ export interface ScannedMediaItem {
   sizeBytes: number;
   /** Inferred directory-based tags */
   tags: string[];
+  /** Optional media width in pixels */
+  width?: number;
+  /** Optional media height in pixels */
+  height?: number;
+  /** Optional calculated aspect ratio (width / height) */
+  aspectRatio?: number;
 }
 
 export interface ScanMediaResponse {

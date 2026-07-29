@@ -15,11 +15,8 @@ import {
   Upload,
   Image,
   Settings as SettingsIcon,
-  RefreshCw,
   Sparkles,
   Search,
-  ChevronLeft,
-  ChevronRight,
 } from "lucide-react";
 
 // Layout components (Wave 1)
@@ -67,18 +64,6 @@ import { useHashRouter, navigate } from "./lib/router";
 
 const activeProjectStorageKey = "reference-vault.active-project-path";
 
-// How many videos to show per page in the browse view.
-const VIDEOS_PER_PAGE = 6;
-
-function shuffleVideos(videos: ScannedVideo[]): ScannedVideo[] {
-  const shuffled = [...videos];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
-  }
-  return shuffled;
-}
-
 function extractTags(metadata?: JsonObject): string[] {
   if (!metadata) {
     return [];
@@ -118,69 +103,6 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
   return activeView === itemView;
 }
 
-// ─── Pagination (kept for now; Wave 3 will remove it) ────────────────────────
-
-interface VideoListPaginationProps {
-  currentPage: number;
-  totalPages: number;
-  totalVideos?: number;
-  onPrevPage: () => void;
-  onNextPage: () => void;
-}
-
-function VideoListPagination({
-  currentPage,
-  totalPages,
-  totalVideos,
-  onPrevPage,
-  onNextPage,
-}: VideoListPaginationProps) {
-  if (totalPages <= 1) {
-    return null;
-  }
-
-  return (
-    <div className="mt-8 flex items-center justify-center gap-4">
-      <button
-        type="button"
-        onClick={onPrevPage}
-        disabled={currentPage === 1}
-        className="rv-btn rv-btn-secondary flex items-center gap-1.5"
-        style={{ fontSize: "var(--text-label)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "var(--tracking-wider)" }}
-      >
-        <ChevronLeft style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-        Prev
-      </button>
-      <span
-        style={{
-          fontFamily: "var(--font-mono)",
-          fontSize: "var(--text-label)",
-          textTransform: "uppercase",
-          letterSpacing: "var(--tracking-wider)",
-          color: "var(--text-ghost)",
-        }}
-      >
-        Page {currentPage} of {totalPages}
-        {totalVideos !== undefined && (
-          <span style={{ marginLeft: "var(--space-1)", color: "var(--text-tertiary)" }}>
-            ({totalVideos} total videos)
-          </span>
-        )}
-      </span>
-      <button
-        type="button"
-        onClick={onNextPage}
-        disabled={currentPage === totalPages}
-        className="rv-btn rv-btn-secondary flex items-center gap-1.5"
-        style={{ fontSize: "var(--text-label)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "var(--tracking-wider)" }}
-      >
-        Next
-        <ChevronRight style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-      </button>
-    </div>
-  );
-}
-
 // ─── App Component ───────────────────────────────────────────────────────────
 
 export function App() {
@@ -195,7 +117,6 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [openingVideoPath, setOpeningVideoPath] = useState<string | null>(null);
-  const [videoPage, setVideoPage] = useState(1);
   const [libraryConfig, setLibraryConfig] = useState<LibraryConfig>({ fields: [] });
 
   // Sidebar + Command Palette state
@@ -243,12 +164,8 @@ export function App() {
         scanLibrary(projPath),
         getLibraryConfig({ rootPath: projPath }).catch(() => ({ config: { fields: [] } })),
       ]);
-      setScanResult({
-        ...scanRes,
-        videos: shuffleVideos(scanRes.videos),
-      });
+      setScanResult(scanRes);
       setLibraryConfig(configRes.config);
-      setVideoPage(1);
     } catch (cause) {
       const message =
         cause instanceof ApiError
@@ -353,10 +270,7 @@ export function App() {
     setError(null);
     try {
       const result = await scanLibrary(activeRootPath);
-      setScanResult({
-        ...result,
-        videos: shuffleVideos(result.videos),
-      });
+      setScanResult(result);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");
     } finally {
@@ -394,28 +308,7 @@ export function App() {
     }
   }
 
-  function handlePrevVideoPage(): void {
-    setVideoPage((page) => Math.max(1, page - 1));
-  }
-
-  function handleNextVideoPage(): void {
-    if (!scanResult) return;
-    const totalPages = Math.max(1, Math.ceil(scanResult.videos.length / VIDEOS_PER_PAGE));
-    setVideoPage((page) => Math.min(totalPages, page + 1));
-  }
-
   const isBusy = isLoading || openingVideoPath !== null;
-
-  const totalVideoPages = scanResult
-    ? Math.max(1, Math.ceil(scanResult.videos.length / VIDEOS_PER_PAGE))
-    : 1;
-  const clampedVideoPage = Math.min(videoPage, totalVideoPages);
-  const paginatedVideos = scanResult
-    ? scanResult.videos.slice(
-        (clampedVideoPage - 1) * VIDEOS_PER_PAGE,
-        clampedVideoPage * VIDEOS_PER_PAGE,
-      )
-    : [];
 
   // ─── Computed values for layout ───────────────────────────────────────────
 
@@ -498,7 +391,7 @@ export function App() {
               <div className="rv-view-enter">
                 <VideoList
                   rootPath={activeRootPath!}
-                  videos={paginatedVideos}
+                  videos={scanResult.videos}
                   totalVideos={scanResult.videos.length}
                   onSelectVideo={handleSelectVideo}
                   isLoading={isLoading}
@@ -506,13 +399,6 @@ export function App() {
                   error={error}
                   libraryConfig={libraryConfig}
                   onRescan={handleRescanLibrary}
-                />
-                <VideoListPagination
-                  currentPage={clampedVideoPage}
-                  totalPages={totalVideoPages}
-                  totalVideos={scanResult.videos.length}
-                  onPrevPage={handlePrevVideoPage}
-                  onNextPage={handleNextVideoPage}
                 />
               </div>
             )}
@@ -532,11 +418,7 @@ export function App() {
                     setIsLoading(true);
                     try {
                       const result = await scanLibrary(activeRootPath!);
-                      setScanResult({
-                        ...result,
-                        videos: shuffleVideos(result.videos),
-                      });
-                      setVideoPage(1);
+                      setScanResult(result);
                       navigate({ view: "BROWSE_LIBRARY" });
                     } catch (cause) {
                       setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");
@@ -576,11 +458,7 @@ export function App() {
                     setVideoDetail(null);
                     try {
                       const result = await scanLibrary(activeRootPath!);
-                      setScanResult({
-                        ...result,
-                        videos: shuffleVideos(result.videos),
-                      });
-                      setVideoPage(1);
+                      setScanResult(result);
                       navigate({ view: "BROWSE_LIBRARY" });
                     } catch (cause) {
                       setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");

@@ -15,3 +15,5 @@ export { EmptyState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';
 export { LoadingBar } from './LoadingBar';
 export type { LoadingBarProps } from './LoadingBar';
+export { VirtualGrid } from './VirtualGrid';
+export type { VirtualGridProps } from './VirtualGrid';

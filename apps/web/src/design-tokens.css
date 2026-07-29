@@ -1,0 +1,171 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Reference Vault — Design Tokens
+   A single source of truth for every visual decision in the app.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Spacing (8px base grid) ───────────────────────────────────────────── */
+  --space-0: 0px;
+  --space-px: 1px;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* ── Border Radius ─────────────────────────────────────────────────────── */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* ── Typography — Scale ────────────────────────────────────────────────── */
+  --text-display: 1.75rem;     /* 28px — Page titles */
+  --text-heading: 1.125rem;    /* 18px — Section headings */
+  --text-title: 0.9375rem;     /* 15px — Card titles, dialog titles */
+  --text-body: 0.8125rem;      /* 13px — Primary body text */
+  --text-body-sm: 0.75rem;     /* 12px — Secondary body text */
+  --text-label: 0.6875rem;     /* 11px — Form labels, metadata */
+  --text-caption: 0.625rem;    /* 10px — Timestamps, counts, badges */
+
+  /* ── Typography — Families ─────────────────────────────────────────────── */
+  --font-sans: 'Outfit', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+
+  /* ── Typography — Weights ──────────────────────────────────────────────── */
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ── Typography — Line Heights ─────────────────────────────────────────── */
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  /* ── Typography — Tracking ─────────────────────────────────────────────── */
+  --tracking-tight: -0.01em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.04em;
+  --tracking-wider: 0.08em;
+  --tracking-widest: 0.12em;
+
+  /* ── Surface Colors (Elevation layers) ─────────────────────────────────── */
+  --surface-0: #09090b;       /* App background */
+  --surface-1: #0f0f12;       /* Sidebar, toolbar */
+  --surface-2: #16161a;       /* Cards, panels */
+  --surface-3: #1c1c21;       /* Elevated cards, dropdowns */
+  --surface-4: #232329;       /* Popovers, tooltips */
+  --surface-5: #2a2a31;       /* Modal content areas */
+
+  /* ── Brand / Accent ────────────────────────────────────────────────────── */
+  --color-accent: #f59e0b;
+  --color-accent-hover: #fbbf24;
+  --color-accent-active: #d97706;
+  --color-accent-muted: rgba(245, 158, 11, 0.15);
+  --color-accent-subtle: rgba(245, 158, 11, 0.07);
+  --color-accent-text: #0a0a0a;   /* Text on accent backgrounds */
+
+  /* ── Text Hierarchy ────────────────────────────────────────────────────── */
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #71717a;
+  --text-ghost: #52525b;
+  --text-disabled: #3f3f46;
+
+  /* ── Border Colors ─────────────────────────────────────────────────────── */
+  --border-default: rgba(255, 255, 255, 0.07);
+  --border-hover: rgba(255, 255, 255, 0.13);
+  --border-active: rgba(245, 158, 11, 0.45);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  /* ── Semantic Colors ───────────────────────────────────────────────────── */
+  --color-success: #22c55e;
+  --color-success-bg: rgba(34, 197, 94, 0.1);
+  --color-success-border: rgba(34, 197, 94, 0.25);
+
+  --color-danger: #ef4444;
+  --color-danger-bg: rgba(239, 68, 68, 0.1);
+  --color-danger-border: rgba(239, 68, 68, 0.25);
+  --color-danger-hover-bg: rgba(239, 68, 68, 0.18);
+
+  --color-info: #3b82f6;
+  --color-info-bg: rgba(59, 130, 246, 0.1);
+  --color-info-border: rgba(59, 130, 246, 0.25);
+
+  --color-warning: #f59e0b;
+  --color-warning-bg: rgba(245, 158, 11, 0.1);
+  --color-warning-border: rgba(245, 158, 11, 0.25);
+
+  /* ── Shadows ───────────────────────────────────────────────────────────── */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-2xl: 0 24px 64px rgba(0, 0, 0, 0.7);
+
+  /* Accent glows */
+  --shadow-glow-sm: 0 0 8px rgba(245, 158, 11, 0.2);
+  --shadow-glow-md: 0 0 16px rgba(245, 158, 11, 0.25);
+  --shadow-glow-lg: 0 0 24px rgba(245, 158, 11, 0.3);
+
+  /* ── Z-Index Scale ─────────────────────────────────────────────────────── */
+  --z-base: 0;
+  --z-dropdown: 10;
+  --z-sticky: 20;
+  --z-overlay: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+  --z-tooltip: 60;
+  --z-command-palette: 70;
+
+  /* ── Motion ────────────────────────────────────────────────────────────── */
+  --duration-instant: 80ms;
+  --duration-fast: 150ms;
+  --duration-normal: 250ms;
+  --duration-slow: 400ms;
+  --duration-slower: 600ms;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-bounce: cubic-bezier(0.68, -0.6, 0.32, 1.6);
+
+  --stagger-delay: 40ms;
+
+  /* ── Icon Sizing ───────────────────────────────────────────────────────── */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --icon-xl: 24px;
+  --icon-2xl: 32px;
+
+  /* ── Layout ────────────────────────────────────────────────────────────── */
+  --sidebar-width-collapsed: 52px;
+  --sidebar-width-expanded: 208px;
+  --toolbar-height: 48px;
+  --statusbar-height: 28px;
+}
+
+/* ── Reduced Motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+    --duration-slower: 0ms;
+    --stagger-delay: 0ms;
+  }
+}

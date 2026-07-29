@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vault/shared";
 import { scanMedia, scanLibrary, ApiError } from "../../lib/api";
 import {
@@ -209,16 +210,24 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  // Lock body scroll when modal overlay is active
+  // Complete Lock on all scroll containers (body, html, section) when modal active
   useEffect(() => {
     if (activeModalItem) {
       document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "hidden";
+      const sections = document.querySelectorAll("section");
+      sections.forEach((sec) => {
+        (sec as HTMLElement).style.overflow = "hidden";
+      });
+
+      return () => {
+        document.body.style.overflow = "";
+        document.documentElement.style.overflow = "";
+        sections.forEach((sec) => {
+          (sec as HTMLElement).style.overflow = "";
+        });
+      };
     }
-    return () => {
-      document.body.style.overflow = "";
-    };
   }, [activeModalItem]);
 
   const loadFeedData = useCallback(async () => {
@@ -565,86 +574,90 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         </>
       )}
 
-      {/* Lightbox Details Modal */}
-      {activeModalItem && (
-        <div
-          onClick={() => setActiveModalItem(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xl p-4 sm:p-8 animate-[rv-fade-up_0.2s_ease-out]"
-        >
+      {/* Portal Lightbox Modal directly to document.body */}
+      {activeModalItem &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex flex-col w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-3xl border border-white/15 bg-[#0D0F12] shadow-2xl"
+            onClick={() => setActiveModalItem(null)}
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-xl p-4 sm:p-8 animate-[rv-fade-up_0.2s_ease-out]"
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-400">
-                  {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
-                    <Film className="h-4 w-4" />
-                  ) : (
-                    <ImageIcon className="h-4 w-4" />
-                  )}
-                </span>
-                <div>
-                  <h3 className="text-base font-bold text-white line-clamp-1">
-                    {activeModalItem.title}
-                  </h3>
-                  <p className="font-mono text-[0.65rem] text-white/50">
-                    {activeModalItem.mediaPath}
-                  </p>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex flex-col w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-3xl border border-white/15 bg-[#0D0F12] shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-400">
+                    {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
+                      <Film className="h-4 w-4" />
+                    ) : (
+                      <ImageIcon className="h-4 w-4" />
+                    )}
+                  </span>
+                  <div>
+                    <h3 className="text-base font-bold text-white line-clamp-1">
+                      {activeModalItem.title}
+                    </h3>
+                    <p className="font-mono text-[0.65rem] text-white/50">
+                      {activeModalItem.mediaPath}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveModalItem(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative flex-1 bg-black flex items-center justify-center min-h-[300px] overflow-hidden">
+                {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
+                  <video
+                    src={activeModalItem.mediaUrl}
+                    controls
+                    autoPlay
+                    className="max-h-[65vh] w-full object-contain"
+                  />
+                ) : (
+                  <img
+                    src={activeModalItem.mediaUrl}
+                    alt={activeModalItem.title}
+                    className="max-h-[65vh] w-full object-contain"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-white/10 bg-[#12151B] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
+                    Type: {activeModalItem.mediaType}
+                  </span>
+                  {activeModalItem.tags.map((t) => (
+                    <span key={t} className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[0.65rem] text-white/60">
+                      #{t}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <a
+                    href={activeModalItem.mediaUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open Direct File
+                  </a>
                 </div>
               </div>
-              <button
-                onClick={() => setActiveModalItem(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
-
-            <div className="relative flex-1 bg-black flex items-center justify-center min-h-[300px] overflow-hidden">
-              {activeModalItem.mediaType === "video" || activeModalItem.mediaType === "clip" ? (
-                <video
-                  src={activeModalItem.mediaUrl}
-                  controls
-                  autoPlay
-                  className="max-h-[65vh] w-full object-contain"
-                />
-              ) : (
-                <img
-                  src={activeModalItem.mediaUrl}
-                  alt={activeModalItem.title}
-                  className="max-h-[65vh] w-full object-contain"
-                />
-              )}
-            </div>
-
-            <div className="flex flex-col gap-3 border-t border-white/10 bg-[#12151B] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
-                  Type: {activeModalItem.mediaType}
-                </span>
-                {activeModalItem.tags.map((t) => (
-                  <span key={t} className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[0.65rem] text-white/60">
-                    #{t}
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <a
-                  href={activeModalItem.mediaUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Open Direct File
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

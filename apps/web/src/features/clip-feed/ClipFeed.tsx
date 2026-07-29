@@ -122,6 +122,15 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
           </div>
         ) : (
           <>
+            {/* Single Content Type Badge (Top Left) */}
+            <div className="absolute left-3 top-3 z-30 flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-md px-2.5 py-0.5 font-mono text-[0.58rem] font-bold tracking-wider text-amber-300 border border-white/10 shadow-sm pointer-events-none uppercase">
+              {item.mediaType === "video" && <Video className="h-2.5 w-2.5 text-amber-400" />}
+              {item.mediaType === "clip" && <Film className="h-2.5 w-2.5 text-cyan-400" />}
+              {item.mediaType === "image" && <ImageIcon className="h-2.5 w-2.5 text-emerald-400" />}
+              {item.mediaType === "gif" && <Sparkles className="h-2.5 w-2.5 text-purple-400" />}
+              <span>{item.mediaType}</span>
+            </div>
+
             {/* Image display for Images, GIFs or Video Posters */}
             {(!isVideoOrClip || !isHovered) && (
               <img
@@ -156,8 +165,8 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
               />
             )}
 
-            {/* Glassmorphic Gradient Overlay on Hover */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 z-20 pointer-events-none" />
+            {/* Subtle Overlay on Hover */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 z-20 pointer-events-none" />
 
             {/* Clean Hover Controls (Mute / Play / Expand) */}
             <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
@@ -199,6 +208,18 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Lock body scroll when modal overlay is active
+  useEffect(() => {
+    if (activeModalItem) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [activeModalItem]);
 
   const loadFeedData = useCallback(async () => {
     setIsLoading(true);

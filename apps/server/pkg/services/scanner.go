@@ -145,7 +145,7 @@ func findVideoDirs(rootPath, currentPath string) ([]discoveredVideo, error) {
 	return results, nil
 }
 
-// SyncVaultCache scans disk video directories and updates SQLite cache.
+// SyncVaultCache scans disk video directories and updates SQLite cache in a single atomic transaction.
 func SyncVaultCache(libraryRoot string) error {
 	database, err := db.GetVaultDb(libraryRoot)
 	if err != nil {
@@ -167,13 +167,19 @@ func SyncVaultCache(libraryRoot string) error {
 		return fmt.Errorf("failed scanning video directories: %w", err)
 	}
 
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	}
+	defer tx.Rollback()
+
 	foundRelPaths := make(map[string]bool)
 
 	for _, v := range discovered {
 		foundRelPaths[v.videoRelPath] = true
 
 		var existingMtime int64
-		err := database.QueryRow("SELECT mtime_ms FROM videos WHERE relative_path = ?", v.videoRelPath).Scan(&existingMtime)
+		err := tx.QueryRow("SELECT mtime_ms FROM videos WHERE relative_path = ?", v.videoRelPath).Scan(&existingMtime)
 
 		if err != nil || existingMtime < v.mtimeMs {
 			mainVideoPath := toForwardSlash(filepath.Join(v.videoRelPath, "main.mp4"))
@@ -211,7 +217,7 @@ func SyncVaultCache(libraryRoot string) error {
 			probe, _ := ProbeVideo(filepath.Join(v.dirPath, "main.mp4"))
 			now := time.Now().UnixMilli()
 
-			_, err = database.Exec(`
+			_, err = tx.Exec(`
 				INSERT INTO videos (
 					relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json,
 					clips_metadata_path, clips_metadata_json, width, height, framerate, mtime_ms, updated_at
@@ -237,11 +243,11 @@ func SyncVaultCache(libraryRoot string) error {
 		}
 
 		// Always scan clips inside video directory so SQLite cache stays updated
-		scanClipsForVideo(database, libraryRoot, v.dirPath, v.videoRelPath)
+		scanClipsForVideo(tx, libraryRoot, v.dirPath, v.videoRelPath)
 	}
 
 	// Clean up stale or non-video/non-gif clips in DB
-	database.Exec(`
+	tx.Exec(`
 		DELETE FROM clips 
 		WHERE LOWER(media_path) NOT LIKE '%.mp4' 
 		  AND LOWER(media_path) NOT LIKE '%.webm' 
@@ -250,9 +256,8 @@ func SyncVaultCache(libraryRoot string) error {
 	`)
 
 	// Clean up stale video records in DB
-	rows, err := database.Query("SELECT relative_path FROM videos")
+	rows, err := tx.Query("SELECT relative_path FROM videos")
 	if err == nil {
-		defer rows.Close()
 		var stale []string
 		for rows.Next() {
 			var rel string
@@ -262,17 +267,18 @@ func SyncVaultCache(libraryRoot string) error {
 				}
 			}
 		}
+		rows.Close()
 		for _, rel := range stale {
-			database.Exec("DELETE FROM videos WHERE relative_path = ?", rel)
-			database.Exec("DELETE FROM clips WHERE video_relative_path = ?", rel)
+			tx.Exec("DELETE FROM videos WHERE relative_path = ?", rel)
+			tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", rel)
 		}
 	}
 
-	return nil
+	return tx.Commit()
 }
 
-func scanClipsForVideo(database *sql.DB, libraryRoot, videoDirPath, videoRelPath string) {
-	database.Exec("DELETE FROM clips WHERE video_relative_path = ?", videoRelPath)
+func scanClipsForVideo(tx *sql.Tx, libraryRoot, videoDirPath, videoRelPath string) {
+	tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", videoRelPath)
 	clipsDir := filepath.Join(videoDirPath, "clips")
 	entries, err := os.ReadDir(clipsDir)
 	if err != nil {
@@ -313,7 +319,7 @@ func scanClipsForVideo(database *sql.DB, libraryRoot, videoDirPath, videoRelPath
 				}
 			}
 
-			database.Exec(`
+			tx.Exec(`
 				INSERT INTO clips (media_path, video_relative_path, metadata_json, mtime_ms)
 				VALUES (?, ?, ?, ?)
 				ON CONFLICT(media_path) DO UPDATE SET
@@ -415,13 +421,52 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 	return SyncVaultCache(libraryRoot)
 }
 
-// GetCachedVideos fetches all scanned videos and clips from SQLite cache.
+// GetCachedVideos fetches all scanned videos and clips from SQLite cache in 2 bulk queries (0 N+1 overhead).
 func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 	database, err := db.GetVaultDb(libraryRoot)
 	if err != nil {
 		return nil, err
 	}
 
+	// 1. Fetch all clips in 1 bulk query
+	clipRows, err := database.Query(`
+		SELECT media_path, video_relative_path, metadata_json 
+		FROM clips 
+		WHERE (
+			LOWER(media_path) LIKE '%.mp4' OR 
+			LOWER(media_path) LIKE '%.webm' OR 
+			LOWER(media_path) LIKE '%.mov' OR 
+			LOWER(media_path) LIKE '%.gif'
+		)
+		ORDER BY media_path ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer clipRows.Close()
+
+	clipsMap := make(map[string][]models.ScannedClip)
+	for clipRows.Next() {
+		var c models.ScannedClip
+		var videoRelPath string
+		var cMetaJ sql.NullString
+
+		if err := clipRows.Scan(&c.MediaPath, &videoRelPath, &cMetaJ); err == nil {
+			mType := inferMediaType(c.MediaPath)
+			if mType != "video" && mType != "gif" {
+				continue
+			}
+			if cMetaJ.Valid {
+				var cm map[string]interface{}
+				if err := json.Unmarshal([]byte(cMetaJ.String), &cm); err == nil {
+					c.Metadata = cm
+				}
+			}
+			clipsMap[videoRelPath] = append(clipsMap[videoRelPath], c)
+		}
+	}
+
+	// 2. Fetch all videos in 1 bulk query
 	rows, err := database.Query(`
 		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path
 		FROM videos
@@ -458,42 +503,10 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 			v.ClipsMetadataPath = clipsP.String
 		}
 
-		// Query clips for video (filtering strictly for video/gif extensions)
-		clipRows, err := database.Query(`
-			SELECT media_path, metadata_json 
-			FROM clips 
-			WHERE video_relative_path = ? 
-			  AND (
-				LOWER(media_path) LIKE '%.mp4' OR 
-				LOWER(media_path) LIKE '%.webm' OR 
-				LOWER(media_path) LIKE '%.mov' OR 
-				LOWER(media_path) LIKE '%.gif'
-			  )
-			ORDER BY media_path ASC
-		`, v.RelativePath)
-		if err == nil {
-			var clips []models.ScannedClip
-			for clipRows.Next() {
-				var c models.ScannedClip
-				var cMetaJ sql.NullString
-				if err := clipRows.Scan(&c.MediaPath, &cMetaJ); err == nil {
-					mType := inferMediaType(c.MediaPath)
-					if mType != "video" && mType != "gif" {
-						continue
-					}
-					if cMetaJ.Valid {
-						var cm map[string]interface{}
-						if err := json.Unmarshal([]byte(cMetaJ.String), &cm); err == nil {
-							c.Metadata = cm
-						}
-					}
-					clips = append(clips, c)
-				}
-			}
-			clipRows.Close()
+		clips, exists := clipsMap[v.RelativePath]
+		if exists {
 			v.Clips = clips
-		}
-		if v.Clips == nil {
+		} else {
 			v.Clips = []models.ScannedClip{}
 		}
 
@@ -503,12 +516,18 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 	return result, nil
 }
 
-// SyncMediaCache scans all media items in library and populates media_items SQLite table.
+// SyncMediaCache scans all media items in library and populates media_items SQLite table inside an atomic transaction.
 func SyncMediaCache(libraryRoot string) error {
 	database, err := db.GetVaultDb(libraryRoot)
 	if err != nil {
 		return err
 	}
+
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	}
+	defer tx.Rollback()
 
 	mediaRootDir := filepath.Join(libraryRoot, "refvault_media")
 	if _, err := os.Stat(mediaRootDir); os.IsNotExist(err) {
@@ -552,7 +571,7 @@ func SyncMediaCache(libraryRoot string) error {
 		tags := ExtractTagsFromPath(forwardRel)
 		tagsBytes, _ := json.Marshal(tags)
 
-		_, err = database.Exec(`
+		_, err = tx.Exec(`
 			INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
 			VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(relative_path) DO UPDATE SET
@@ -570,9 +589,8 @@ func SyncMediaCache(libraryRoot string) error {
 	}
 
 	// Purge deleted items
-	rows, err := database.Query("SELECT relative_path FROM media_items")
+	rows, err := tx.Query("SELECT relative_path FROM media_items")
 	if err == nil {
-		defer rows.Close()
 		var stale []string
 		for rows.Next() {
 			var rel string
@@ -582,12 +600,13 @@ func SyncMediaCache(libraryRoot string) error {
 				}
 			}
 		}
+		rows.Close()
 		for _, rel := range stale {
-			database.Exec("DELETE FROM media_items WHERE relative_path = ?", rel)
+			tx.Exec("DELETE FROM media_items WHERE relative_path = ?", rel)
 		}
 	}
 
-	return nil
+	return tx.Commit()
 }
 
 // GetCachedMediaItems returns scanned media items shuffled for Tinder-style browser.

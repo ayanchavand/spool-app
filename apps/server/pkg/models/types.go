@@ -20,6 +20,10 @@ type InitLibraryResponse struct {
 
 type ScanLibraryRequest struct {
 	RootPath string `json:"rootPath"`
+	Page     int    `json:"page,omitempty"`
+	PageSize int    `json:"pageSize,omitempty"`
+	Query    string `json:"query,omitempty"`
+	SortBy   string `json:"sortBy,omitempty"`
 }
 
 type ScannedClip struct {
@@ -39,8 +43,11 @@ type ScannedVideo struct {
 }
 
 type ScanLibraryResponse struct {
-	RootPath string         `json:"rootPath"`
-	Videos   []ScannedVideo `json:"videos"`
+	RootPath   string         `json:"rootPath"`
+	Videos     []ScannedVideo `json:"videos"`
+	TotalCount int            `json:"totalCount,omitempty"`
+	Page       int            `json:"page,omitempty"`
+	PageSize   int            `json:"pageSize,omitempty"`
 }
 
 type GetVideoDetailRequest struct {

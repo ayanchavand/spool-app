@@ -26,8 +26,13 @@ type ffprobeOutput struct {
 	Streams []ffprobeStream `json:"streams"`
 }
 
+var probeSemaphore = make(chan struct{}, 4)
+
 // ProbeVideo runs ffprobe on the target video file to extract width, height, and framerate.
 func ProbeVideo(filePath string) (ProbeResult, error) {
+	probeSemaphore <- struct{}{}
+	defer func() { <-probeSemaphore }()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 

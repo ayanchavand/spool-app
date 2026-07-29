@@ -19,6 +19,10 @@ export interface ValidateLibraryRootResponse {
 
 export interface ScanLibraryRequest {
   rootPath: string;
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  sortBy?: string;
 }
 
 export interface ScannedClip {
@@ -40,6 +44,9 @@ export interface ScannedVideo {
 export interface ScanLibraryResponse {
   rootPath: string;
   videos: ScannedVideo[];
+  totalCount?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export type JsonPrimitive = boolean | number | string | null;

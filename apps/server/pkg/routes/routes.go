@@ -430,9 +430,38 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), canonicalRoot)
 					return
 				}
+
+				totalCount := len(videos)
+				if req.PageSize > 0 {
+					page := req.Page
+					if page < 1 {
+						page = 1
+					}
+					startIndex := (page - 1) * req.PageSize
+					endIndex := startIndex + req.PageSize
+
+					if startIndex > totalCount {
+						startIndex = totalCount
+					}
+					if endIndex > totalCount {
+						endIndex = totalCount
+					}
+
+					paginatedVideos := videos[startIndex:endIndex]
+					sendJSON(w, http.StatusOK, models.ScanLibraryResponse{
+						RootPath:   canonicalRoot,
+						Videos:     paginatedVideos,
+						TotalCount: totalCount,
+						Page:       page,
+						PageSize:   req.PageSize,
+					})
+					return
+				}
+
 				sendJSON(w, http.StatusOK, models.ScanLibraryResponse{
-					RootPath: canonicalRoot,
-					Videos:   videos,
+					RootPath:   canonicalRoot,
+					Videos:     videos,
+					TotalCount: totalCount,
 				})
 			})
 

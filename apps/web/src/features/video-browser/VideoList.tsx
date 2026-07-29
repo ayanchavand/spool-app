@@ -555,9 +555,18 @@ export function VideoList({
   }, []);
 
   // ── Search & Focus state ────────────────────────────────────────────────
+  const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Debounce search input by 150ms
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setSearchQuery(searchInput);
+    }, 150);
+    return () => clearTimeout(handler);
+  }, [searchInput]);
 
   // ── Title visibility settings ───────────────────────────────────────────
   const [showTitleInList, setShowTitleInList] = useState(
@@ -616,7 +625,8 @@ export function VideoList({
       if (e.key === "Escape") {
         if (isInputActive) {
           (activeElement as HTMLElement).blur();
-        } else if (searchQuery) {
+        } else if (searchInput) {
+          setSearchInput("");
           setSearchQuery("");
         } else {
           setFocusedIndex(-1);
@@ -653,7 +663,7 @@ export function VideoList({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [processedVideos, focusedIndex, searchQuery, density, onSelectVideo]);
+  }, [processedVideos, focusedIndex, searchInput, density, onSelectVideo]);
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -710,8 +720,8 @@ export function VideoList({
             ref={searchInputRef}
             type="text"
             placeholder="Search videos… (/)"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             aria-label="Search videos in library"
           />
         </div>

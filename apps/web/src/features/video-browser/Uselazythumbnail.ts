@@ -337,13 +337,17 @@ export function useDynamicThumbnail({
     };
   }, [isVisible, mediaUrl, frames.length]);
 
-  // Determine when to extract frames client-side
+  // Determine when to extract frames client-side:
+  // Skip client-side decoding if posterUrl exists and user is NOT hovering.
   useEffect(() => {
     if (!isVisible || frames.length > 0) {
       return;
     }
+    if (posterUrl && !isHovering) {
+      return;
+    }
     setShouldExtract(true);
-  }, [isVisible, frames.length]);
+  }, [isVisible, frames.length, posterUrl, isHovering]);
 
   // Client-side extraction effect
   useEffect(() => {
@@ -371,24 +375,34 @@ export function useDynamicThumbnail({
       videoElement.playsInline = true;
       videoElement.setAttribute("playsinline", "true");
 
+      const cleanupVideo = () => {
+        videoElement.pause();
+        videoElement.removeAttribute("src");
+        videoElement.load();
+      };
+
       const onLoadedMetadata = () => {
         if (cancelled) {
+          cleanupVideo();
+          release();
           return;
         }
 
         const duration = videoElement.duration;
         if (!duration || duration === Infinity) {
+          cleanupVideo();
           release();
           return;
         }
 
         const actualFrameCount = frameCount;
 
-        canvas.width = 640;
-        canvas.height = 360;
+        canvas.width = 480;
+        canvas.height = 270;
         const ctx = canvas.getContext("2d");
 
         if (!ctx) {
+          cleanupVideo();
           release();
           return;
         }
@@ -398,7 +412,7 @@ export function useDynamicThumbnail({
 
         const captureCurrentFrame = (): string => {
           ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL("image/jpeg", 0.85);
+          return canvas.toDataURL("image/jpeg", 0.75);
         };
 
         const finish = () => {
@@ -416,6 +430,7 @@ export function useDynamicThumbnail({
             // Cache generated frames
             saveToClientCache(mediaUrl, extractedFrames);
           }
+          cleanupVideo();
           release();
           videoElement.removeEventListener("seeked", onSeeked);
         };
@@ -433,11 +448,16 @@ export function useDynamicThumbnail({
         };
 
         const onSeeked = () => {
-          if (cancelled) return;
+          if (cancelled) {
+            cleanupVideo();
+            release();
+            return;
+          }
           try {
             extractedFrames.push(captureCurrentFrame());
             advance();
           } catch (e) {
+            cleanupVideo();
             release();
             videoElement.removeEventListener("seeked", onSeeked);
           }
@@ -445,9 +465,10 @@ export function useDynamicThumbnail({
 
         videoElement.addEventListener("seeked", onSeeked);
         videoElement.addEventListener("error", () => {
-          if (!cancelled) {
+          if (!cancelled && posterUrl) {
             setPoster(posterUrl);
           }
+          cleanupVideo();
           release();
           videoElement.removeEventListener("seeked", onSeeked);
         });
@@ -463,7 +484,9 @@ export function useDynamicThumbnail({
 
     return () => {
       cancelled = true;
-      videoElement.src = "";
+      videoElement.pause();
+      videoElement.removeAttribute("src");
+      videoElement.load();
     };
   }, [mediaUrl, shouldExtract, frameCount, isMobile, posterUrl, frames.length]);
 

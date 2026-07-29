@@ -225,7 +225,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     setIsLoading(true);
     setError(null);
     const uniqueMap = new Map<string, VideoDetailType>();
-    for (const v of (videos as unknown as VideoDetailType[])) {
+    for (const v of ((videos || []) as unknown as VideoDetailType[])) {
       if (v && v.relativePath && !uniqueMap.has(v.relativePath.toLowerCase())) {
         uniqueMap.set(v.relativePath.toLowerCase(), v);
       }

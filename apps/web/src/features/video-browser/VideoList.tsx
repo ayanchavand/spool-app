@@ -538,9 +538,11 @@ export function VideoList({
   // ── Tag Filter state ───────────────────────────────────────────────────
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
+  const safeVideos = videos || [];
+
   const topTags = useMemo(() => {
     const tagCounts = new Map<string, number>();
-    videos.forEach((v) => {
+    safeVideos.forEach((v) => {
       extractVideoTags(v.metadata).forEach((t) => {
         tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
       });
@@ -548,16 +550,16 @@ export function VideoList({
     return Array.from(tagCounts.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([tag, count]) => ({ tag, count }));
-  }, [videos]);
+  }, [safeVideos]);
 
   // ── Derived data ────────────────────────────────────────────────────────
-  const isInitialScan = isLoading && videos.length === 0;
-  const totalVideoCount = totalVideos ?? videos.length;
+  const isInitialScan = isLoading && safeVideos.length === 0;
+  const totalVideoCount = totalVideos ?? safeVideos.length;
 
   const processedVideos = useMemo(() => {
-    const filtered = filterVideos(videos, searchQuery, selectedTag);
+    const filtered = filterVideos(safeVideos, searchQuery, selectedTag);
     return sortVideos(filtered, sortBy);
-  }, [videos, searchQuery, selectedTag, sortBy]);
+  }, [safeVideos, searchQuery, selectedTag, sortBy]);
 
   const gridCols = getGridCols(density, viewMode);
 

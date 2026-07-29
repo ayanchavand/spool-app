@@ -124,13 +124,15 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const globalTags = useMemo(() => {
-    if (!scanResult) return [];
+    if (!scanResult || !Array.isArray(scanResult.videos)) return [];
     const set = new Set<string>();
     scanResult.videos.forEach((v) => {
       extractTags(v.metadata).forEach((t) => set.add(t));
-      v.clips.forEach((c) => {
-        extractTags(c.metadata).forEach((t) => set.add(t));
-      });
+      if (Array.isArray(v.clips)) {
+        v.clips.forEach((c) => {
+          extractTags(c.metadata).forEach((t) => set.add(t));
+        });
+      }
     });
     return Array.from(set).sort();
   }, [scanResult?.videos]);
@@ -232,7 +234,8 @@ export function App() {
       }
 
       // If the video path doesn't exist in the scanned videos for this project, navigate back to browse
-      if (!scanResult.videos.some((v) => v.relativePath === path)) {
+      const currentVideos = scanResult.videos || [];
+      if (!currentVideos.some((v) => v.relativePath === path)) {
         navigate({ view: "BROWSE_LIBRARY" });
         return;
       }
@@ -286,14 +289,14 @@ export function App() {
   function handleUpdateVideoDetail(updatedVideo: VideoDetailType): void {
     setVideoDetail(updatedVideo);
 
-    if (scanResult) {
+    if (scanResult && Array.isArray(scanResult.videos)) {
       const updatedVideos = scanResult.videos.map((v) => {
         if (v.relativePath === updatedVideo.relativePath) {
           return {
             ...v,
             metadata: updatedVideo.metadata,
             clipsMetadataPath: updatedVideo.clipsMetadataPath || `${updatedVideo.relativePath}/clips.json`,
-            clips: updatedVideo.clips.map((c) => ({
+            clips: (updatedVideo.clips || []).map((c) => ({
               mediaPath: c.mediaPath,
               metadataPath: c.metadataPath,
             })),
@@ -313,9 +316,9 @@ export function App() {
   // ─── Computed values for layout ───────────────────────────────────────────
 
   const totalClips = useMemo(() => {
-    if (!scanResult) return 0;
-    return scanResult.videos.reduce((sum, v) => sum + v.clips.length, 0);
-  }, [scanResult]);
+    if (!scanResult || !Array.isArray(scanResult.videos)) return 0;
+    return scanResult.videos.reduce((sum, v) => sum + (Array.isArray(v.clips) ? v.clips.length : 0), 0);
+  }, [scanResult?.videos]);
 
   // Breadcrumb for video detail view
   const breadcrumbItems = useMemo<BreadcrumbItem[]>(() => {
@@ -391,8 +394,8 @@ export function App() {
               <div className="rv-view-enter">
                 <VideoList
                   rootPath={activeRootPath!}
-                  videos={scanResult.videos}
-                  totalVideos={scanResult.videos.length}
+                  videos={scanResult.videos || []}
+                  totalVideos={(scanResult.videos || []).length}
                   onSelectVideo={handleSelectVideo}
                   isLoading={isLoading}
                   openingVideoPath={openingVideoPath}
@@ -438,7 +441,7 @@ export function App() {
               <div className="rv-view-enter">
                 <TagBrowser
                   rootPath={activeRootPath!}
-                  videos={scanResult.videos}
+                  videos={scanResult.videos || []}
                   onSelectVideo={handleSelectVideo}
                   libraryConfig={libraryConfig}
                 />
@@ -493,7 +496,7 @@ export function App() {
 
       {/* Status Bar (desktop only — hidden on mobile via CSS class) */}
       <StatusBar
-        videoCount={scanResult?.videos.length}
+        videoCount={scanResult?.videos?.length ?? 0}
         clipCount={totalClips}
       />
 

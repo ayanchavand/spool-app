@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { ScannedMediaItem } from "@reference-vault/shared";
 import { scanMedia, deleteMedia, categorizeMedia, ApiError } from "../../lib/api";
 import { 
@@ -215,20 +215,66 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
   }, []);
 
   const advance = useCallback((dir: "up" | "down") => {
-    if (exitDir !== null || filteredItems.length === 0) return;
+    if (filteredItems.length === 0) return;
     setPendingDir(dir);
     setExitDir(dir);
-  }, [exitDir, filteredItems.length]);
 
-  const handleAnimationEnd = useCallback(() => {
-    if (pendingDir === "up") {
+    // Immediately update index so feed navigation is fast and responsive
+    if (dir === "up") {
       setIndex((prev) => (prev > 0 ? prev - 1 : filteredItems.length - 1));
-    } else if (pendingDir === "down") {
+    } else {
       setIndex((prev) => (prev < filteredItems.length - 1 ? prev + 1 : 0));
     }
+
+    // Reset exit animation direction after animation duration
+    setTimeout(() => {
+      setExitDir(null);
+      setPendingDir(null);
+    }, 280);
+  }, [filteredItems.length]);
+
+  const handleAnimationEnd = useCallback(() => {
     setExitDir(null);
     setPendingDir(null);
-  }, [pendingDir, filteredItems.length]);
+  }, []);
+
+  const wheelLockRef = useRef(false);
+  const handleFeedWheel = useCallback((e: React.WheelEvent) => {
+    if (viewMode !== "feed" || filteredItems.length === 0) return;
+    if (Math.abs(e.deltaY) < 15) return;
+    if (wheelLockRef.current) return;
+
+    wheelLockRef.current = true;
+    if (e.deltaY > 0) {
+      advance("down");
+    } else {
+      advance("up");
+    }
+
+    setTimeout(() => {
+      wheelLockRef.current = false;
+    }, 320);
+  }, [viewMode, filteredItems.length, advance]);
+
+  const touchStartRef = useRef<number | null>(null);
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (e.touches[0]) {
+      touchStartRef.current = e.touches[0].clientY;
+    }
+  }, []);
+
+  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (touchStartRef.current === null || !e.changedTouches[0]) return;
+    const diff = touchStartRef.current - e.changedTouches[0].clientY;
+    touchStartRef.current = null;
+    if (Math.abs(diff) > 30) {
+      if (diff > 0) {
+        advance("down");
+      } else {
+        advance("up");
+      }
+    }
+  }, [advance]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -622,8 +668,13 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
               }}
             />
           ) : (
-            <div className="flex items-center justify-center h-full min-h-[600px] relative">
-              {activeItem && (
+            <div
+              className="flex items-center justify-center h-full min-h-[600px] relative select-none w-full"
+              onWheel={handleFeedWheel}
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
+            >
+              {activeItem ? (
                 <MediaCard
                   item={activeItem}
                   rootPath={mediaRoot}
@@ -637,6 +688,12 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
                   onDelete={() => handleDeleteItem(activeItem)}
                   onToggleFilter={() => setShowFilterOverlay(!showFilterOverlay)}
                   onCategorize={() => setShowCategorizeOverlay(true)}
+                />
+              ) : (
+                <EmptyState
+                  icon={<Film className="w-8 h-8 text-amber-400" />}
+                  title="No Media Selected"
+                  description="No media items match your search filter."
                 />
               )}
             </div>

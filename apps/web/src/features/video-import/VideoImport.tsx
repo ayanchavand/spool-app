@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
-import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus } from "lucide-react";
+import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus, Loader2 } from "lucide-react";
 import { createVideoPlaceholder, uploadVideo, uploadMediaFile, putVideoMetadata, ApiError } from "../../lib/api";
 import { Button, Input, Textarea, TagInput, StarRating, Badge, Card } from "../../components/ui";
 import type { LibraryConfig, LibraryConfigField, JsonObject } from "@reference-vault/shared";
@@ -624,9 +624,16 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
               type="submit"
               variant="primary"
               disabled={files.length === 0 || !title.trim() || isImporting}
-              className="w-full justify-center py-3 text-sm font-bold"
+              className="w-full justify-center py-3 text-sm font-bold flex items-center gap-2"
             >
-              Import Reference
+              {isImporting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  <span>Uploading ({uploadPercent}%)…</span>
+                </>
+              ) : (
+                "Import Reference"
+              )}
             </Button>
           </Card>
         ) : (
@@ -634,12 +641,62 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             type="submit"
             variant="primary"
             disabled={files.length === 0 || isImporting || !mediaRoot}
-            className="w-full justify-center py-3 text-sm font-bold mt-4"
+            className="w-full justify-center py-3 text-sm font-bold mt-4 flex items-center gap-2"
           >
-            Upload Media Files ({files.length})
+            {isImporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-black" />
+                <span>Uploading Media ({uploadPercent}%)…</span>
+              </>
+            ) : (
+              `Upload Media Files (${files.length})`
+            )}
           </Button>
         )}
       </form>
+
+      {/* ── Import Progress Modal Overlay ────────────────────────────────── */}
+      {isImporting && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[rv-fade-in_0.2s_ease-out_both]">
+          <div className="w-full max-w-md p-6 rounded-3xl border border-amber-400/30 bg-[#12141a] shadow-[0_0_60px_rgba(245,158,11,0.25)] flex flex-col gap-5">
+            <div className="flex items-center gap-3.5">
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  {importType === "video"
+                    ? `Importing "${title}"`
+                    : `Uploading ${files.length > 1 ? `File ${uploadingFileIndex + 1}/${files.length}` : files[0]?.name}`}
+                </h3>
+                <p className="text-xs font-mono text-white/50 truncate mt-0.5">
+                  {importStep === "creating_folders" && "Creating vault folder & metadata..."}
+                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)...`)}
+                  {importStep === "done" && "Import finished! Updating library..."}
+                </p>
+              </div>
+            </div>
+
+            {/* Progress Track */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-white/60">
+                  {importStep === "creating_folders" ? "Preparing..." : importStep === "done" ? "Complete" : "Uploading"}
+                </span>
+                <span className="text-amber-400 font-bold text-sm">
+                  {uploadPercent}%
+                </span>
+              </div>
+              <div className="w-full h-3 rounded-full bg-white/[0.08] overflow-hidden p-0.5 border border-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.8)] transition-all duration-300"
+                  style={{ width: `${Math.max(uploadPercent, importStep === "creating_folders" ? 12 : 5)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

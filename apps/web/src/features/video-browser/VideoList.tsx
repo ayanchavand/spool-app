@@ -801,21 +801,25 @@ export function VideoList({
 
       {/* ── Quick Tag Filter Bar ────────────────────────────────────────── */}
       {topTags.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full scrollbar-none">
-          <span className="text-[11px] font-mono text-white/40 uppercase tracking-wider flex items-center gap-1 shrink-0">
-            <Tag className="h-3 w-3 text-amber-400/80" />
-            Tags:
+        <div className="rv-glass p-2 rounded-2xl border border-white/[0.06] flex items-center gap-2 overflow-x-auto max-w-full scrollbar-none shadow-lg">
+          <span className="text-[11px] font-mono text-white/40 uppercase tracking-widest px-2 font-semibold flex items-center gap-1.5 shrink-0">
+            <Tag className="h-3 w-3 text-amber-400" />
+            Tags
           </span>
+          <div className="h-4 w-[1px] bg-white/10 shrink-0 mx-0.5" />
           <button
             type="button"
             onClick={() => setSelectedTag(null)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all shrink-0 ${
+            className={`px-3 py-1 rounded-xl text-xs font-mono transition-all shrink-0 flex items-center gap-1.5 ${
               selectedTag === null
-                ? "bg-amber-400 text-black font-semibold shadow-sm"
-                : "bg-white/[0.03] text-white/60 hover:text-white border border-white/[0.08]"
+                ? "bg-amber-400 text-black font-semibold shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                : "bg-white/[0.03] text-white/70 hover:text-white hover:bg-white/[0.06] border border-white/[0.06]"
             }`}
           >
-            All ({videos.length})
+            All
+            <span className={`px-1.5 py-0.2 rounded-md text-[10px] ${selectedTag === null ? "bg-black/20 text-black font-bold" : "bg-white/10 text-white/40"}`}>
+              {videos.length}
+            </span>
           </button>
           {topTags.slice(0, 12).map(({ tag, count }) => {
             const isSelected = selectedTag === tag;
@@ -824,14 +828,15 @@ export function VideoList({
                 key={tag}
                 type="button"
                 onClick={() => setSelectedTag(isSelected ? null : tag)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono transition-all shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono transition-all shrink-0 ${
                   isSelected
-                    ? "bg-amber-400 text-black font-semibold shadow-sm"
-                    : "bg-white/[0.03] text-white/70 hover:text-white border border-white/[0.08]"
+                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                    : "bg-white/[0.03] text-white/70 hover:text-white hover:bg-white/[0.06] border border-white/[0.06]"
                 }`}
               >
-                <span>#{tag}</span>
-                <span className={`text-[10px] ${isSelected ? "text-black/60" : "text-white/40"}`}>
+                <span className={isSelected ? "text-black/70 font-bold" : "text-amber-400/70"}>#</span>
+                <span>{tag}</span>
+                <span className={`px-1.5 py-0.2 rounded-md text-[10px] ${isSelected ? "bg-black/20 text-black font-bold" : "bg-white/10 text-white/40"}`}>
                   {count}
                 </span>
               </button>
@@ -845,7 +850,7 @@ export function VideoList({
                 setSearchInput("");
                 setSearchQuery("");
               }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono text-amber-400/80 hover:text-amber-300 bg-amber-400/10 border border-amber-400/20 transition-all shrink-0 ml-auto"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono text-amber-400 hover:text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 transition-all shrink-0 ml-auto"
             >
               <X className="h-3 w-3" />
               Reset Filters

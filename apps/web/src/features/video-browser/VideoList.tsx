@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback, memo } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, memo } from "react";
 import {
   List,
   LayoutGrid,
@@ -24,6 +24,7 @@ import {
 } from "./Uselazythumbnail";
 import { showTitleInListKey, showTitleInBoardKey } from "../settings/Settings";
 import { VirtualGrid } from "../../components/ui/VirtualGrid";
+import { EmptyState } from "../../components/ui/EmptyState";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -239,6 +240,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   onSelect,
   viewMode = "details",
   cardIndex = 0,
+  isFocused = false,
   libraryConfig,
   showTitleInList = true,
   showTitleInBoard = true,
@@ -250,6 +252,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   onSelect(video: ScannedVideo): void;
   viewMode?: "details" | "moodboard";
   cardIndex?: number;
+  isFocused?: boolean;
   libraryConfig?: LibraryConfig;
   showTitleInList?: boolean;
   showTitleInBoard?: boolean;
@@ -311,6 +314,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   const cardClassName = [
     "rv-video-card rv-card-enter",
     isOpening ? "rv-video-card-opening" : "",
+    isFocused ? "rv-card-focused" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -550,8 +554,10 @@ export function VideoList({
     localStorage.setItem(SORT_STORAGE_KEY, sort);
   }, []);
 
-  // ── Search ──────────────────────────────────────────────────────────────
+  // ── Search & Focus state ────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
+  const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // ── Title visibility settings ───────────────────────────────────────────
   const [showTitleInList, setShowTitleInList] = useState(
@@ -585,6 +591,70 @@ export function VideoList({
 
   const gridCols = getGridCols(density, viewMode);
 
+  // Reset focus on search change
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [searchQuery, sortBy]);
+
+  // ── Global & Grid Keyboard Navigation ────────────────────────────────────
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const activeElement = document.activeElement;
+      const isInputActive =
+        activeElement?.tagName === "INPUT" ||
+        activeElement?.tagName === "TEXTAREA" ||
+        activeElement?.getAttribute("contenteditable") === "true";
+
+      // '/' to focus search input
+      if (e.key === "/" && !isInputActive && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      // Escape key
+      if (e.key === "Escape") {
+        if (isInputActive) {
+          (activeElement as HTMLElement).blur();
+        } else if (searchQuery) {
+          setSearchQuery("");
+        } else {
+          setFocusedIndex(-1);
+        }
+        return;
+      }
+
+      // Grid navigation keys (only when not editing input)
+      if (!isInputActive && processedVideos.length > 0) {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setFocusedIndex((prev) => (prev < processedVideos.length - 1 ? prev + 1 : 0));
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setFocusedIndex((prev) => (prev > 0 ? prev - 1 : processedVideos.length - 1));
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          // Move roughly 1 row down based on columns
+          const step = density === "compact" ? 6 : density === "comfortable" ? 4 : 3;
+          setFocusedIndex((prev) => Math.min(processedVideos.length - 1, Math.max(0, prev) + step));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          const step = density === "compact" ? 6 : density === "comfortable" ? 4 : 3;
+          setFocusedIndex((prev) => Math.max(0, prev - step));
+        } else if ((e.key === "Enter" || e.key === " ") && focusedIndex >= 0 && focusedIndex < processedVideos.length) {
+          e.preventDefault();
+          const target = processedVideos[focusedIndex];
+          if (target) {
+            onSelectVideo(target);
+          }
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [processedVideos, focusedIndex, searchQuery, density, onSelectVideo]);
+
   // ── Render ──────────────────────────────────────────────────────────────
 
   const renderCard = useCallback(
@@ -598,6 +668,7 @@ export function VideoList({
           video={video}
           viewMode={viewMode}
           cardIndex={index}
+          isFocused={focusedIndex === index}
           isOpening={openingVideoPath === video.relativePath}
           disabled={openingVideoPath !== null}
           onSelect={onSelectVideo}
@@ -611,6 +682,7 @@ export function VideoList({
       processedVideos,
       rootPath,
       viewMode,
+      focusedIndex,
       openingVideoPath,
       onSelectVideo,
       libraryConfig,
@@ -635,10 +707,12 @@ export function VideoList({
         <div className="rv-library-search">
           <Search className="rv-library-search-icon" />
           <input
+            ref={searchInputRef}
             type="text"
-            placeholder="Search videos…"
+            placeholder="Search videos… (/)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search videos in library"
           />
         </div>
 
@@ -747,17 +821,15 @@ export function VideoList({
           ))}
         </ul>
       ) : processedVideos.length === 0 ? (
-        <div className="rv-empty-state">
-          <Film className="rv-empty-state-icon" />
-          <p className="rv-empty-state-title">
-            {searchQuery ? "No matches" : "No entries"}
-          </p>
-          <p className="rv-empty-state-description">
-            {searchQuery
-              ? `No videos matching "${searchQuery}" were found.`
-              : "No videos were found in this library."}
-          </p>
-        </div>
+        <EmptyState
+          icon={<Film />}
+          title={searchQuery ? "No matching videos" : "No videos found"}
+          description={
+            searchQuery
+              ? `No videos matching "${searchQuery}" were found in this library.`
+              : "No videos were found in this library directory. Import videos or rescan to add content."
+          }
+        />
       ) : (
         <VirtualGrid
           totalItems={processedVideos.length}

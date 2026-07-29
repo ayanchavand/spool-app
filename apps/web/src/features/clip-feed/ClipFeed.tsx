@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vault/shared";
 import { scanMedia, scanLibrary, ApiError } from "../../lib/api";
+import { EmptyState } from "../../components/ui/EmptyState";
 import {
   Sparkles,
   Shuffle,
@@ -210,7 +211,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  // Complete Lock on all scroll containers (body, html, section) when modal active
+  // Complete Lock on all scroll containers & handle Escape key when modal active
   useEffect(() => {
     if (activeModalItem) {
       document.body.style.overflow = "hidden";
@@ -220,12 +221,20 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         (sec as HTMLElement).style.overflow = "hidden";
       });
 
+      function handleKeyDown(e: KeyboardEvent) {
+        if (e.key === "Escape") {
+          setActiveModalItem(null);
+        }
+      }
+      window.addEventListener("keydown", handleKeyDown);
+
       return () => {
         document.body.style.overflow = "";
         document.documentElement.style.overflow = "";
         sections.forEach((sec) => {
           (sec as HTMLElement).style.overflow = "";
         });
+        window.removeEventListener("keydown", handleKeyDown);
       };
     }
   }, [activeModalItem]);
@@ -534,13 +543,15 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
 
       {/* Empty state */}
       {!isLoading && !error && filteredItems.length === 0 && (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.01] py-20 px-6 text-center">
-          <Film className="h-12 w-12 text-white/20" />
-          <h3 className="mt-4 text-base font-medium text-white/80">No Media Items Found</h3>
-          <p className="mt-1 max-w-md font-mono text-xs text-white/40">
-            No items match your current filter or search criteria.
-          </p>
-        </div>
+        <EmptyState
+          icon={<Film />}
+          title="No media items found"
+          description={
+            searchQuery || selectedTag || filterType !== "all"
+              ? "No items match your current filter or search criteria."
+              : "No media items or clips were found in this library."
+          }
+        />
       )}
 
       {/* Clean Pinterest Masonry Grid */}

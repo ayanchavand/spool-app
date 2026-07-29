@@ -721,6 +721,7 @@ button, input, textarea, select {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 .rv-empty-state {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -728,25 +729,83 @@ button, input, textarea, select {
   text-align: center;
   padding: var(--space-12) var(--space-6);
   gap: var(--space-4);
+  border-radius: var(--radius-2xl);
+  border: 1px dashed var(--border-default);
+  background: rgba(255, 255, 255, 0.01);
+  overflow: hidden;
+  margin: var(--space-6) 0;
+  animation: rv-fade-up var(--duration-slow) var(--ease-out);
+}
+
+.rv-empty-state-halo {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: var(--radius-full);
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.08) 0%, rgba(245, 158, 11, 0) 70%);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.rv-empty-state-icon-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-2);
+  border: 1px solid var(--border-hover);
+  box-shadow: var(--shadow-md), var(--shadow-glow-sm);
+  color: var(--color-accent);
+  transition: transform var(--duration-normal) var(--ease-spring);
+}
+
+.rv-empty-state:hover .rv-empty-state-icon-container {
+  transform: scale(1.08) translateY(-2px);
+  border-color: var(--border-active);
 }
 
 .rv-empty-state-icon {
-  width: var(--icon-2xl);
-  height: var(--icon-2xl);
-  color: var(--text-ghost);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rv-empty-state-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.rv-empty-state-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 420px;
+  z-index: 1;
 }
 
 .rv-empty-state-title {
-  font-size: var(--text-title);
+  font-size: var(--text-heading);
   font-weight: var(--weight-semibold);
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  letter-spacing: var(--tracking-tight);
 }
 
 .rv-empty-state-description {
   font-size: var(--text-body);
-  color: var(--text-tertiary);
-  max-width: 360px;
+  color: var(--text-secondary);
   line-height: var(--leading-relaxed);
+}
+
+.rv-empty-state-action {
+  margin-top: var(--space-2);
+  z-index: 1;
 }
 
 
@@ -1423,6 +1482,12 @@ button, input, textarea, select {
 .rv-video-card:hover {
   border-color: var(--border-hover);
   box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.rv-card-focused {
+  border-color: var(--color-accent) !important;
+  box-shadow: var(--shadow-glow-md), var(--shadow-md) !important;
   transform: translateY(-2px);
 }
 

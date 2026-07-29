@@ -10,6 +10,7 @@ import type {
 import { getVideoDetail, ApiError } from "../../lib/api";
 import { useLazyThumbnail, usePrefetchOnHover } from "../video-browser/Uselazythumbnail";
 import { Tag, Scissors, X, Film, SlidersHorizontal, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { EmptyState } from "../../components/ui/EmptyState";
 
 interface TagBrowserProps {
   rootPath: string;
@@ -892,13 +893,17 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         {/* Matches Area */}
         <div className="pt-4 border-t border-white/[0.04]">
           {!isFilterActive ? (
-            <div className="rounded-xl border border-dashed border-white/[0.10] px-4 py-10 text-center text-sm text-white/40">
-              Select one or more filters above or type in the search box to find matching clips or main videos.
-            </div>
+            <EmptyState
+              icon={<Tag />}
+              title="Select or Search Tags"
+              description="Choose tags or dynamic categories above to filter reference clips and main videos."
+            />
           ) : matchedClips.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/[0.10] px-4 py-10 text-center text-sm text-white/40">
-              No clips or main videos match the selected combination of filters.
-            </div>
+            <EmptyState
+              icon={<Film />}
+              title="No Matching Videos or Clips"
+              description="No media content matches the active combination of selected filters."
+            />
           ) : (
             <div className="grid grid-cols-1 min-[450px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {matchedClips.map((entry) => {

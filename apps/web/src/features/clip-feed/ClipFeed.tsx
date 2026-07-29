@@ -106,8 +106,8 @@ export function getInitialAspectRatio(item: { mediaPath: string; mediaType: stri
   return choices[Math.abs(hash) % choices.length]!;
 }
 
-const INITIAL_BATCH_SIZE = 24;
-const BATCH_INCREMENT = 16;
+const INITIAL_BATCH_SIZE = 60;
+const BATCH_INCREMENT = 36;
 
 interface LazyFeedCardProps {
   item: FeedMediaItem;
@@ -122,9 +122,8 @@ const feedAspectRatioCache = new Map<string, number>();
 function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClickCard }: LazyFeedCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [isInView, setIsInView] = useState(false);
+  const [isInView, setIsInView] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
-  const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [detectedRatio, setDetectedRatio] = useState<number>(() => {
     return feedAspectRatioCache.get(item.id) ?? item.aspectRatio ?? getInitialAspectRatio({ mediaPath: item.mediaPath, mediaType: item.mediaType });
@@ -141,7 +140,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
           observer.disconnect();
         }
       },
-      { rootMargin: "1600px" }
+      { rootMargin: "2500px" }
     );
 
     observer.observe(node);
@@ -196,13 +195,9 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
                     feedAspectRatioCache.set(item.id, ratio);
                     setDetectedRatio(ratio);
                   }
-                  setImgLoaded(true);
                 }}
                 onError={() => setImgError(true)}
-                className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-105 ${
-                  imgLoaded || item.mediaType === "image" || item.mediaType === "gif" ? "opacity-100" : "opacity-0"
-                }`}
-                loading="lazy"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
             )}
 

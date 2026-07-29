@@ -129,7 +129,6 @@ function GridMediaItemCard({
           <img
             src={mediaUrl}
             alt={name}
-            loading="lazy"
             onLoad={(e) => {
               const img = e.currentTarget;
               if (img.naturalWidth && img.naturalHeight) {

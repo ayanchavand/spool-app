@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Library,
   Sparkles,
@@ -47,11 +47,16 @@ export function Sidebar({
   activeRoute,
   hasActiveProject,
 }: SidebarProps) {
+  const [isHovered, setIsHovered] = useState(false);
+  const isExpanded = !collapsed || isHovered;
+
   return (
     <aside
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
       className={`rv-sidebar ${
-        collapsed ? "rv-sidebar-collapsed" : "rv-sidebar-expanded"
-      } hidden sm:flex`}
+        isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
+      } hidden sm:flex transition-all duration-300 ease-out`}
     >
       {/* Toggle button */}
       <div
@@ -65,7 +70,7 @@ export function Sidebar({
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           style={{ width: "100%" }}
         >
-          {collapsed ? (
+          {collapsed && !isHovered ? (
             <PanelLeftOpen style={{ width: "var(--icon-md)", height: "var(--icon-md)" }} />
           ) : (
             <PanelLeftClose style={{ width: "var(--icon-md)", height: "var(--icon-md)" }} />
@@ -93,7 +98,7 @@ export function Sidebar({
               className={`rv-sidebar-item ${
                 active ? "rv-sidebar-item-active" : ""
               }`}
-              title={collapsed ? item.label : undefined}
+              title={!isExpanded ? item.label : undefined}
               aria-current={active ? "page" : undefined}
             >
               <item.icon className="rv-sidebar-item-icon" />

@@ -197,6 +197,7 @@ export function MediaCard({
             src={url}
             autoPlay
             loop
+            preload="metadata"
             muted={isMuted}
             playsInline
             onPlay={() => setIsPaused(false)}
@@ -211,7 +212,9 @@ export function MediaCard({
                 setIsLandscape(video.videoWidth > video.videoHeight);
                 setMediaAspectRatio(video.videoWidth / video.videoHeight);
               }
+              setLoaded(true);
             }}
+            onCanPlay={() => setLoaded(true)}
             onLoadedData={() => setLoaded(true)}
             onError={() => {
               setLoaded(false);

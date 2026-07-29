@@ -204,10 +204,12 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
   }, []);
 
   useEffect(() => {
-    if (mediaRoot) {
-      loadMedia(mediaRoot);
+    const targetRoot = propRootPath || mediaRoot;
+    if (targetRoot) {
+      setMediaRoot(targetRoot);
+      loadMedia(targetRoot);
     }
-  }, []);
+  }, [propRootPath]);
 
   const handleShuffle = useCallback(() => {
     setItems((prev) => shuffle(prev));
@@ -635,6 +637,7 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
                           src={`/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`}
                           muted
                           loop
+                          preload="metadata"
                           playsInline
                           onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
                           onMouseLeave={(e) => e.currentTarget.pause()}

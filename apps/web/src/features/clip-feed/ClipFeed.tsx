@@ -141,7 +141,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
           observer.disconnect();
         }
       },
-      { rootMargin: "350px" }
+      { rootMargin: "1600px" }
     );
 
     observer.observe(node);
@@ -422,12 +422,15 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     return filteredItems.slice(0, visibleLimit);
   }, [filteredItems, visibleLimit]);
 
-  // Background dimension preloader for upcoming items
+  // Background dimension & image asset preloader for upcoming items
   useEffect(() => {
-    visibleItems.forEach((item) => {
+    // Preload current batch + next upcoming batch items in background
+    const upcoming = filteredItems.slice(0, visibleLimit + BATCH_INCREMENT);
+    upcoming.forEach((item) => {
+      const url = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
+      if (!url) return;
+
       if (!feedAspectRatioCache.has(item.id)) {
-        const url = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
-        if (!url) return;
         const img = new Image();
         img.onload = () => {
           if (img.naturalWidth && img.naturalHeight) {
@@ -437,7 +440,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         img.src = url;
       }
     });
-  }, [visibleItems]);
+  }, [filteredItems, visibleLimit]);
 
   // Infinite Scroll Trigger
   useEffect(() => {
@@ -450,7 +453,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           setVisibleLimit((prev) => Math.min(filteredItems.length, prev + BATCH_INCREMENT));
         }
       },
-      { rootMargin: "400px" }
+      { rootMargin: "1600px" }
     );
 
     observer.observe(node);

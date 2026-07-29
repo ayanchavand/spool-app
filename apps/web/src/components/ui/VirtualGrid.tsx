@@ -30,7 +30,7 @@ export function VirtualGrid({
   renderItem,
   className,
   estimatedRowHeight = 320,
-  overscanRows = 4,
+  overscanRows = 8,
 }: VirtualGridProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLUListElement>(null);

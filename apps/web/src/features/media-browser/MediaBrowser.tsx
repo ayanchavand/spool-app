@@ -72,6 +72,85 @@ interface MediaItemWithId extends ScannedMediaItem {
   id: string;
 }
 
+function GridMediaItemCard({
+  item,
+  mediaRoot,
+  onClick,
+}: {
+  item: MediaItemWithId;
+  mediaRoot: string;
+  onClick: () => void;
+}) {
+  const isVid = item.type === "video";
+  const isG = item.type === "gif";
+  const name = item.relativePath.split("/").pop() ?? "";
+  const [detectedRatio, setDetectedRatio] = useState<number | null>(null);
+
+  const mediaUrl = `/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`;
+
+  return (
+    <Card
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", item.relativePath);
+      }}
+      className="group relative rounded-xl overflow-hidden border-white/10 hover:border-amber-400/50 transition-all cursor-pointer bg-surface-2 shadow-md hover:-translate-y-1 hover:shadow-2xl"
+      onClick={onClick}
+    >
+      <div
+        className="relative overflow-hidden bg-black w-full"
+        style={{ aspectRatio: `${detectedRatio ?? 16 / 9}` }}
+      >
+        {isVid ? (
+          <video
+            src={mediaUrl}
+            muted
+            loop
+            preload="metadata"
+            playsInline
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth && v.videoHeight) {
+                setDetectedRatio(v.videoWidth / v.videoHeight);
+              }
+            }}
+            onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
+            onMouseLeave={(e) => e.currentTarget.pause()}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <img
+            src={mediaUrl}
+            alt={name}
+            loading="lazy"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth && img.naturalHeight) {
+                setDetectedRatio(img.naturalWidth / img.naturalHeight);
+              }
+            }}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        )}
+
+        <div className="absolute top-2 right-2 flex gap-1 z-10">
+          {isG && <Badge variant="accent" className="text-[8px] py-0 px-1 font-mono">GIF</Badge>}
+          {isVid && <Badge variant="info" className="text-[8px] py-0 px-1 font-mono">VIDEO</Badge>}
+        </div>
+      </div>
+
+      <div className="p-3 space-y-1">
+        <p className="font-mono text-xs text-white truncate font-medium">
+          {name}
+        </p>
+        <p className="font-mono text-[10px] text-white/40 truncate">
+          {item.relativePath}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 interface MediaBrowserProps {
   rootPath?: string;
   onGoToSettings?: () => void;
@@ -618,55 +697,13 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
               renderItem={(idx: number) => {
                 const item = filteredItems[idx];
                 if (!item) return null;
-                const isVid = item.type === "video";
-                const isG = item.type === "gif";
-                const name = item.relativePath.split("/").pop() ?? "";
                 return (
-                  <Card
+                  <GridMediaItemCard
                     key={item.id}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData("text/plain", item.relativePath);
-                    }}
-                    className="group relative rounded-xl overflow-hidden border-white/10 hover:border-amber-400/50 transition-all cursor-pointer bg-surface-2 shadow-md hover:-translate-y-1 hover:shadow-2xl"
+                    item={item}
+                    mediaRoot={mediaRoot}
                     onClick={() => setLightboxIndex(idx)}
-                  >
-                    <div className="aspect-square relative overflow-hidden bg-black">
-                      {isVid ? (
-                        <video
-                          src={`/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`}
-                          muted
-                          loop
-                          preload="metadata"
-                          playsInline
-                          onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                          onMouseLeave={(e) => e.currentTarget.pause()}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <img
-                          src={`/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`}
-                          alt={name}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      )}
-
-                      <div className="absolute top-2 right-2 flex gap-1 z-10">
-                        {isG && <Badge variant="accent" className="text-[8px] py-0 px-1 font-mono">GIF</Badge>}
-                        {isVid && <Badge variant="info" className="text-[8px] py-0 px-1 font-mono">VIDEO</Badge>}
-                      </div>
-                    </div>
-
-                    <div className="p-3 space-y-1">
-                      <p className="font-mono text-xs text-white truncate font-medium">
-                        {name}
-                      </p>
-                      <p className="font-mono text-[10px] text-white/40 truncate">
-                        {item.relativePath}
-                      </p>
-                    </div>
-                  </Card>
+                  />
                 );
               }}
             />

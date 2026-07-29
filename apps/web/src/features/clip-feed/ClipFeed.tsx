@@ -76,6 +76,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [detectedRatio, setDetectedRatio] = useState<number | null>(null);
 
   useEffect(() => {
     const node = cardRef.current;
@@ -101,12 +102,16 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
     }
   }, [isHovered]);
 
-  let aspectClass = "aspect-[16/9]";
-  if (item.aspectRatio === "9:16") aspectClass = "aspect-[9/16]";
-  else if (item.aspectRatio === "4:3") aspectClass = "aspect-[4/3]";
-  else if (item.aspectRatio === "1:1") aspectClass = "aspect-[1/1]";
+  const defaultRatio =
+    item.aspectRatio === "9:16"
+      ? 9 / 16
+      : item.aspectRatio === "4:3"
+      ? 4 / 3
+      : item.aspectRatio === "1:1"
+      ? 1
+      : 16 / 9;
 
-  const minHeightStyle = item.sizeSpan === "big" ? "min-h-[260px]" : "min-h-[160px]";
+  const currentRatio = detectedRatio ?? defaultRatio;
   const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
 
   return (
@@ -117,7 +122,10 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
       onClick={onClickCard}
       className="group relative break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.08] bg-[#121418] shadow-lg transition-all duration-300 hover:-translate-y-1.5 hover:border-amber-400/50 hover:shadow-[0_10px_35px_rgba(251,191,36,0.2)] cursor-pointer"
     >
-      <div className={`relative w-full ${aspectClass} ${minHeightStyle} bg-[#16181E] overflow-hidden`}>
+      <div
+        className="relative w-full bg-[#16181E] overflow-hidden"
+        style={{ aspectRatio: `${currentRatio}` }}
+      >
         {!isInView ? (
           <div className="absolute inset-0 bg-gradient-to-r from-white/[0.02] via-white/[0.06] to-white/[0.02] animate-pulse flex items-center justify-center">
             {isVideoOrClip ? <Film className="h-6 w-6 text-white/10" /> : <ImageIcon className="h-6 w-6 text-white/10" />}
@@ -138,7 +146,13 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
               <img
                 src={item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl}
                 alt={item.title}
-                onLoad={() => setImgLoaded(true)}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth && img.naturalHeight) {
+                    setDetectedRatio(img.naturalWidth / img.naturalHeight);
+                  }
+                  setImgLoaded(true);
+                }}
                 onError={() => setImgError(true)}
                 className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-105 ${
                   imgLoaded || item.mediaType === "image" || item.mediaType === "gif" ? "opacity-100" : "opacity-0"
@@ -163,6 +177,12 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
                 loop
                 muted={globalMuted}
                 playsInline
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && v.videoHeight) {
+                    setDetectedRatio(v.videoWidth / v.videoHeight);
+                  }
+                }}
                 className="absolute inset-0 h-full w-full object-cover z-10 transition-opacity duration-300"
               />
             )}
@@ -257,13 +277,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
           const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
 
-          const isPortrait = idx % 3 === 1;
-          const isSquare = idx % 5 === 4;
           const isBig = idx % 4 === 0;
-
-          let aspect: "16:9" | "9:16" | "4:3" | "1:1" = "16:9";
-          if (isPortrait) aspect = "9:16";
-          else if (isSquare) aspect = "1:1";
 
           let type: FeedMediaType = "image";
           if (item.type === "video") type = "video";
@@ -276,7 +290,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             mediaPath: item.relativePath,
             mediaUrl: buildMediaUrl(rootPath, item.relativePath),
             thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
-            aspectRatio: aspect,
+            aspectRatio: "16:9",
             sizeSpan: isBig ? "big" : "small",
             tags: item.tags || [],
           });
@@ -290,9 +304,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             const clipName = clip.mediaPath.split("/").pop() || `Clip ${cIdx + 1}`;
             const cleanTitle = clipName.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
 
-            const isPortrait = (vIdx + cIdx) % 3 === 2;
             const isBig = (vIdx + cIdx) % 5 === 0;
-            const aspect: "16:9" | "9:16" | "4:3" | "1:1" = isPortrait ? "9:16" : "16:9";
 
             const clipTags: string[] = [];
             if (vid.metadata?.tags && Array.isArray(vid.metadata.tags)) {
@@ -306,7 +318,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               mediaPath: clip.mediaPath,
               mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
               thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
-              aspectRatio: aspect,
+              aspectRatio: "16:9",
               sizeSpan: isBig ? "big" : "small",
               tags: clipTags,
               videoRelPath: vid.relativePath,

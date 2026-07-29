@@ -9,7 +9,7 @@ import type {
   ProjectInfo,
 } from "@reference-vault/shared";
 
-import { Library, Tag, Upload, Image, Settings as SettingsIcon, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { Library, Tag, Upload, Image, Settings as SettingsIcon, ChevronLeft, ChevronRight, RefreshCw, Sparkles } from "lucide-react";
 
 // Lazy-loaded components mapped from named exports to defaults
 const Settings = lazy(() =>
@@ -26,6 +26,9 @@ const VideoDetail = lazy(() =>
 );
 const MediaBrowser = lazy(() =>
   import("./features/media-browser/MediaBrowser").then((m) => ({ default: m.MediaBrowser }))
+);
+const ClipFeed = lazy(() =>
+  import("./features/clip-feed/ClipFeed").then((m) => ({ default: m.ClipFeed }))
 );
 const VideoImport = lazy(() =>
   import("./features/video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
@@ -467,6 +470,13 @@ export function App() {
                 active: activeRoute.view === "BROWSE_LIBRARY" || activeRoute.view === "VIEW_VIDEO",
               },
               {
+                label: "Feed",
+                view: "CLIP_FEED" as const,
+                requiresVideo: true,
+                icon: Sparkles,
+                active: activeRoute.view === "CLIP_FEED",
+              },
+              {
                 label: "Tags",
                 view: "BROWSE_TAGS" as const,
                 requiresVideo: true,
@@ -544,6 +554,12 @@ export function App() {
                   onPrevPage={handlePrevVideoPage}
                   onNextPage={handleNextVideoPage}
                 />
+              </div>
+            )}
+
+            {activeRoute.view === "CLIP_FEED" && (
+              <div className="animate-[rv-fade-up_0.35s_ease-out_both] px-2 sm:px-0">
+                <ClipFeed rootPath={activeRootPath!} />
               </div>
             )}
 
@@ -646,6 +662,13 @@ export function App() {
             requiresVideo: true,
             icon: Library,
             active: activeRoute.view === "BROWSE_LIBRARY" || activeRoute.view === "VIEW_VIDEO",
+          },
+          {
+            label: "Feed",
+            view: "CLIP_FEED" as const,
+            requiresVideo: true,
+            icon: Sparkles,
+            active: activeRoute.view === "CLIP_FEED",
           },
           {
             label: "Tags",

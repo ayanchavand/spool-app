@@ -5,6 +5,7 @@ export type Route =
   | { view: "BROWSE_LIBRARY" }
   | { view: "BROWSE_TAGS" }
   | { view: "BROWSE_MEDIA" }
+  | { view: "CLIP_FEED" }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
   | { view: "SETTINGS" };
@@ -23,6 +24,10 @@ function parseHash(hash: string): Route {
 
   if (path === "/media") {
     return { view: "BROWSE_MEDIA" };
+  }
+
+  if (path === "/feed") {
+    return { view: "CLIP_FEED" };
   }
 
   if (path === "/import") {
@@ -53,6 +58,8 @@ export function navigate(route: Route) {
     hash = "#/tags";
   } else if (route.view === "BROWSE_MEDIA") {
     hash = "#/media";
+  } else if (route.view === "CLIP_FEED") {
+    hash = "#/feed";
   } else if (route.view === "IMPORT_VIDEO") {
     hash = "#/import";
   } else if (route.view === "SETTINGS") {

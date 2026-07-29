@@ -841,6 +841,10 @@ button, input, textarea, select {
    SIDEBAR LAYOUT (.rv-sidebar)
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   SIDEBAR LAYOUT (.rv-sidebar)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
 .rv-sidebar {
   display: flex;
   flex-direction: column;
@@ -848,9 +852,10 @@ button, input, textarea, select {
   backdrop-filter: var(--glass-blur-xl);
   -webkit-backdrop-filter: var(--glass-blur-xl);
   border-right: 1px solid var(--border-default);
-  transition: width var(--duration-normal) var(--ease-smooth);
+  transition: width 280ms var(--ease-spring);
   overflow: hidden;
   flex-shrink: 0;
+  box-shadow: var(--shadow-sm);
 }
 
 .rv-sidebar-collapsed {
@@ -871,40 +876,36 @@ button, input, textarea, select {
   font-weight: var(--weight-medium);
   color: var(--text-tertiary);
   cursor: pointer;
-  border: none;
-  background: none;
+  border: 1px solid transparent;
+  background: transparent;
   width: 100%;
   text-align: left;
   transition:
     background var(--duration-fast) var(--ease-smooth),
+    border-color var(--duration-fast) var(--ease-smooth),
     color var(--duration-fast) var(--ease-smooth),
     transform var(--duration-fast) var(--ease-spring);
   white-space: nowrap;
   overflow: hidden;
 }
 
-.rv-sidebar-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+.rv-sidebar-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
-  transform: translateX(2px);
+  transform: translateX(3px);
 }
 
 .rv-sidebar-item-active {
-  background: var(--accent-amber-muted);
-  color: var(--accent-amber-hover);
+  color: var(--text-primary);
   font-weight: var(--weight-semibold);
-  border: 1px solid var(--accent-amber-border);
-  box-shadow: var(--shadow-glow-sm);
-}
-
-.rv-sidebar-item-active:hover {
-  background: rgba(245, 158, 11, 0.22);
+  box-shadow: var(--shadow-xs);
 }
 
 .rv-sidebar-item-icon {
   flex-shrink: 0;
   width: var(--icon-lg);
   height: var(--icon-lg);
+  transition: transform var(--duration-fast) var(--ease-spring);
 }
 
 .rv-sidebar-item-label {
@@ -930,6 +931,7 @@ button, input, textarea, select {
   padding: 0 var(--space-5);
   background: var(--surface-1);
   backdrop-filter: var(--glass-blur-lg);
+  -webkit-backdrop-filter: var(--glass-blur-lg);
   border-bottom: 1px solid var(--border-default);
   gap: var(--space-4);
   flex-shrink: 0;
@@ -982,6 +984,7 @@ button, input, textarea, select {
   padding: 0 var(--space-5);
   background: var(--surface-1);
   backdrop-filter: var(--glass-blur-md);
+  -webkit-backdrop-filter: var(--glass-blur-md);
   border-top: 1px solid var(--border-default);
   gap: var(--space-5);
   flex-shrink: 0;
@@ -995,36 +998,51 @@ button, input, textarea, select {
    RAYCAST-STYLE COMMAND PALETTE (.rv-command-*)
    ═══════════════════════════════════════════════════════════════════════════ */
 
+@keyframes rv-cmd-entrance {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-14px) scale(0.95);
+    filter: blur(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
 .rv-command-backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--z-command-palette);
-  background: rgba(3, 3, 6, 0.8);
-  backdrop-filter: var(--glass-blur-lg);
-  animation: rv-fade-in var(--duration-fast) var(--ease-out);
+  background: rgba(3, 3, 7, 0.82);
+  backdrop-filter: var(--glass-blur-xl);
+  -webkit-backdrop-filter: var(--glass-blur-xl);
+  animation: rv-fade-in 180ms var(--ease-out);
 }
 
 .rv-command-container {
   position: fixed;
   z-index: var(--z-command-palette);
-  top: 18%;
+  top: 15%;
   left: 50%;
   transform: translateX(-50%);
-  width: min(580px, calc(100% - var(--space-8)));
-  background: var(--surface-5);
+  width: min(680px, calc(100% - var(--space-8)));
+  background: rgba(14, 14, 22, 0.92);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-2xl), var(--shadow-glow-md);
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.8), var(--shadow-glow-md);
   overflow: hidden;
-  animation: rv-slide-down var(--duration-normal) var(--ease-spring);
+  animation: rv-cmd-entrance 240ms var(--ease-spring);
 }
 
 .rv-command-input {
   width: 100%;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) 0;
   background: transparent;
   border: none;
-  border-bottom: 1px solid var(--border-default);
   font-size: var(--text-title);
   color: var(--text-primary);
   outline: none;
@@ -1035,7 +1053,7 @@ button, input, textarea, select {
 }
 
 .rv-command-list {
-  max-height: 340px;
+  max-height: 380px;
   overflow-y: auto;
   padding: var(--space-2-5);
 }
@@ -1049,21 +1067,18 @@ button, input, textarea, select {
   font-size: var(--text-body);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background var(--duration-instant), color var(--duration-instant);
+  transition: background var(--duration-fast) var(--ease-smooth), color var(--duration-fast) var(--ease-smooth);
 }
 
 .rv-command-item:hover,
 .rv-command-item-active {
-  background: var(--accent-amber-muted);
   color: var(--text-primary);
-  border: 1px solid var(--accent-amber-border);
 }
 
 .rv-command-item-icon {
   flex-shrink: 0;
   width: var(--icon-lg);
   height: var(--icon-lg);
-  color: var(--accent-amber);
 }
 
 .rv-command-shortcut {

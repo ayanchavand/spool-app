@@ -12,6 +12,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({ width = '100%', height = '1e
   
   return (
     <div
+      aria-hidden="true"
       className={classNames}
       style={{
         width,

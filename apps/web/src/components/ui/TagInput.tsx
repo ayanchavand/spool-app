@@ -1,6 +1,15 @@
 import React, { useState, useRef, KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
 
+export function getTagColorClass(tag: string): string {
+  let hash = 0;
+  for (let i = 0; i < tag.length; i++) {
+    hash = tag.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = (Math.abs(hash) % 12) + 1;
+  return `rv-tag-spectrum-${index}`;
+}
+
 export interface TagInputProps {
   tags: string[];
   onChange: (tags: string[]) => void;
@@ -46,11 +55,12 @@ export function TagInput({ tags, onChange, suggestions = [], placeholder = 'Add 
       {label && <label className="rv-label">{label}</label>}
       <div className="flex flex-wrap gap-2">
         {tags.map(tag => (
-          <span key={tag} className="rv-tag">
+          <span key={tag} className={`rv-tag ${getTagColorClass(tag)}`}>
             {tag}
             <button 
               type="button"
               className="rv-tag-remove"
+              aria-label={`Remove tag ${tag}`}
               onClick={() => removeTag(tag)}
             >
               <X size={10} />
@@ -72,13 +82,21 @@ export function TagInput({ tags, onChange, suggestions = [], placeholder = 'Add 
           onFocus={() => setShowSuggestions(true)}
           onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
           placeholder={placeholder}
+          role="combobox"
+          aria-expanded={showSuggestions && filteredSuggestions.length > 0}
+          aria-haspopup="listbox"
         />
         {showSuggestions && inputValue && filteredSuggestions.length > 0 && (
-          <div className="absolute z-10 w-full mt-1 bg-[var(--surface-3)] border border-[var(--border-default)] rounded-md shadow-lg overflow-hidden">
+          <div 
+            className="absolute z-10 w-full mt-1.5 bg-[var(--surface-5)] border border-[var(--border-strong)] rounded-xl shadow-2xl overflow-hidden backdrop-blur-xl"
+            role="listbox"
+          >
             {filteredSuggestions.map(suggestion => (
               <div
                 key={suggestion}
-                className="px-3 py-2 cursor-pointer hover:bg-[rgba(255,255,255,0.04)] text-[var(--text-secondary)]"
+                role="option"
+                aria-selected="false"
+                className="px-3.5 py-2.5 cursor-pointer hover:bg-[var(--accent-amber-muted)] hover:text-[var(--accent-amber-hover)] text-[var(--text-secondary)] font-medium text-sm transition-colors"
                 onMouseDown={(e) => {
                   e.preventDefault(); // prevent blur
                   addTag(suggestion);

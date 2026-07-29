@@ -42,75 +42,10 @@ export function getVideoDisplayTitle(video: {
   return parts[parts.length - 1] || video.relativePath;
 }
 
+import { getTagColorClass as getTagColorClassFromHash } from "../../components/ui/TagInput";
+
 function getTagColorClass(tag: string): string {
-  const clean = tag.toLowerCase().trim();
-
-  if (
-    clean.includes("camera") ||
-    clean.includes("pan") ||
-    clean.includes("tilt") ||
-    clean.includes("zoom") ||
-    clean.includes("track") ||
-    clean.includes("dolly") ||
-    clean.includes("shot")
-  ) {
-    return "border-sky-500/20 bg-sky-500/5 text-sky-300";
-  }
-  if (
-    clean.includes("light") ||
-    clean.includes("glow") ||
-    clean.includes("shadow") ||
-    clean.includes("neon") ||
-    clean.includes("contrast") ||
-    clean.includes("dark") ||
-    clean.includes("bright")
-  ) {
-    return "border-amber-500/20 bg-amber-500/5 text-amber-300";
-  }
-  if (
-    clean.includes("cut") ||
-    clean.includes("transition") ||
-    clean.includes("edit") ||
-    clean.includes("whip") ||
-    clean.includes("fade") ||
-    clean.includes("dissolve")
-  ) {
-    return "border-emerald-500/20 bg-emerald-500/5 text-emerald-300";
-  }
-  if (
-    clean.includes("color") ||
-    clean.includes("grade") ||
-    clean.includes("lut") ||
-    clean.includes("mood") ||
-    clean.includes("warm") ||
-    clean.includes("cool")
-  ) {
-    return "border-rose-500/20 bg-rose-500/5 text-rose-300";
-  }
-  if (
-    clean.includes("vfx") ||
-    clean.includes("cgi") ||
-    clean.includes("smoke") ||
-    clean.includes("particle") ||
-    clean.includes("effect")
-  ) {
-    return "border-indigo-500/20 bg-indigo-500/5 text-indigo-300";
-  }
-
-  const presetStyles = [
-    "border-white/[0.08] bg-white/[0.03] text-white/70",
-    "border-purple-500/20 bg-purple-500/5 text-purple-300",
-    "border-teal-500/20 bg-teal-500/5 text-teal-300",
-    "border-orange-500/20 bg-orange-500/5 text-orange-300",
-    "border-pink-500/20 bg-pink-500/5 text-pink-300",
-  ];
-
-  let hash = 0;
-  for (let i = 0; i < clean.length; i++) {
-    hash = clean.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const index = Math.abs(hash) % presetStyles.length;
-  return presetStyles[index]!;
+  return getTagColorClassFromHash(tag);
 }
 
 function extractVideoTags(metadata?: Record<string, any> | null): string[] {

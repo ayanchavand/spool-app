@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
+import { Sparkles } from "lucide-react";
 
 export interface ToolbarProps {
   isBusy: boolean;
@@ -28,7 +29,10 @@ export function Toolbar({
         <span
           className={`rv-toolbar-brand-dot ${isBusy ? "rv-toolbar-brand-dot-pulse" : ""}`}
         />
-        <span className="rv-toolbar-brand-name">Reference Vault</span>
+        <div className="flex items-center gap-1.5">
+          <span className="rv-toolbar-brand-name">Reference Vault</span>
+          <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)] opacity-80 hidden sm:inline" />
+        </div>
       </div>
 
       {/* Project selector */}

@@ -8,7 +8,7 @@ import {
   Image,
   Settings,
   Search,
-  ArrowRight,
+  Command,
 } from "lucide-react";
 import { type Route, navigate } from "../lib/router";
 
@@ -34,7 +34,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const items = useMemo<CommandItem[]>(() => [
     {
       id: "nav-library",
-      label: "Go to Library",
+      label: "Go to Video Library",
       icon: Library,
       shortcut: "⌘1",
       group: "Navigation",
@@ -42,7 +42,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "nav-feed",
-      label: "Go to Feed",
+      label: "Go to Clip Feed",
       icon: Sparkles,
       shortcut: "⌘2",
       group: "Navigation",
@@ -50,7 +50,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "nav-tags",
-      label: "Go to Tags",
+      label: "Go to Tag Explorer",
       icon: Tag,
       shortcut: "⌘3",
       group: "Navigation",
@@ -58,15 +58,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "nav-import",
-      label: "Import Video",
+      label: "Import Video Reference",
       icon: Upload,
       shortcut: "⌘4",
-      group: "Navigation",
+      group: "Actions",
       action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
     },
     {
       id: "nav-media",
-      label: "Go to Media",
+      label: "Browse Media Assets",
       icon: Image,
       shortcut: "⌘5",
       group: "Navigation",
@@ -74,10 +74,10 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "nav-settings",
-      label: "Go to Settings",
+      label: "Open App Settings",
       icon: Settings,
       shortcut: "⌘,",
-      group: "Navigation",
+      group: "Preferences",
       action: () => { navigate({ view: "SETTINGS" }); onClose(); },
     },
   ], [onClose]);
@@ -97,14 +97,13 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     if (open) {
       setQuery("");
       setActiveIndex(0);
-      // Focus input after portal renders
       requestAnimationFrame(() => {
         inputRef.current?.focus();
       });
     }
   }, [open]);
 
-  // Clamp active index when filtered list changes
+  // Clamp active index
   useEffect(() => {
     setActiveIndex((prev) => Math.min(prev, Math.max(0, filtered.length - 1)));
   }, [filtered.length]);
@@ -119,12 +118,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActiveIndex((prev) => (prev + 1) % filtered.length);
+        setActiveIndex((prev) => (prev + 1) % Math.max(1, filtered.length));
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+        setActiveIndex((prev) => (prev - 1 + filtered.length) % Math.max(1, filtered.length));
         return;
       }
       if (e.key === "Enter" && filtered[activeIndex]) {
@@ -138,7 +137,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   if (!open) return null;
 
-  // Group items for display
+  // Group items
   const groups = new Map<string, CommandItem[]>();
   for (const item of filtered) {
     const existing = groups.get(item.group) || [];
@@ -154,46 +153,38 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       <div className="rv-command-backdrop" onClick={onClose} />
 
       {/* Container */}
-      <div className="rv-command-container" onKeyDown={handleKeyDown}>
-        {/* Search input */}
-        <div className="flex items-center" style={{ padding: "0 var(--space-4)" }}>
-          <Search
-            style={{
-              width: "var(--icon-md)",
-              height: "var(--icon-md)",
-              color: "var(--text-ghost)",
-              flexShrink: 0,
-            }}
-          />
+      <div className="rv-command-container" onKeyDown={handleKeyDown} role="dialog" aria-modal="true" aria-label="Command Palette">
+        {/* Search input header */}
+        <div className="flex items-center gap-3 px-4 border-b border-[var(--border-default)]">
+          <Search className="w-5 h-5 text-[var(--accent-amber)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             className="rv-command-input"
-            placeholder="Search commands…"
+            placeholder="Type a command or search..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoComplete="off"
             spellCheck={false}
           />
+          <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-[var(--text-caption)] px-2 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-tertiary)]">
+            ESC
+          </kbd>
         </div>
 
         {/* Results */}
         <div className="rv-command-list">
           {filtered.length === 0 && (
-            <div
-              style={{
-                padding: "var(--space-6) var(--space-4)",
-                textAlign: "center",
-                color: "var(--text-ghost)",
-                fontSize: "var(--text-body)",
-              }}
-            >
-              No results found
+            <div className="py-8 text-center text-[var(--text-ghost)] text-sm font-mono">
+              No matching commands found
             </div>
           )}
           {Array.from(groups.entries()).map(([group, groupItems]) => (
             <div key={group}>
-              <div className="rv-command-group-label">{group}</div>
+              <div className="rv-command-group-label flex items-center gap-1.5">
+                <Command size={11} className="text-[var(--accent-amber)]" />
+                <span>{group}</span>
+              </div>
               {groupItems.map((item) => {
                 const idx = flatIndex++;
                 const isActive = idx === activeIndex;
@@ -207,7 +198,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                     style={{ width: "100%", border: "none", textAlign: "left" }}
                   >
                     <item.icon className="rv-command-item-icon" />
-                    <span>{item.label}</span>
+                    <span className="font-medium">{item.label}</span>
                     {item.shortcut && (
                       <span className="rv-command-shortcut">{item.shortcut}</span>
                     )}

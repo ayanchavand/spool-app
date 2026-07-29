@@ -1,19 +1,20 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface TooltipProps {
   content: string;
   children: React.ReactElement;
   side?: 'top' | 'bottom' | 'left' | 'right';
-  delay?: number; // ms, default 400
+  delay?: number;
 }
 
-export function Tooltip({ content, children, side = 'top', delay = 400 }: TooltipProps) {
+export function Tooltip({ content, children, side = 'top', delay = 350 }: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [coords, setCoords] = useState({ x: 0, y: 0 });
   const triggerRef = useRef<HTMLSpanElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tooltipId = useId();
 
   const showTooltip = () => {
     timeoutRef.current = setTimeout(() => {
@@ -65,12 +66,15 @@ export function Tooltip({ content, children, side = 'top', delay = 400 }: Toolti
         onFocus={showTooltip}
         onBlur={hideTooltip}
         className="inline-block"
+        aria-describedby={isVisible ? tooltipId : undefined}
       >
         {children}
       </span>
       {isVisible && createPortal(
         <div
           ref={tooltipRef}
+          id={tooltipId}
+          role="tooltip"
           className="rv-tooltip"
           style={{ left: coords.x, top: coords.y }}
         >

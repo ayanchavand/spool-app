@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   Library,
   Sparkles,
@@ -8,6 +8,7 @@ import {
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
+  FolderOpen,
 } from "lucide-react";
 import { type Route, navigate } from "../../lib/router";
 
@@ -23,15 +24,16 @@ interface NavItem {
   view: Route["view"];
   icon: typeof Library;
   requiresProject: boolean;
+  group: "STUDIO" | "MEDIA & SETTINGS";
 }
 
 const navItems: NavItem[] = [
-  { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,  requiresProject: true },
-  { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles, requiresProject: true },
-  { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,      requiresProject: true },
-  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,   requiresProject: true },
-  { label: "Media",    view: "BROWSE_MEDIA",   icon: Image,    requiresProject: false },
-  { label: "Settings", view: "SETTINGS",       icon: Settings, requiresProject: false },
+  { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,  requiresProject: true,  group: "STUDIO" },
+  { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles, requiresProject: true,  group: "STUDIO" },
+  { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,      requiresProject: true,  group: "STUDIO" },
+  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,   requiresProject: true,  group: "STUDIO" },
+  { label: "Media",    view: "BROWSE_MEDIA",   icon: Image,    requiresProject: false, group: "MEDIA & SETTINGS" },
+  { label: "Settings", view: "SETTINGS",       icon: Settings, requiresProject: false, group: "MEDIA & SETTINGS" },
 ];
 
 function isActive(activeView: Route["view"], itemView: Route["view"]): boolean {
@@ -50,6 +52,9 @@ export function Sidebar({
   const [isHovered, setIsHovered] = useState(false);
   const isExpanded = !collapsed || isHovered;
 
+  const studioItems = navItems.filter((i) => i.group === "STUDIO");
+  const otherItems = navItems.filter((i) => i.group === "MEDIA & SETTINGS");
+
   return (
     <aside
       onMouseEnter={() => setIsHovered(true)}
@@ -59,9 +64,7 @@ export function Sidebar({
       } hidden sm:flex transition-all duration-300 ease-out`}
     >
       {/* Toggle button */}
-      <div
-        style={{ padding: "var(--space-2)" }}
-      >
+      <div style={{ padding: "var(--space-2-5)" }}>
         <button
           type="button"
           onClick={onToggleCollapse}
@@ -79,11 +82,16 @@ export function Sidebar({
       </div>
 
       {/* Navigation items */}
-      <nav
-        className="flex flex-col gap-0.5"
-        style={{ padding: "0 var(--space-2)", flex: 1 }}
-      >
-        {navItems.map((item) => {
+      <nav className="flex flex-col gap-1 px-2.5 flex-1 overflow-y-auto no-scrollbar">
+        {/* Studio Group Header */}
+        {isExpanded && (
+          <div className="px-2 pt-2 pb-1 text-[var(--text-caption)] font-mono text-[var(--text-ghost)] uppercase tracking-widest flex items-center gap-1.5 opacity-80">
+            <FolderOpen size={12} />
+            <span>Workspace</span>
+          </div>
+        )}
+
+        {studioItems.map((item) => {
           const disabled = item.requiresProject && !hasActiveProject;
           const active = isActive(activeRoute.view, item.view);
 
@@ -101,7 +109,35 @@ export function Sidebar({
               title={!isExpanded ? item.label : undefined}
               aria-current={active ? "page" : undefined}
             >
-              <item.icon className="rv-sidebar-item-icon" />
+              <item.icon className={`rv-sidebar-item-icon ${active ? "text-[var(--accent-amber)]" : ""}`} />
+              <span className="rv-sidebar-item-label">{item.label}</span>
+            </button>
+          );
+        })}
+
+        {/* Separator */}
+        <div className="my-2 border-t border-[var(--border-subtle)]" />
+
+        {/* Other Items */}
+        {otherItems.map((item) => {
+          const disabled = item.requiresProject && !hasActiveProject;
+          const active = isActive(activeRoute.view, item.view);
+
+          return (
+            <button
+              key={item.label}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                navigate({ view: item.view } as Route);
+              }}
+              className={`rv-sidebar-item ${
+                active ? "rv-sidebar-item-active" : ""
+              }`}
+              title={!isExpanded ? item.label : undefined}
+              aria-current={active ? "page" : undefined}
+            >
+              <item.icon className={`rv-sidebar-item-icon ${active ? "text-[var(--accent-amber)]" : ""}`} />
               <span className="rv-sidebar-item-label">{item.label}</span>
             </button>
           );

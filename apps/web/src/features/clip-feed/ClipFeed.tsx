@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vault/shared";
 import { scanMedia, scanLibrary, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { getTagColorClass } from "../../components/ui/TagInput";
 import {
   Sparkles,
   Shuffle,
@@ -725,7 +726,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                     Type: {activeModalItem.mediaType}
                   </span>
                   {activeModalItem.tags.map((t) => (
-                    <span key={t} className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[0.65rem] text-white/60">
+                    <span key={t} className={`rv-tag ${getTagColorClass(t)}`}>
                       #{t}
                     </span>
                   ))}

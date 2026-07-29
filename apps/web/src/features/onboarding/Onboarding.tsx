@@ -132,23 +132,22 @@ export function Onboarding({ onComplete }: OnboardingProps) {
       <div className="relative z-10 w-full max-w-2xl space-y-8 animate-[rv-fade-up_0.5s_ease-out_both]">
         {/* Header Branding */}
         <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400 font-mono text-xl font-bold text-[#0A0B0D] shadow-[0_0_30px_rgba(251,191,36,0.4)]">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 font-mono text-xl font-extrabold text-[#0A0B0D] shadow-[0_0_35px_rgba(251,191,36,0.5)]">
             RV
           </span>
           <div>
-            <p className="font-mono text-[0.6rem] uppercase tracking-[0.3em] text-amber-400/70">
+            <p className="font-mono text-[0.65rem] uppercase tracking-[0.3em] text-amber-400 font-bold">
               Reference Vault
             </p>
-            <h1 className="text-xl font-bold tracking-tight text-white">
-              Create Your First Project
+            <h1 className="text-2xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 sm:text-3xl">
+              Create Your Studio Workspace
             </h1>
           </div>
         </div>
 
         {/* Card Panel */}
         <div
-          className="rounded-2xl border border-white/[0.08] bg-[#0E1012]/90 p-6 sm:p-8 shadow-[0_32px_80px_rgba(0,0,0,0.7)] space-y-6"
-          style={{ backdropFilter: "blur(24px)" }}
+          className="rounded-3xl border border-white/[0.1] bg-[#0E1012]/80 p-6 sm:p-8 shadow-[0_32px_80px_rgba(0,0,0,0.8)] space-y-6 backdrop-blur-2xl"
         >
           <p className="text-sm text-white/60 leading-relaxed">
             Welcome! Reference Vault organizes your reference material into projects inside your <code className="text-amber-300 font-mono text-xs">/library</code> folder.

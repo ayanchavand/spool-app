@@ -165,13 +165,13 @@ export function Settings({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6">
+    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
       {/* Header */}
       <div className="flex flex-col gap-2 border-b border-white/10 pb-6">
-        <span className="font-mono text-xs uppercase tracking-widest text-amber-400 font-bold">
-          Preferences
+        <span className="rv-mono-tag text-amber-400 font-bold block mb-1">
+          Studio Preferences
         </span>
-        <h2 className="text-3xl font-bold text-white flex items-center gap-2.5">
+        <h2 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 flex items-center gap-3 tracking-tight">
           <SettingsIcon className="h-7 w-7 text-amber-400" />
           Settings
         </h2>
@@ -181,7 +181,7 @@ export function Settings({
       </div>
 
       {/* Structured Metadata Fields Section */}
-      <Card className="p-6 space-y-6 border-white/10 shadow-2xl">
+      <div className="rv-glass p-6 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-4">
           <div className="space-y-1">
             <h3 className="text-md font-bold text-white flex items-center gap-2">
@@ -409,10 +409,10 @@ export function Settings({
             )}
           </div>
         )}
-      </Card>
+      </div>
 
       {/* Library Display Section */}
-      <Card className="p-6 space-y-5 border-white/10 shadow-2xl">
+      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
         <div className="border-b border-white/10 pb-4">
           <h3 className="text-md font-bold text-white flex items-center gap-2">
             <SettingsIcon className="h-5 w-5 text-amber-400" />
@@ -458,7 +458,7 @@ export function Settings({
             </Button>
           </div>
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

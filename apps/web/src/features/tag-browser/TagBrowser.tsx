@@ -55,7 +55,7 @@ function getTagColorClass(tag: string): string {
     clean.includes("shot") ||
     clean.includes("lens")
   ) {
-    return "border-sky-500/20 bg-sky-500/5 text-sky-300";
+    return "border-cyan-500/30 bg-cyan-500/10 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.15)]";
   }
   if (
     clean.includes("light") ||
@@ -63,7 +63,7 @@ function getTagColorClass(tag: string): string {
     clean.includes("cool") ||
     clean.includes("color")
   ) {
-    return "border-amber-500/20 bg-amber-500/5 text-amber-300";
+    return "border-amber-500/30 bg-amber-500/10 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.15)]";
   }
   if (
     clean.includes("action") ||
@@ -73,9 +73,15 @@ function getTagColorClass(tag: string): string {
     clean.includes("walk") ||
     clean.includes("jump")
   ) {
-    return "border-purple-500/20 bg-purple-500/5 text-purple-300";
+    return "border-purple-500/30 bg-purple-500/10 text-purple-300 shadow-[0_0_10px_rgba(139,92,246,0.15)]";
   }
-  return "border-white/[0.08] bg-white/[0.02] text-white/70";
+  if (clean.includes("fight") || clean.includes("combat") || clean.includes("hit")) {
+    return "border-rose-500/30 bg-rose-500/10 text-rose-300 shadow-[0_0_10px_rgba(244,63,94,0.15)]";
+  }
+  if (clean.includes("env") || clean.includes("nature") || clean.includes("forest")) {
+    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.15)]";
+  }
+  return "border-white/[0.1] bg-white/[0.04] text-white/80 hover:border-amber-400/40";
 }
 
 const TagBrowserClipCard = memo(function TagBrowserClipCard({

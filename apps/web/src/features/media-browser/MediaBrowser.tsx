@@ -94,16 +94,16 @@ function GridMediaItemCard({
   const mediaUrl = `/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`;
 
   return (
-    <Card
+    <div
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", item.relativePath);
       }}
-      className="group relative rounded-xl overflow-hidden border-white/10 hover:border-amber-400/50 transition-all cursor-pointer bg-surface-2 shadow-md hover:-translate-y-1 hover:shadow-2xl"
+      className="group relative rounded-2xl overflow-hidden border border-white/[0.08] bg-[#121418] hover:border-amber-400/60 hover:shadow-[0_12px_36px_rgba(245,158,11,0.2)] hover:-translate-y-1.5 transition-all duration-300 cursor-pointer shadow-lg"
       onClick={onClick}
     >
       <div
-        className="relative overflow-hidden bg-black w-full"
+        className="relative overflow-hidden bg-black/80 w-full"
         style={{ aspectRatio: `${detectedRatio}` }}
       >
         {isVid ? (
@@ -141,21 +141,24 @@ function GridMediaItemCard({
           />
         )}
 
-        <div className="absolute top-2 right-2 flex gap-1 z-10">
-          {isG && <Badge variant="accent" className="text-[8px] py-0 px-1 font-mono">GIF</Badge>}
-          {isVid && <Badge variant="info" className="text-[8px] py-0 px-1 font-mono">VIDEO</Badge>}
+        <div className="absolute top-2.5 right-2.5 flex gap-1 z-10">
+          {isG && <span className="rv-badge rv-badge-violet text-[9px] px-2 py-0.5 font-mono shadow-sm">GIF</span>}
+          {isVid && <span className="rv-badge rv-badge-cyan text-[9px] px-2 py-0.5 font-mono shadow-sm">VIDEO</span>}
+          {!isG && !isVid && <span className="rv-badge rv-badge-mint text-[9px] px-2 py-0.5 font-mono shadow-sm">IMAGE</span>}
         </div>
+
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
       </div>
 
-      <div className="p-3 space-y-1">
-        <p className="font-mono text-xs text-white truncate font-medium">
+      <div className="p-3 space-y-1 bg-[#121418]">
+        <p className="font-mono text-xs text-white truncate font-semibold group-hover:text-amber-300 transition-colors">
           {name}
         </p>
         <p className="font-mono text-[10px] text-white/40 truncate">
           {item.relativePath}
         </p>
       </div>
-    </Card>
+    </div>
   );
 }
 

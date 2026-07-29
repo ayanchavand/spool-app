@@ -77,27 +77,27 @@ export function VideoDetail({
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:p-6 min-h-[calc(100vh-5rem)] bg-[var(--surface-0)] text-[var(--color-text-primary)]">
+    <div className="flex flex-col gap-5 p-4 lg:p-6 min-h-[calc(100vh-5rem)] bg-[var(--surface-0)] text-[var(--color-text-primary)] animate-[rv-fade-up_0.35s_ease-out_both]">
       {/* Top Breadcrumb & Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border-default)]">
+      <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
         <div className="flex items-center gap-3 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition"
+              className="p-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-white/70 hover:text-white hover:border-amber-400/40 transition-all"
               title="Back to library"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
           )}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-[var(--color-accent)] shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.8)] animate-pulse" />
             <div className="min-w-0">
-              <span className="font-mono text-[0.62rem] uppercase tracking-widest text-[var(--color-accent)] font-semibold">
+              <span className="font-mono text-[0.62rem] uppercase tracking-widest text-amber-400 font-semibold">
                 Library / Video Detail
               </span>
-              <h1 className="text-base font-semibold text-[var(--color-text-primary)] truncate max-w-xl">
+              <h1 className="text-lg font-bold text-white truncate max-w-xl">
                 {videoDisplayTitle}
               </h1>
             </div>
@@ -108,7 +108,7 @@ export function VideoDetail({
           <button
             type="button"
             onClick={() => setSelectedMediaPath(video.mainVideoPath)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] text-xs font-semibold text-[#0A0B0D] hover:bg-[var(--color-accent-hover)] transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-xs font-bold text-[#0A0B0D] hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all"
           >
             <PlayCircle className="h-4 w-4" />
             <span>Play Main Video</span>
@@ -120,30 +120,37 @@ export function VideoDetail({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column (60% width = 7 columns out of 12) */}
         <div className="lg:col-span-7 flex flex-col gap-4">
-          {/* Video Player */}
-          <VideoPlayer
-            rootPath={rootPath}
-            selectedMediaPath={selectedMediaPath}
-            posterUrl={posterUrl}
-            mediaUrl={mediaUrl}
-            videoWidth={video.width}
-            videoHeight={video.height}
-            framerate={video.framerate}
-            onTimeUpdate={setCurrentTime}
-            onDurationChange={setDuration}
-            videoRef={videoRef}
-          />
+          {/* Video Player Surround with Ambient Glow */}
+          <div className="relative rounded-2xl overflow-hidden p-1 bg-gradient-to-b from-white/[0.08] to-white/[0.02] border border-white/[0.1] shadow-[0_20px_60px_rgba(0,0,0,0.8)]">
+            <div className="absolute -inset-4 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-cyan-500/10 blur-2xl opacity-50 pointer-events-none" />
+            <div className="relative rounded-xl overflow-hidden bg-black">
+              <VideoPlayer
+                rootPath={rootPath}
+                selectedMediaPath={selectedMediaPath}
+                posterUrl={posterUrl}
+                mediaUrl={mediaUrl}
+                videoWidth={video.width}
+                videoHeight={video.height}
+                framerate={video.framerate}
+                onTimeUpdate={setCurrentTime}
+                onDurationChange={setDuration}
+                videoRef={videoRef}
+              />
+            </div>
+          </div>
 
           {/* Clip Scrubbing Timeline below player */}
-          <ClipTimeline
-            duration={duration}
-            currentTime={currentTime}
-            clips={filteredClips}
-            selectedMediaPath={selectedMediaPath}
-            onSelectClip={setSelectedMediaPath}
-            onSeek={handleSeek}
-            onOpenSplitEditor={() => setIsEditingSegments(true)}
-          />
+          <div className="rv-glass p-3 rounded-2xl border border-white/[0.08]">
+            <ClipTimeline
+              duration={duration}
+              currentTime={currentTime}
+              clips={filteredClips}
+              selectedMediaPath={selectedMediaPath}
+              onSelectClip={setSelectedMediaPath}
+              onSeek={handleSeek}
+              onOpenSplitEditor={() => setIsEditingSegments(true)}
+            />
+          </div>
         </div>
 
         {/* Right Column (40% width = 5 columns out of 12) */}

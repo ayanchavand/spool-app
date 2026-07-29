@@ -468,10 +468,10 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-amber-400 animate-pulse" />
-            <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+            <h2 className="text-xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-200 to-amber-400 sm:text-2xl">
               Pinterest Media Wall
             </h2>
-            <span className="rounded-full bg-amber-400/10 border border-amber-400/20 px-2.5 py-0.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-amber-300">
+            <span className="rv-badge rv-badge-amber font-mono text-[0.65rem] font-semibold uppercase tracking-wider">
               Showing {visibleItems.length} of {filteredItems.length} {filteredItems.length === 1 ? "Item" : "Items"}
             </span>
           </div>
@@ -483,7 +483,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Media Type Filter Tabs */}
-          <div className="flex items-center rounded-lg border border-white/[0.08] bg-white/[0.02] p-1 font-mono text-[0.7rem]">
+          <div className="flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 font-mono text-[0.7rem] backdrop-blur-md">
             {[
               { id: "all" as const, label: "All" },
               { id: "video" as const, label: "Videos" },
@@ -497,9 +497,9 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                   setFilterType(tab.id);
                   setVisibleLimit(INITIAL_BATCH_SIZE);
                 }}
-                className={`rounded-md px-3 py-1.5 transition ${
+                className={`rounded-lg px-3 py-1.5 transition-all ${
                   filterType === tab.id
-                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
+                    ? "bg-gradient-to-r from-amber-400 to-amber-500 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
                     : "text-white/60 hover:text-white hover:bg-white/[0.05]"
                 }`}
               >
@@ -512,7 +512,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           <button
             onClick={handleShuffle}
             title="Randomize layout"
-            className="flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3.5 py-2 font-mono text-[0.72rem] font-medium text-amber-300 transition hover:bg-amber-400/20 hover:border-amber-400/50 active:scale-95 shadow-[0_0_12px_rgba(251,191,36,0.15)]"
+            className="rv-btn rv-btn-secondary flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2 font-mono text-[0.72rem] font-medium text-amber-300 transition-all hover:bg-amber-400/20 hover:border-amber-400/50 active:scale-95 shadow-[0_0_15px_rgba(251,191,36,0.15)]"
           >
             <Shuffle className="h-3.5 w-3.5" />
             Shuffle Feed
@@ -522,7 +522,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           <button
             onClick={loadFeedData}
             disabled={isLoading}
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-[0.72rem] text-white/70 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition"
+            className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-[0.72rem] text-white/70 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition-all"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
             Refresh

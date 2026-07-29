@@ -637,20 +637,29 @@ export function VideoList({
   );
 
   return (
-    <div className="flex flex-col gap-0">
+    <div className="flex flex-col gap-6 animate-[rv-fade-up_0.35s_ease-out_both]">
       {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="rv-library-header">
-        <h1 className="rv-library-title">Library</h1>
-        <span className="rv-library-count">
-          {totalVideoCount} {totalVideoCount === 1 ? "video" : "videos"}
-        </span>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 border-b border-white/[0.06]">
+        <div>
+          <span className="rv-mono-tag text-amber-400 font-semibold mb-1 block">
+            Vault Library
+          </span>
+          <h1 className="rv-title-display text-3xl sm:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 tracking-tight">
+            Library
+          </h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="rv-badge rv-badge-amber font-mono text-xs px-3 py-1 shadow-[0_0_12px_rgba(245,158,11,0.2)]">
+            {totalVideoCount} {totalVideoCount === 1 ? "video" : "videos"}
+          </span>
+        </div>
       </div>
 
       {/* ── Toolbar ─────────────────────────────────────────────────────── */}
-      <div className="rv-library-toolbar">
+      <div className="rv-glass p-3 rounded-2xl border border-white/[0.08] flex flex-wrap items-center gap-3 shadow-xl backdrop-blur-xl">
         {/* Search */}
-        <div className="rv-library-search">
-          <Search className="rv-library-search-icon" />
+        <div className="relative flex-1 min-w-[200px] group">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 transition-colors group-focus-within:text-amber-400" />
           <input
             ref={searchInputRef}
             type="text"
@@ -658,18 +667,19 @@ export function VideoList({
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label="Search videos in library"
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/[0.03] border border-white/[0.08] font-mono text-xs text-white placeholder-white/30 transition-all duration-300 focus:outline-none focus:border-amber-400/60 focus:bg-white/[0.06] focus:shadow-[0_0_20px_rgba(245,158,11,0.2)]"
           />
         </div>
 
         {/* Sort */}
         <select
-          className="rv-sort-select"
+          className="rv-sort-select font-mono text-xs bg-white/[0.03] border border-white/[0.08] text-white/80 rounded-xl px-3 py-2 focus:border-amber-400/50 focus:outline-none transition cursor-pointer"
           value={sortBy}
           onChange={(e) => handleSortChange(e.target.value as SortOption)}
           title="Sort order"
         >
           {(Object.entries(SORT_LABELS) as [SortOption, string][]).map(([val, label]) => (
-            <option key={val} value={val}>
+            <option key={val} value={val} className="bg-[#121418] text-white">
               {label}
             </option>
           ))}
@@ -678,10 +688,10 @@ export function VideoList({
         <span className="rv-toolbar-sep hidden sm:block" />
 
         {/* Density toggle */}
-        <div className="rv-density-toggle hidden sm:flex" title="Grid density">
+        <div className="rv-density-toggle hidden sm:flex bg-white/[0.03] p-1 rounded-xl border border-white/[0.08]" title="Grid density">
           <button
             type="button"
-            className={density === "compact" ? "active" : ""}
+            className={`p-1.5 rounded-lg transition-all ${density === "compact" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
             onClick={() => handleDensityChange("compact")}
             aria-label="Compact density"
           >
@@ -689,7 +699,7 @@ export function VideoList({
           </button>
           <button
             type="button"
-            className={density === "comfortable" ? "active" : ""}
+            className={`p-1.5 rounded-lg transition-all ${density === "comfortable" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
             onClick={() => handleDensityChange("comfortable")}
             aria-label="Comfortable density"
           >
@@ -697,7 +707,7 @@ export function VideoList({
           </button>
           <button
             type="button"
-            className={density === "spacious" ? "active" : ""}
+            className={`p-1.5 rounded-lg transition-all ${density === "spacious" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
             onClick={() => handleDensityChange("spacious")}
             aria-label="Spacious density"
           >
@@ -706,10 +716,10 @@ export function VideoList({
         </div>
 
         {/* View mode toggle */}
-        <div className="rv-view-toggle">
+        <div className="rv-view-toggle flex bg-white/[0.03] p-1 rounded-xl border border-white/[0.08]">
           <button
             type="button"
-            className={viewMode === "details" ? "active" : ""}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${viewMode === "details" ? "bg-amber-400 text-black font-semibold shadow-sm" : "text-white/60 hover:text-white"}`}
             onClick={() => setViewMode("details")}
           >
             <List style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
@@ -717,7 +727,7 @@ export function VideoList({
           </button>
           <button
             type="button"
-            className={viewMode === "moodboard" ? "active" : ""}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${viewMode === "moodboard" ? "bg-amber-400 text-black font-semibold shadow-sm" : "text-white/60 hover:text-white"}`}
             onClick={() => setViewMode("moodboard")}
           >
             <LayoutGrid style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
@@ -733,7 +743,7 @@ export function VideoList({
             type="button"
             onClick={onRescan}
             disabled={isLoading}
-            className="rv-rescan-btn"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-xs font-mono text-white/80 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition-all active:scale-95"
             title="Rescan video library and refresh clips cache"
           >
             <RefreshCw
@@ -750,9 +760,55 @@ export function VideoList({
         )}
       </div>
 
+      {/* ── Featured Row for Top Rated Videos ────────────────────────────────── */}
+      {!searchQuery && videos.some((v) => Number(v.metadata?.rating) >= 4) && (
+        <div className="flex flex-col gap-3 p-4 rounded-2xl border border-amber-400/20 bg-gradient-to-r from-amber-500/5 via-purple-500/5 to-cyan-500/5 backdrop-blur-md">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-xs uppercase tracking-widest text-amber-400 font-bold flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+              ★ Featured Top References
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {videos
+              .filter((v) => Number(v.metadata?.rating) >= 4)
+              .slice(0, 3)
+              .map((video) => (
+                <div
+                  key={`featured-${video.relativePath}`}
+                  onClick={() => onSelectVideo(video)}
+                  className="group relative flex items-center gap-3 p-2.5 rounded-xl border border-amber-400/30 bg-[#121419]/80 hover:border-amber-400 hover:shadow-[0_0_20px_rgba(245,158,11,0.25)] transition-all cursor-pointer overflow-hidden"
+                >
+                  <div className="h-14 w-20 rounded-lg overflow-hidden bg-black/60 shrink-0 relative">
+                    <img
+                      src={
+                        video.thumbnailPath
+                          ? `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(video.thumbnailPath)}`
+                          : `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(video.mainVideoPath)}`
+                      }
+                      alt=""
+                      className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-xs text-white truncate group-hover:text-amber-300 transition-colors">
+                      {getVideoDisplayTitle(video)}
+                    </p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-amber-400 text-xs">{"★".repeat(Number(video.metadata?.rating || 0))}</span>
+                      <span className="text-[10px] font-mono text-white/40">{video.clips.length} clips</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
       {/* ── Error ───────────────────────────────────────────────────────── */}
       {error && (
-        <p role="alert" className="rv-error-banner" style={{ marginBottom: "var(--space-4)" }}>
+        <p role="alert" className="rv-error-banner mb-4">
           <AlertTriangle style={{ width: "var(--icon-md)", height: "var(--icon-md)", flexShrink: 0 }} />
           {error}
         </p>
@@ -779,7 +835,7 @@ export function VideoList({
         <VirtualGrid
           totalItems={processedVideos.length}
           batchSize={40}
-          className={`grid gap-3 sm:gap-4 ${gridCols}`}
+          className={`grid gap-3 sm:gap-4 ${gridCols} transition-all duration-300`}
           renderItem={renderCard}
         />
       )}

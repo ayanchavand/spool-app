@@ -60,23 +60,23 @@ export function ProjectSelector({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.1)] transition hover:bg-amber-400/20 hover:border-amber-400/40 active:scale-[0.98]"
+        className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-gradient-to-r from-amber-400/15 via-amber-500/10 to-transparent px-3.5 py-1.5 text-xs font-semibold text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.15)] transition-all hover:bg-amber-400/25 hover:border-amber-400/50 active:scale-[0.98]"
       >
-        <Folder className="h-3.5 w-3.5 text-amber-400" />
+        <Folder className="h-3.5 w-3.5 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
         <span className="max-w-[140px] truncate font-medium">
           {activeProject ? activeProject.name : "Select Project"}
         </span>
-        <ChevronDown className={`h-3.5 w-3.5 text-amber-400/70 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+        <ChevronDown className={`h-3.5 w-3.5 text-amber-400/80 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-64 rounded-xl border border-white/[0.1] bg-[#0E1015]/95 p-1.5 shadow-2xl backdrop-blur-xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
-          <div className="flex items-center justify-between px-2 py-1.5 border-b border-white/[0.06] mb-1">
+        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[#0E1015]/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
+          <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.06] mb-1">
             <span className="font-mono text-[0.62rem] uppercase tracking-wider text-white/40">
               Projects ({projects.length})
             </span>
-            <span className="font-mono text-[0.55rem] uppercase tracking-widest text-amber-400/60">
+            <span className="font-mono text-[0.55rem] uppercase tracking-widest text-amber-400/70 font-semibold">
               /library
             </span>
           </div>
@@ -97,9 +97,9 @@ export function ProjectSelector({
                       onSelectProject(proj);
                       setIsOpen(false);
                     }}
-                    className={`flex items-center justify-between w-full rounded-lg px-2.5 py-2 text-xs text-left transition ${
+                    className={`flex items-center justify-between w-full rounded-xl px-2.5 py-2 text-xs text-left transition-all ${
                       isActive
-                        ? "bg-amber-400/15 text-amber-300 font-semibold"
+                        ? "bg-amber-400/20 text-amber-300 font-semibold border border-amber-400/30 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
                         : "text-white/70 hover:bg-white/[0.06] hover:text-white"
                     }`}
                   >
@@ -115,14 +115,14 @@ export function ProjectSelector({
           </div>
 
           {/* Action Footer */}
-          <div className="pt-1.5 border-t border-white/[0.06] mt-1">
+          <div className="pt-2 border-t border-white/[0.06] mt-1">
             <button
               type="button"
               onClick={() => {
                 setIsModalOpen(true);
                 setIsOpen(false);
               }}
-              className="flex items-center justify-center gap-2 w-full rounded-lg bg-white/[0.04] px-3 py-2 text-xs font-semibold text-white/80 transition hover:bg-amber-400 hover:text-[#0A0B0D]"
+              className="flex items-center justify-center gap-2 w-full rounded-xl bg-gradient-to-r from-amber-400/20 to-amber-500/20 border border-amber-400/30 px-3 py-2 text-xs font-bold text-amber-300 transition-all hover:bg-amber-400 hover:text-[#0A0B0D] hover:shadow-[0_0_15px_rgba(251,191,36,0.3)]"
             >
               <Plus className="h-3.5 w-3.5" />
               New Project

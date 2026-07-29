@@ -392,11 +392,11 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             onDragLeave={onDragLeaveHandler}
             onDrop={onDropHandler}
             onClick={files.length === 0 && !isImporting && (importType === "video" || mediaRoot) ? handleAreaClick : undefined}
-            className={`relative flex flex-col items-center justify-center min-h-[350px] rounded-2xl border-2 transition-all duration-300 ${
+            className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-3xl border-2 transition-all duration-300 backdrop-blur-xl ${
               files.length > 0 
-                ? "border-white/10 bg-surface-2" 
-                : "border-dashed border-white/20 bg-surface-2 hover:border-amber-400/50 hover:bg-amber-500/5 cursor-pointer"
-            } ${isDragOver ? "border-amber-400 bg-amber-500/10 scale-[0.99]" : ""}`}
+                ? "border-white/10 bg-white/[0.02]" 
+                : "border-dashed border-white/20 bg-white/[0.02] hover:border-amber-400/60 hover:bg-amber-500/5 hover:shadow-[0_0_30px_rgba(245,158,11,0.15)] cursor-pointer"
+            } ${isDragOver ? "border-amber-400 bg-amber-500/10 scale-[0.99] shadow-[0_0_40px_rgba(245,158,11,0.3)] animate-pulse" : ""}`}
           >
             {files.length > 0 ? (
               <div className="w-full h-full flex flex-col p-4 gap-4">

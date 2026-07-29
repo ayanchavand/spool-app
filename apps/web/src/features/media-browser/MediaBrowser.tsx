@@ -72,6 +72,8 @@ interface MediaItemWithId extends ScannedMediaItem {
   id: string;
 }
 
+const gridAspectRatioCache = new Map<string, number>();
+
 function GridMediaItemCard({
   item,
   mediaRoot,
@@ -84,7 +86,9 @@ function GridMediaItemCard({
   const isVid = item.type === "video";
   const isG = item.type === "gif";
   const name = item.relativePath.split("/").pop() ?? "";
-  const [detectedRatio, setDetectedRatio] = useState<number | null>(null);
+  const [detectedRatio, setDetectedRatio] = useState<number | null>(() => {
+    return gridAspectRatioCache.get(item.relativePath) ?? null;
+  });
 
   const mediaUrl = `/api/media?rootPath=${encodeURIComponent(mediaRoot)}&mediaPath=${encodeURIComponent(item.relativePath)}`;
 
@@ -111,7 +115,9 @@ function GridMediaItemCard({
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               if (v.videoWidth && v.videoHeight) {
-                setDetectedRatio(v.videoWidth / v.videoHeight);
+                const ratio = v.videoWidth / v.videoHeight;
+                gridAspectRatioCache.set(item.relativePath, ratio);
+                setDetectedRatio(ratio);
               }
             }}
             onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
@@ -126,7 +132,9 @@ function GridMediaItemCard({
             onLoad={(e) => {
               const img = e.currentTarget;
               if (img.naturalWidth && img.naturalHeight) {
-                setDetectedRatio(img.naturalWidth / img.naturalHeight);
+                const ratio = img.naturalWidth / img.naturalHeight;
+                gridAspectRatioCache.set(item.relativePath, ratio);
+                setDetectedRatio(ratio);
               }
             }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

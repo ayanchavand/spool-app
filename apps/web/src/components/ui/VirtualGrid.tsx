@@ -30,8 +30,9 @@ export function VirtualGrid({
   renderItem,
   className,
   estimatedRowHeight = 320,
-  overscanRows = 3,
+  overscanRows = 4,
 }: VirtualGridProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLUListElement>(null);
   const firstItemRef = useRef<HTMLDivElement>(null);
 
@@ -42,35 +43,46 @@ export function VirtualGrid({
 
   // Measure columns and row height dynamically from container & items
   const updateLayoutMetrics = useCallback(() => {
+    const wrapper = wrapperRef.current;
     const container = containerRef.current;
-    if (!container) return;
+    if (!wrapper && !container) return;
 
-    // Measure viewport height from window or scroll container
+    // Measure viewport height from window
     setViewportHeight(window.innerHeight);
 
-    // Compute column count by checking computed style grid-template-columns
-    const computedStyle = window.getComputedStyle(container);
-    const gridCols = computedStyle.getPropertyValue("grid-template-columns");
-    if (gridCols && gridCols !== "none") {
-      const colCount = gridCols.trim().split(/\s+/).length;
-      if (colCount > 0) setColumns(colCount);
-    } else {
-      // Fallback calculation based on clientWidth
-      const width = container.clientWidth;
-      if (width < 640) setColumns(2);
-      else if (width < 768) setColumns(3);
-      else if (width < 1024) setColumns(4);
-      else if (width < 1280) setColumns(5);
-      else setColumns(6);
-    }
+    const targetEl = container || wrapper;
+    if (targetEl) {
+      // Compute column count by checking computed style grid-template-columns
+      const computedStyle = window.getComputedStyle(targetEl);
+      const gridCols = computedStyle.getPropertyValue("grid-template-columns");
+      if (gridCols && gridCols !== "none") {
+        const colCount = gridCols.trim().split(/\s+/).length;
+        if (colCount > 0) setColumns(colCount);
+      } else {
+        // Fallback calculation based on clientWidth
+        const width = targetEl.clientWidth;
+        if (width < 640) setColumns(2);
+        else if (width < 768) setColumns(3);
+        else if (width < 1024) setColumns(4);
+        else if (width < 1280) setColumns(5);
+        else setColumns(6);
+      }
 
-    // Measure actual rendered row height if available
-    if (firstItemRef.current) {
-      const rect = firstItemRef.current.getBoundingClientRect();
-      if (rect.height > 50) {
-        // Add estimated vertical gap (~16px)
-        const gap = parseFloat(computedStyle.rowGap || computedStyle.gap || "16");
-        setMeasuredRowHeight(rect.height + gap);
+      // Measure actual rendered row height if available
+      if (firstItemRef.current) {
+        const rect = firstItemRef.current.getBoundingClientRect();
+        if (rect.height > 50) {
+          // Add estimated vertical gap (~16px)
+          const gap = parseFloat(computedStyle.rowGap || computedStyle.gap || "16");
+          const newHeight = rect.height + gap;
+          setMeasuredRowHeight((prev) => {
+            // Only update if difference is meaningful to prevent state updates while scrolling
+            if (Math.abs(prev - newHeight) > 8) {
+              return newHeight;
+            }
+            return prev;
+          });
+        }
       }
     }
   }, []);
@@ -80,10 +92,10 @@ export function VirtualGrid({
     updateLayoutMetrics();
 
     let scrollParent: HTMLElement | Window = window;
-    const container = containerRef.current;
+    const wrapper = wrapperRef.current;
 
     // Find scrollable parent if any
-    let parent = container?.parentElement;
+    let parent = wrapper?.parentElement;
     while (parent && parent !== document.body) {
       const overflowY = window.getComputedStyle(parent).overflowY;
       if (overflowY === "auto" || overflowY === "scroll") {
@@ -94,20 +106,19 @@ export function VirtualGrid({
     }
 
     const handleScroll = () => {
+      const currentWrapper = wrapperRef.current;
+      if (!currentWrapper) return;
+
       if (scrollParent === window) {
-        if (container) {
-          const rect = container.getBoundingClientRect();
-          const top = Math.max(0, -rect.top);
-          setScrollTop(top);
-        }
+        const rect = currentWrapper.getBoundingClientRect();
+        const top = Math.max(0, -rect.top);
+        setScrollTop(top);
       } else {
         const el = scrollParent as HTMLElement;
-        if (container) {
-          const containerRect = container.getBoundingClientRect();
-          const parentRect = el.getBoundingClientRect();
-          const top = Math.max(0, parentRect.top - containerRect.top);
-          setScrollTop(top);
-        }
+        const wrapperRect = currentWrapper.getBoundingClientRect();
+        const parentRect = el.getBoundingClientRect();
+        const top = Math.max(0, parentRect.top - wrapperRect.top);
+        setScrollTop(top);
       }
     };
 
@@ -126,8 +137,8 @@ export function VirtualGrid({
       handleScroll();
     });
 
-    if (container) {
-      resizeObserver.observe(container);
+    if (wrapper) {
+      resizeObserver.observe(wrapper);
     }
 
     return () => {
@@ -173,7 +184,7 @@ export function VirtualGrid({
   }
 
   return (
-    <div className="rv-virtual-grid-wrapper" style={{ width: "100%" }}>
+    <div ref={wrapperRef} className="rv-virtual-grid-wrapper" style={{ width: "100%", position: "relative" }}>
       {/* Top spacer for unmounted rows */}
       {topSpacerHeight > 0 && (
         <div

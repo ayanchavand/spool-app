@@ -69,6 +69,8 @@ interface LazyFeedCardProps {
   onClickCard: () => void;
 }
 
+const feedAspectRatioCache = new Map<string, number>();
+
 function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClickCard }: LazyFeedCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -76,7 +78,9 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [detectedRatio, setDetectedRatio] = useState<number | null>(null);
+  const [detectedRatio, setDetectedRatio] = useState<number | null>(() => {
+    return feedAspectRatioCache.get(item.id) ?? null;
+  });
 
   useEffect(() => {
     const node = cardRef.current;
@@ -149,7 +153,9 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
                 onLoad={(e) => {
                   const img = e.currentTarget;
                   if (img.naturalWidth && img.naturalHeight) {
-                    setDetectedRatio(img.naturalWidth / img.naturalHeight);
+                    const ratio = img.naturalWidth / img.naturalHeight;
+                    feedAspectRatioCache.set(item.id, ratio);
+                    setDetectedRatio(ratio);
                   }
                   setImgLoaded(true);
                 }}
@@ -180,7 +186,9 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   if (v.videoWidth && v.videoHeight) {
-                    setDetectedRatio(v.videoWidth / v.videoHeight);
+                    const ratio = v.videoWidth / v.videoHeight;
+                    feedAspectRatioCache.set(item.id, ratio);
+                    setDetectedRatio(ratio);
                   }
                 }}
                 className="absolute inset-0 h-full w-full object-cover z-10 transition-opacity duration-300"

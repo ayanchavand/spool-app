@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@reference-vault/shared": "file:../../packages/shared",
+    "colorthief": "^3.4.0",
     "lucide-react": "^1.25.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
+    "@types/colorthief": "^2.6.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react-swc": "^4.3.1",

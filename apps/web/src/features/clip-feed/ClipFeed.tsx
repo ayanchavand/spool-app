@@ -4,6 +4,7 @@ import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vau
 import { scanMedia, scanLibrary, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { getTagColorClass } from "../../components/ui/TagInput";
+import { PaletteViewerModal } from "./PaletteViewerModal";
 import {
   Sparkles,
   Shuffle,
@@ -21,6 +22,7 @@ import {
   ExternalLink,
   Loader2,
   Maximize2,
+  Palette,
 } from "lucide-react";
 
 interface ClipFeedProps {
@@ -116,11 +118,19 @@ interface LazyFeedCardProps {
   globalMuted: boolean;
   onToggleGlobalMute: () => void;
   onClickCard: () => void;
+  onClickPalette: () => void;
 }
 
 const feedAspectRatioCache = new Map<string, number>();
 
-function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClickCard }: LazyFeedCardProps) {
+function LazyFeedCard({
+  item,
+  rootPath,
+  globalMuted,
+  onToggleGlobalMute,
+  onClickCard,
+  onClickPalette,
+}: LazyFeedCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isInView, setIsInView] = useState(true);
@@ -156,6 +166,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
 
   const currentRatio = detectedRatio;
   const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
+  const displayImageSrc = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
 
   return (
     <div
@@ -187,7 +198,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
             {/* Image display for Images, GIFs or Video Posters */}
             {(!isVideoOrClip || !isHovered) && (
               <img
-                src={item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl}
+                src={displayImageSrc}
                 alt={item.title}
                 onLoad={(e) => {
                   const img = e.currentTarget;
@@ -233,8 +244,19 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
             {/* Subtle Overlay on Hover */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 z-20 pointer-events-none" />
 
-            {/* Clean Hover Controls (Mute / Play / Expand) */}
+            {/* Clean Hover Controls (Palette / Mute / Play / Expand) */}
             <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClickPalette();
+                }}
+                title="Extract Palette & Variations"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/30 transition hover:scale-110 hover:bg-amber-400 hover:text-black shadow-md"
+              >
+                <Palette className="h-3.5 w-3.5" />
+              </button>
+
               {isVideoOrClip && (
                 <button
                   onClick={(e) => {
@@ -247,6 +269,7 @@ function LazyFeedCard({ item, rootPath, globalMuted, onToggleGlobalMute, onClick
                   {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
               )}
+
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-black shadow-md transition hover:scale-110">
                 {isVideoOrClip ? (
                   isHovered ? <Pause className="h-3.5 w-3.5 fill-black" /> : <Play className="h-3.5 w-3.5 fill-black ml-0.5" />
@@ -271,6 +294,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
+  const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -645,6 +669,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                 globalMuted={globalMuted}
                 onToggleGlobalMute={() => setGlobalMuted(!globalMuted)}
                 onClickCard={() => setActiveModalItem(item)}
+                onClickPalette={() => setPaletteModalItem(item)}
               />
             ))}
           </div>
@@ -733,6 +758,14 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setPaletteModalItem(activeModalItem)}
+                    className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 font-mono text-xs text-amber-300 hover:bg-amber-400/20 hover:border-amber-400 transition"
+                  >
+                    <Palette className="h-3.5 w-3.5" />
+                    Extract Palette & Variations
+                  </button>
+
                   <a
                     href={activeModalItem.mediaUrl}
                     target="_blank"
@@ -748,6 +781,19 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           </div>,
           document.body
         )}
+
+      {/* Palette Viewer Modal */}
+      {paletteModalItem && (
+        <PaletteViewerModal
+          imageSrc={
+            paletteModalItem.mediaType === "image" || paletteModalItem.mediaType === "gif"
+              ? paletteModalItem.mediaUrl
+              : paletteModalItem.thumbnailUrl
+          }
+          imageTitle={paletteModalItem.title}
+          onClose={() => setPaletteModalItem(null)}
+        />
+      )}
     </div>
   );
 }

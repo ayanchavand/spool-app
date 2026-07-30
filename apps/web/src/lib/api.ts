@@ -29,6 +29,8 @@ import type {
   PutLibraryConfigResponse,
   CategorizeMediaRequest,
   CategorizeMediaResponse,
+  UpdateMediaTagsRequest,
+  UpdateMediaTagsResponse,
   GetProjectsResponse,
   CreateProjectResponse,
   ProjectInfo,
@@ -303,6 +305,24 @@ export async function categorizeMedia(
   }
 
   return payload as CategorizeMediaResponse;
+}
+
+export async function updateMediaTags(
+  request: UpdateMediaTagsRequest,
+): Promise<UpdateMediaTagsResponse> {
+  const response = await fetch("/api/media/tags", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to update media tags.");
+  }
+
+  return payload as UpdateMediaTagsResponse;
 }
 
 export function uploadMediaFile(

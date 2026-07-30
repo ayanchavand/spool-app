@@ -869,14 +869,24 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 						if err := copyFile(srcPath, destPath); err == nil {
 							_ = os.Remove(srcPath)
 						} else {
-							sendError(w, http.StatusInternalServerError, "CATEGORIZE_FAILED", "Failed to move file.", req.MediaRelativePath)
+							sendError(w, http.StatusBadRequest, "CATEGORIZE_FAILED", "Failed to move file.", req.MediaRelativePath)
 							return
 						}
 					}
+					_ = services.RenameSidecar(srcPath, destPath)
 				}
 
 				relNew, _ := filepath.Rel(canonicalRoot, destPath)
-				tags := services.ExtractTagsFromPath(filepath.ToSlash(relNew))
+				var tags []string
+				sidecarMeta, err := services.ReadSidecar(destPath)
+				if err == nil && sidecarMeta != nil {
+					tags = sidecarMeta.Tags
+				} else {
+					tags = services.ExtractTagsFromPath(filepath.ToSlash(relNew))
+					_ = services.WriteSidecar(destPath, &services.SidecarMetadata{
+						Tags: tags,
+					})
+				}
 
 				// Update SQLite cache
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
@@ -903,6 +913,68 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					Success:         true,
 					NewRelativePath: filepath.ToSlash(relNew),
 					Tags:            tags,
+				})
+			})
+
+			// POST /api/media/tags
+			r.Post("/tags", func(w http.ResponseWriter, r *http.Request) {
+				var req models.UpdateMediaTagsRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request payload.", "")
+					return
+				}
+
+				if strings.TrimSpace(req.MediaRelativePath) == "" {
+					sendError(w, http.StatusBadRequest, "MISSING_PATH", "Media relative path is required.", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				fullMediaPath := filepath.Join(canonicalRoot, filepath.FromSlash(req.MediaRelativePath))
+				if !isContained(canonicalRoot, fullMediaPath) {
+					sendError(w, http.StatusBadRequest, "INVALID_PATH", "Media path must stay within the library root.", req.MediaRelativePath)
+					return
+				}
+
+				srcInfo, err := os.Stat(fullMediaPath)
+				if err != nil || srcInfo.IsDir() {
+					sendError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Media file does not exist.", req.MediaRelativePath)
+					return
+				}
+
+				meta, _ := services.ReadSidecar(fullMediaPath)
+				if meta == nil {
+					meta = &services.SidecarMetadata{}
+				}
+				meta.Tags = req.Tags
+				if meta.Tags == nil {
+					meta.Tags = []string{}
+				}
+
+				if err := services.WriteSidecar(fullMediaPath, meta); err != nil {
+					sendError(w, http.StatusInternalServerError, "SIDECAR_WRITE_FAILED", "Failed to write sidecar metadata.", req.MediaRelativePath)
+					return
+				}
+
+				// Update SQLite cache
+				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
+					tagsBytes, _ := json.Marshal(meta.Tags)
+					database.Exec(`
+						UPDATE media_items 
+						SET tags_json = ?
+						WHERE relative_path = ?
+					`, string(tagsBytes), filepath.ToSlash(req.MediaRelativePath))
+				}
+
+				sendJSON(w, http.StatusOK, models.UpdateMediaTagsResponse{
+					Success:      true,
+					RelativePath: filepath.ToSlash(req.MediaRelativePath),
+					Tags:         meta.Tags,
 				})
 			})
 		})

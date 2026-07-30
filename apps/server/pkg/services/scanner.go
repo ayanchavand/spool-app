@@ -586,7 +586,16 @@ func SyncMediaCache(libraryRoot string) error {
 			return nil
 		}
 
-		tags := ExtractTagsFromPath(forwardRel)
+		var tags []string
+		sidecarMeta, err := ReadSidecar(path)
+		if err == nil && sidecarMeta != nil {
+			tags = sidecarMeta.Tags
+		} else {
+			tags = ExtractTagsFromPath(forwardRel)
+			_ = WriteSidecar(path, &SidecarMetadata{
+				Tags: tags,
+			})
+		}
 		tagsBytes, _ := json.Marshal(tags)
 
 		var width, height int

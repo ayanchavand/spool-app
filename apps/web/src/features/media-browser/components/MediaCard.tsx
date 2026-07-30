@@ -277,11 +277,13 @@ export function MediaCard({
             {item.relativePath}
           </p>
           {item.tags && item.tags.length > 0 && (
-            <div className="flex items-center gap-1 mt-2 flex-wrap pointer-events-auto">
-              <Badge variant="accent">
-                <Tag className="w-3 h-3 mr-1 inline-block" />
-                {item.tags[item.tags.length - 1]!.split("/").join(" > ")}
-              </Badge>
+            <div className="flex items-center gap-1.5 mt-2 flex-wrap pointer-events-auto max-h-16 overflow-y-auto custom-scrollbar">
+              {item.tags.map((tag, idx) => (
+                <Badge key={idx} variant="accent" className="text-[10px] px-2 py-0.5">
+                  <Tag className="w-2.5 h-2.5 mr-1 inline-block" />
+                  {tag.split("/").join(" > ")}
+                </Badge>
+              ))}
             </div>
           )}
         </div>

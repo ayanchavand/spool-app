@@ -298,3 +298,16 @@ export interface CreateProjectResponse {
   project: ProjectInfo;
 }
 
+export interface UpdateMediaTagsRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  tags: string[];
+}
+
+export interface UpdateMediaTagsResponse {
+  success: boolean;
+  relativePath: string;
+  tags: string[];
+}
+
+

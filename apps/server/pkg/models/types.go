@@ -262,3 +262,16 @@ type CreateProjectResponse struct {
 	Success bool        `json:"success"`
 	Project ProjectInfo `json:"project"`
 }
+
+type UpdateMediaTagsRequest struct {
+	RootPath          string   `json:"rootPath"`
+	MediaRelativePath string   `json:"mediaRelativePath"`
+	Tags              []string `json:"tags"`
+}
+
+type UpdateMediaTagsResponse struct {
+	Success      bool     `json:"success"`
+	RelativePath string   `json:"relativePath"`
+	Tags         []string `json:"tags"`
+}
+

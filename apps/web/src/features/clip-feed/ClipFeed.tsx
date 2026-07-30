@@ -449,31 +449,42 @@ function TikTokFeedView({
   onDeleteMediaItem,
   onSelectTag,
 }: TikTokFeedViewProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [showPlaySplash, setShowPlaySplash] = useState(false);
+  const wheelLockRef = useRef(false);
+
+  const total = items.length;
+  const currentItem = items[activeIndex];
+
+  const handleNext = useCallback(() => {
+    setActiveIndex((prev) => (prev + 1 < total ? prev + 1 : 0));
+  }, [total]);
+
+  const handlePrev = useCallback(() => {
+    setActiveIndex((prev) => (prev - 1 >= 0 ? prev - 1 : total - 1));
+  }, [total]);
+
+  const togglePlayPause = () => {
+    if (!videoRef.current) return;
+    if (isPlaying) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      videoRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    }
+    setShowPlaySplash(true);
+    setTimeout(() => setShowPlaySplash(false), 600);
+  };
 
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const cards = container.querySelectorAll<HTMLElement>("[data-tiktok-card]");
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const index = Number(entry.target.getAttribute("data-index"));
-            if (!isNaN(index)) {
-              setActiveIndex(index);
-            }
-          }
-        });
-      },
-      { root: container, threshold: 0.6 }
-    );
-
-    cards.forEach((card) => observer.observe(card));
-    return () => observer.disconnect();
-  }, [items]);
+    if (videoRef.current) {
+      videoRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    }
+  }, [activeIndex]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -485,210 +496,264 @@ function TikTokFeedView({
       }
       if (e.key === "ArrowDown" || e.key === "j") {
         e.preventDefault();
-        const next = Math.min(items.length - 1, activeIndex + 1);
-        const nextEl = containerRef.current?.querySelector(`[data-index="${next}"]`);
-        nextEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+        handleNext();
       } else if (e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
-        const prev = Math.max(0, activeIndex - 1);
-        const prevEl = containerRef.current?.querySelector(`[data-index="${prev}"]`);
-        prevEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+        handlePrev();
+      } else if (e.key === " ") {
+        e.preventDefault();
+        togglePlayPause();
       } else if (e.key === "m") {
+        e.preventDefault();
         onToggleGlobalMute();
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeIndex, items.length, onToggleGlobalMute]);
+  }, [handleNext, handlePrev, onToggleGlobalMute]);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (wheelLockRef.current) return;
+    if (Math.abs(e.deltaY) > 30) {
+      wheelLockRef.current = true;
+      if (e.deltaY > 0) {
+        handleNext();
+      } else {
+        handlePrev();
+      }
+      setTimeout(() => {
+        wheelLockRef.current = false;
+      }, 400);
+    }
+  };
+
+  if (!currentItem) return null;
+
+  const isVideoOrClip = currentItem.mediaType === "video" || currentItem.mediaType === "clip";
+  const isFav = favorites.has(currentItem.id);
 
   return (
     <div
-      ref={containerRef}
-      className="flex flex-col gap-8 max-h-[calc(100vh-210px)] overflow-y-auto snap-y snap-mandatory p-2 custom-scrollbar"
+      onWheel={handleWheel}
+      className="relative flex items-center justify-center w-full h-[calc(100vh-160px)] min-h-[600px] my-2 select-none"
     >
-      {items.map((item, idx) => {
-        const isCurrentActive = idx === activeIndex;
-        const isFav = favorites.has(item.id);
-        const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
+      {/* Side Navigation Chevron Buttons (TikTok Web Style) */}
+      <div className="hidden md:flex flex-col gap-4 absolute right-8 z-30">
+        <button
+          onClick={handlePrev}
+          title="Previous TikTok (Arrow Up)"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl active:scale-95 cursor-pointer"
+        >
+          <ChevronLeft className="w-6 h-6 rotate-90" />
+        </button>
 
-        return (
-          <div
-            key={item.id}
-            data-tiktok-card
-            data-index={idx}
-            className="snap-center relative w-full max-w-[430px] h-[calc(100vh-230px)] min-h-[560px] max-h-[820px] rounded-[36px] border border-white/15 bg-black shadow-[0_0_60px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col justify-between mx-auto select-none group transition-transform duration-300 shrink-0"
-          >
-            {/* Background Media Viewport */}
-            <div className="absolute inset-0 z-0 flex items-center justify-center bg-black">
-              {isVideoOrClip ? (
-                <video
-                  src={item.mediaUrl}
-                  muted={globalMuted}
-                  autoPlay={isCurrentActive}
-                  loop
-                  playsInline
-                  className="w-full h-full object-cover"
-                  ref={(el) => {
-                    if (el) {
-                      if (isCurrentActive) {
-                        el.play().catch(() => {});
-                      } else {
-                        el.pause();
-                      }
-                    }
-                  }}
-                />
-              ) : (
-                <img
-                  src={item.mediaUrl}
-                  alt={item.title}
-                  className="w-full h-full object-cover"
-                />
-              )}
+        <span className="font-mono text-xs text-white/50 text-center font-bold">
+          {activeIndex + 1} / {total}
+        </span>
+
+        <button
+          onClick={handleNext}
+          title="Next TikTok (Arrow Down)"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl active:scale-95 cursor-pointer"
+        >
+          <ChevronRight className="w-6 h-6 rotate-90" />
+        </button>
+      </div>
+
+      {/* The ONE and ONLY Single TikTok Phone Frame */}
+      <div
+        onClick={togglePlayPause}
+        className="relative max-w-[420px] w-full h-full rounded-[38px] border border-white/20 bg-black shadow-[0_0_80px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col justify-between cursor-pointer group shrink-0"
+      >
+        {/* Background Media Viewport */}
+        <div className="absolute inset-0 z-0 flex items-center justify-center bg-black">
+          {isVideoOrClip ? (
+            <video
+              key={currentItem.id}
+              ref={videoRef}
+              src={currentItem.mediaUrl}
+              muted={globalMuted}
+              autoPlay
+              loop
+              playsInline
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <img
+              key={currentItem.id}
+              src={currentItem.mediaUrl}
+              alt={currentItem.title}
+              className="w-full h-full object-cover"
+            />
+          )}
+
+          {/* Play/Pause Splash Indicator */}
+          {showPlaySplash && (
+            <div className="absolute z-20 flex items-center justify-center w-20 h-20 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white animate-ping">
+              {isPlaying ? <Play size={36} className="ml-1" /> : <Pause size={36} />}
+            </div>
+          )}
+        </div>
+
+        {/* Top Bar Header */}
+        <div className="relative z-10 p-5 flex items-center justify-between pointer-events-none">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-xl border border-white/10 text-white pointer-events-auto shadow-lg">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              {currentItem.mediaType}
+            </span>
+            <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
+              {activeIndex + 1} / {total}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 text-[10px] font-mono text-white/50 bg-black/40 backdrop-blur-xl px-3 py-1 rounded-full border border-white/10">
+            <span>Scroll or 🡱🡳</span>
+          </div>
+        </div>
+
+        {/* Bottom Info & Right Action Bar */}
+        <div className="relative z-10 p-6 pt-16 bg-gradient-to-t from-black/95 via-black/60 to-transparent flex justify-between items-end gap-3 pointer-events-none">
+          <div className="flex-1 flex flex-col items-start gap-1.5 text-white pointer-events-auto max-w-[78%]">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-sm tracking-tight hover:underline cursor-pointer text-amber-300">
+                @refvault
+              </span>
+              <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/15">
+                {currentItem.mediaType}
+              </span>
             </div>
 
-            {/* Top Bar Header */}
-            <div className="relative z-10 p-5 flex items-center justify-between pointer-events-none">
-              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-xl border border-white/10 text-white pointer-events-auto shadow-lg">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  {item.mediaType}
-                </span>
-                <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
-                  {idx + 1} / {items.length}
-                </span>
-              </div>
-            </div>
+            <p className="font-semibold text-xs text-white/90 line-clamp-2 drop-shadow-md">
+              {currentItem.title}
+            </p>
 
-            {/* Bottom Gradient Overlay & Left Info Bar */}
-            <div className="relative z-10 p-6 pt-16 bg-gradient-to-t from-black/95 via-black/60 to-transparent flex justify-between items-end gap-3 pointer-events-none">
-              <div className="flex-1 flex flex-col items-start gap-1.5 text-white pointer-events-auto max-w-[78%]">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm tracking-tight hover:underline cursor-pointer text-amber-300">
-                    @refvault
-                  </span>
-                  <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/15">
-                    {item.mediaType}
-                  </span>
-                </div>
+            <p className="font-mono text-[10px] text-white/50 truncate w-full">
+              {currentItem.mediaPath}
+            </p>
 
-                <p className="font-semibold text-xs text-white/90 line-clamp-2 drop-shadow-md">
-                  {item.title}
-                </p>
-
-                <p className="font-mono text-[10px] text-white/50 truncate w-full">
-                  {item.mediaPath}
-                </p>
-
-                {/* Tag Pills */}
-                {item.tags && item.tags.length > 0 && (
-                  <div className="flex items-center gap-1.5 mt-1 flex-wrap max-h-16 overflow-y-auto custom-scrollbar">
-                    {item.tags.map((tag, tIdx) => (
-                      <span
-                        key={tIdx}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectTag(tag);
-                        }}
-                        className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Marquee Audio Track */}
-                <div className="flex items-center gap-2 mt-2 text-white/70 font-mono text-[10px]">
-                  <Music className="w-3 h-3 text-amber-400 animate-spin" style={{ animationDuration: "4s" }} />
-                  <span className="truncate max-w-[200px]">Original Audio • {item.title}</span>
-                </div>
-              </div>
-
-              {/* Right Floating TikTok Action Column */}
-              <div className="flex flex-col items-center gap-4 text-white z-20 pointer-events-auto">
-                {/* Heart Favorite */}
-                <button
-                  onClick={() => onToggleFavorite(item.id)}
-                  className="flex flex-col items-center gap-1 group/btn"
-                  title={isFav ? "Remove favorite" : "Add favorite"}
-                >
-                  <div className={`flex items-center justify-center w-11 h-11 rounded-full backdrop-blur-xl border transition-all duration-300 group-hover/btn:scale-110 shadow-2xl ${
-                    isFav
-                      ? "bg-red-500 text-white border-red-400 shadow-red-500/40"
-                      : "bg-black/60 border-white/20 text-white hover:bg-red-500/20 hover:border-red-400"
-                  }`}>
-                    <Heart className={`w-5 h-5 ${isFav ? "fill-white text-white" : ""}`} />
-                  </div>
-                  <span className="font-mono text-[10px] text-white/80 font-bold">
-                    {isFav ? "Saved" : "Save"}
-                  </span>
-                </button>
-
-                {/* Sidecar Tag Editor */}
-                <button
-                  onClick={() => onOpenTagEditor(item)}
-                  className="flex flex-col items-center gap-1 group/btn"
-                  title="Edit sidecar tags (T)"
-                >
-                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
-                    <Tag className="w-5 h-5" />
-                  </div>
-                  <span className="font-mono text-[10px] text-amber-300/80 font-bold">
-                    {item.tags.length} Tags
-                  </span>
-                </button>
-
-                {/* Mute Toggle */}
-                {isVideoOrClip && (
-                  <button
-                    onClick={onToggleGlobalMute}
-                    className="flex flex-col items-center gap-1 group/btn"
-                    title={globalMuted ? "Unmute" : "Mute"}
+            {/* Tag Pills */}
+            {currentItem.tags && currentItem.tags.length > 0 && (
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap max-h-16 overflow-y-auto custom-scrollbar">
+                {currentItem.tags.map((tag, tIdx) => (
+                  <span
+                    key={tIdx}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectTag(tag);
+                    }}
+                    className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
                   >
-                    <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
-                      {globalMuted ? <VolumeX className="w-5 h-5 text-red-400" /> : <Volume2 className="w-5 h-5 text-emerald-400" />}
-                    </div>
-                    <span className="font-mono text-[10px] text-white/80 font-bold">
-                      {globalMuted ? "Muted" : "Sound"}
-                    </span>
-                  </button>
-                )}
-
-                {/* Color Palette */}
-                <button
-                  onClick={() => onOpenPalette(item)}
-                  className="flex flex-col items-center gap-1 group/btn"
-                  title="Extract color palette"
-                >
-                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
-                    <Palette className="w-5 h-5 text-amber-400" />
-                  </div>
-                  <span className="font-mono text-[10px] text-white/80 font-bold">Colors</span>
-                </button>
-
-                {/* Copy Path / Share */}
-                <button
-                  onClick={() => onCopyPath(item.mediaPath)}
-                  className="flex flex-col items-center gap-1 group/btn"
-                  title="Copy file path"
-                >
-                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
-                    <Share2 className="w-5 h-5" />
-                  </div>
-                  <span className="font-mono text-[10px] text-white/80 font-bold">Share</span>
-                </button>
-
-                {/* Spinning Vinyl Record Disc */}
-                <div className="mt-2 flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-tr from-black via-zinc-900 to-amber-500/40 border border-white/30 shadow-2xl animate-[spin_5s_linear_infinite]">
-                  <Disc3 className="w-5 h-5 text-amber-400" />
-                </div>
+                    #{tag}
+                  </span>
+                ))}
               </div>
+            )}
+
+            {/* Marquee Audio Track */}
+            <div className="flex items-center gap-2 mt-2 text-white/70 font-mono text-[10px]">
+              <Music className="w-3 h-3 text-amber-400 animate-spin" style={{ animationDuration: "4s" }} />
+              <span className="truncate max-w-[200px]">Original Audio • {currentItem.title}</span>
             </div>
           </div>
-        );
-      })}
+
+          {/* Right Floating TikTok Action Column */}
+          <div className="flex flex-col items-center gap-4 text-white z-20 pointer-events-auto">
+            {/* Heart Favorite */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(currentItem.id);
+              }}
+              className="flex flex-col items-center gap-1 group/btn cursor-pointer"
+              title={isFav ? "Remove favorite" : "Add favorite"}
+            >
+              <div className={`flex items-center justify-center w-11 h-11 rounded-full backdrop-blur-xl border transition-all duration-300 group-hover/btn:scale-110 shadow-2xl ${
+                isFav
+                  ? "bg-red-500 text-white border-red-400 shadow-red-500/40"
+                  : "bg-black/60 border-white/20 text-white hover:bg-red-500/20 hover:border-red-400"
+              }`}>
+                <Heart className={`w-5 h-5 ${isFav ? "fill-white text-white" : ""}`} />
+              </div>
+              <span className="font-mono text-[10px] text-white/80 font-bold">
+                {isFav ? "Saved" : "Save"}
+              </span>
+            </button>
+
+            {/* Sidecar Tag Editor */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenTagEditor(currentItem);
+              }}
+              className="flex flex-col items-center gap-1 group/btn cursor-pointer"
+              title="Edit sidecar tags (T)"
+            >
+              <div className="flex items-center justify-center w-11 h-11 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                <Tag className="w-5 h-5" />
+              </div>
+              <span className="font-mono text-[10px] text-amber-300/80 font-bold">
+                {currentItem.tags.length} Tags
+              </span>
+            </button>
+
+            {/* Mute Toggle */}
+            {isVideoOrClip && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleGlobalMute();
+                }}
+                className="flex flex-col items-center gap-1 group/btn cursor-pointer"
+                title={globalMuted ? "Unmute" : "Mute"}
+              >
+                <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                  {globalMuted ? <VolumeX className="w-5 h-5 text-red-400" /> : <Volume2 className="w-5 h-5 text-emerald-400" />}
+                </div>
+                <span className="font-mono text-[10px] text-white/80 font-bold">
+                  {globalMuted ? "Muted" : "Sound"}
+                </span>
+              </button>
+            )}
+
+            {/* Color Palette */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenPalette(currentItem);
+              }}
+              className="flex flex-col items-center gap-1 group/btn cursor-pointer"
+              title="Extract color palette"
+            >
+              <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                <Palette className="w-5 h-5 text-amber-400" />
+              </div>
+              <span className="font-mono text-[10px] text-white/80 font-bold">Colors</span>
+            </button>
+
+            {/* Copy Path / Share */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopyPath(currentItem.mediaPath);
+              }}
+              className="flex flex-col items-center gap-1 group/btn cursor-pointer"
+              title="Copy file path"
+            >
+              <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                <Share2 className="w-5 h-5" />
+              </div>
+              <span className="font-mono text-[10px] text-white/80 font-bold">Share</span>
+            </button>
+
+            {/* Spinning Vinyl Record Disc */}
+            <div className="mt-2 flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-tr from-black via-zinc-900 to-amber-500/40 border border-white/30 shadow-2xl animate-[spin_5s_linear_infinite]">
+              <Disc3 className="w-5 h-5 text-amber-400" />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

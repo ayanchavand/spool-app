@@ -38,6 +38,11 @@ import {
   Grid2x2,
   Tag,
   Tv,
+  Heart,
+  Disc3,
+  Music,
+  MessageSquare,
+  Share2,
 } from "lucide-react";
 
 interface ClipFeedProps {
@@ -415,6 +420,275 @@ function LazyFeedCard({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+interface TikTokFeedViewProps {
+  items: FeedMediaItem[];
+  favorites: Set<string>;
+  globalMuted: boolean;
+  onToggleFavorite: (id: string) => void;
+  onToggleGlobalMute: () => void;
+  onOpenTagEditor: (item: FeedMediaItem) => void;
+  onOpenPalette: (item: FeedMediaItem) => void;
+  onCopyPath: (path: string) => void;
+  onDeleteMediaItem: (item: FeedMediaItem) => void;
+  onSelectTag: (tag: string) => void;
+}
+
+function TikTokFeedView({
+  items,
+  favorites,
+  globalMuted,
+  onToggleFavorite,
+  onToggleGlobalMute,
+  onOpenTagEditor,
+  onOpenPalette,
+  onCopyPath,
+  onDeleteMediaItem,
+  onSelectTag,
+}: TikTokFeedViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const cards = container.querySelectorAll<HTMLElement>("[data-tiktok-card]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const index = Number(entry.target.getAttribute("data-index"));
+            if (!isNaN(index)) {
+              setActiveIndex(index);
+            }
+          }
+        });
+      },
+      { root: container, threshold: 0.6 }
+    );
+
+    cards.forEach((card) => observer.observe(card));
+    return () => observer.disconnect();
+  }, [items]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
+      ) {
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        const next = Math.min(items.length - 1, activeIndex + 1);
+        const nextEl = containerRef.current?.querySelector(`[data-index="${next}"]`);
+        nextEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        const prev = Math.max(0, activeIndex - 1);
+        const prevEl = containerRef.current?.querySelector(`[data-index="${prev}"]`);
+        prevEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (e.key === "m") {
+        onToggleGlobalMute();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeIndex, items.length, onToggleGlobalMute]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex flex-col gap-8 max-h-[calc(100vh-210px)] overflow-y-auto snap-y snap-mandatory p-2 custom-scrollbar"
+    >
+      {items.map((item, idx) => {
+        const isCurrentActive = idx === activeIndex;
+        const isFav = favorites.has(item.id);
+        const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
+
+        return (
+          <div
+            key={item.id}
+            data-tiktok-card
+            data-index={idx}
+            className="snap-center relative w-full max-w-[430px] h-[calc(100vh-230px)] min-h-[560px] max-h-[820px] rounded-[36px] border border-white/15 bg-black shadow-[0_0_60px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col justify-between mx-auto select-none group transition-transform duration-300 shrink-0"
+          >
+            {/* Background Media Viewport */}
+            <div className="absolute inset-0 z-0 flex items-center justify-center bg-black">
+              {isVideoOrClip ? (
+                <video
+                  src={item.mediaUrl}
+                  muted={globalMuted}
+                  autoPlay={isCurrentActive}
+                  loop
+                  playsInline
+                  className="w-full h-full object-cover"
+                  ref={(el) => {
+                    if (el) {
+                      if (isCurrentActive) {
+                        el.play().catch(() => {});
+                      } else {
+                        el.pause();
+                      }
+                    }
+                  }}
+                />
+              ) : (
+                <img
+                  src={item.mediaUrl}
+                  alt={item.title}
+                  className="w-full h-full object-cover"
+                />
+              )}
+            </div>
+
+            {/* Top Bar Header */}
+            <div className="relative z-10 p-5 flex items-center justify-between pointer-events-none">
+              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-xl border border-white/10 text-white pointer-events-auto shadow-lg">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  {item.mediaType}
+                </span>
+                <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
+                  {idx + 1} / {items.length}
+                </span>
+              </div>
+            </div>
+
+            {/* Bottom Gradient Overlay & Left Info Bar */}
+            <div className="relative z-10 p-6 pt-16 bg-gradient-to-t from-black/95 via-black/60 to-transparent flex justify-between items-end gap-3 pointer-events-none">
+              <div className="flex-1 flex flex-col items-start gap-1.5 text-white pointer-events-auto max-w-[78%]">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm tracking-tight hover:underline cursor-pointer text-amber-300">
+                    @refvault
+                  </span>
+                  <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/15">
+                    {item.mediaType}
+                  </span>
+                </div>
+
+                <p className="font-semibold text-xs text-white/90 line-clamp-2 drop-shadow-md">
+                  {item.title}
+                </p>
+
+                <p className="font-mono text-[10px] text-white/50 truncate w-full">
+                  {item.mediaPath}
+                </p>
+
+                {/* Tag Pills */}
+                {item.tags && item.tags.length > 0 && (
+                  <div className="flex items-center gap-1.5 mt-1 flex-wrap max-h-16 overflow-y-auto custom-scrollbar">
+                    {item.tags.map((tag, tIdx) => (
+                      <span
+                        key={tIdx}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectTag(tag);
+                        }}
+                        className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Marquee Audio Track */}
+                <div className="flex items-center gap-2 mt-2 text-white/70 font-mono text-[10px]">
+                  <Music className="w-3 h-3 text-amber-400 animate-spin" style={{ animationDuration: "4s" }} />
+                  <span className="truncate max-w-[200px]">Original Audio • {item.title}</span>
+                </div>
+              </div>
+
+              {/* Right Floating TikTok Action Column */}
+              <div className="flex flex-col items-center gap-4 text-white z-20 pointer-events-auto">
+                {/* Heart Favorite */}
+                <button
+                  onClick={() => onToggleFavorite(item.id)}
+                  className="flex flex-col items-center gap-1 group/btn"
+                  title={isFav ? "Remove favorite" : "Add favorite"}
+                >
+                  <div className={`flex items-center justify-center w-11 h-11 rounded-full backdrop-blur-xl border transition-all duration-300 group-hover/btn:scale-110 shadow-2xl ${
+                    isFav
+                      ? "bg-red-500 text-white border-red-400 shadow-red-500/40"
+                      : "bg-black/60 border-white/20 text-white hover:bg-red-500/20 hover:border-red-400"
+                  }`}>
+                    <Heart className={`w-5 h-5 ${isFav ? "fill-white text-white" : ""}`} />
+                  </div>
+                  <span className="font-mono text-[10px] text-white/80 font-bold">
+                    {isFav ? "Saved" : "Save"}
+                  </span>
+                </button>
+
+                {/* Sidecar Tag Editor */}
+                <button
+                  onClick={() => onOpenTagEditor(item)}
+                  className="flex flex-col items-center gap-1 group/btn"
+                  title="Edit sidecar tags (T)"
+                >
+                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                    <Tag className="w-5 h-5" />
+                  </div>
+                  <span className="font-mono text-[10px] text-amber-300/80 font-bold">
+                    {item.tags.length} Tags
+                  </span>
+                </button>
+
+                {/* Mute Toggle */}
+                {isVideoOrClip && (
+                  <button
+                    onClick={onToggleGlobalMute}
+                    className="flex flex-col items-center gap-1 group/btn"
+                    title={globalMuted ? "Unmute" : "Mute"}
+                  >
+                    <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                      {globalMuted ? <VolumeX className="w-5 h-5 text-red-400" /> : <Volume2 className="w-5 h-5 text-emerald-400" />}
+                    </div>
+                    <span className="font-mono text-[10px] text-white/80 font-bold">
+                      {globalMuted ? "Muted" : "Sound"}
+                    </span>
+                  </button>
+                )}
+
+                {/* Color Palette */}
+                <button
+                  onClick={() => onOpenPalette(item)}
+                  className="flex flex-col items-center gap-1 group/btn"
+                  title="Extract color palette"
+                >
+                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                    <Palette className="w-5 h-5 text-amber-400" />
+                  </div>
+                  <span className="font-mono text-[10px] text-white/80 font-bold">Colors</span>
+                </button>
+
+                {/* Copy Path / Share */}
+                <button
+                  onClick={() => onCopyPath(item.mediaPath)}
+                  className="flex flex-col items-center gap-1 group/btn"
+                  title="Copy file path"
+                >
+                  <div className="flex items-center justify-center w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-xl shadow-2xl transition-all duration-300 group-hover/btn:scale-110">
+                    <Share2 className="w-5 h-5" />
+                  </div>
+                  <span className="font-mono text-[10px] text-white/80 font-bold">Share</span>
+                </button>
+
+                {/* Spinning Vinyl Record Disc */}
+                <div className="mt-2 flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-tr from-black via-zinc-900 to-amber-500/40 border border-white/30 shadow-2xl animate-[spin_5s_linear_infinite]">
+                  <Disc3 className="w-5 h-5 text-amber-400" />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1186,134 +1460,21 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       {!isLoading && !error && visibleItems.length > 0 && (
         <>
           {feedViewMode === "feed" ? (
-            /* TikTok / Reels Style Snap-Scroll Feed */
-            <div className="flex flex-col gap-6 max-h-[calc(100vh-220px)] overflow-y-auto snap-y snap-mandatory p-1 custom-scrollbar">
-              {visibleItems.map((item) => {
-                const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
-                const displaySrc = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.mediaUrl;
-                const isFav = favorites.has(item.id);
-
-                return (
-                  <div
-                    key={item.id}
-                    className="snap-center relative w-full h-[calc(100vh-250px)] min-h-[500px] max-h-[820px] rounded-3xl border border-white/10 bg-[#0D0F12] overflow-hidden flex items-center justify-center shadow-2xl group"
-                  >
-                    {/* Media Frame */}
-                    {isVideoOrClip ? (
-                      <video
-                        src={displaySrc}
-                        muted={globalMuted}
-                        autoPlay
-                        loop
-                        playsInline
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <img
-                        src={displaySrc}
-                        alt={item.title}
-                        className="w-full h-full object-contain"
-                      />
-                    )}
-
-                    {/* Bottom Info Overlay */}
-                    <div className="absolute bottom-6 left-6 right-20 text-white z-20 pointer-events-none flex flex-col items-start drop-shadow-lg">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
-                          {item.mediaType}
-                        </span>
-                        <p className="font-mono text-sm font-bold truncate max-w-lg">
-                          {item.title}
-                        </p>
-                      </div>
-                      <p className="font-mono text-[10px] text-white/60 truncate max-w-lg">
-                        {item.mediaPath}
-                      </p>
-
-                      {item.tags && item.tags.length > 0 && (
-                        <div className="flex items-center gap-1.5 mt-2 flex-wrap pointer-events-auto max-h-16 overflow-y-auto custom-scrollbar">
-                          {item.tags.map((tag, idx) => (
-                            <span
-                              key={idx}
-                              onClick={() => {
-                                setSelectedTag(tag);
-                                setVisibleLimit(INITIAL_BATCH_SIZE);
-                              }}
-                              className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:opacity-80 transition`}
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right Action Bar Overlay */}
-                    <div className="absolute right-5 bottom-[10%] flex flex-col items-center gap-3 z-30">
-                      {/* Favorite Button */}
-                      <button
-                        onClick={() => handleToggleFavorite(item.id)}
-                        title={isFav ? "Remove favorite" : "Add favorite"}
-                        className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95 ${
-                          isFav
-                            ? "bg-amber-400 text-black border-amber-400"
-                            : "bg-black/60 border-white/20 text-white/80 hover:bg-amber-400 hover:text-black"
-                        }`}
-                      >
-                        <Star className={`h-5 w-5 ${isFav ? "fill-black" : ""}`} />
-                      </button>
-
-                      {/* Mute Toggle */}
-                      {isVideoOrClip && (
-                        <button
-                          onClick={() => setGlobalMuted(!globalMuted)}
-                          title={globalMuted ? "Unmute" : "Mute"}
-                          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
-                        >
-                          {globalMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-                        </button>
-                      )}
-
-                      {/* Sidecar Tag Editor */}
-                      <button
-                        onClick={() => handleOpenTagEditor(item)}
-                        title="Edit sidecar tags (T)"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
-                      >
-                        <Tag className="h-5 w-5" />
-                      </button>
-
-                      {/* Palette Viewer */}
-                      <button
-                        onClick={() => setPaletteModalItem(item)}
-                        title="Extract color palette"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
-                      >
-                        <Palette className="h-5 w-5" />
-                      </button>
-
-                      {/* Copy Path */}
-                      <button
-                        onClick={() => handleCopyPath(item.mediaPath)}
-                        title="Copy file path"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
-                      >
-                        <Copy className="h-5 w-5" />
-                      </button>
-
-                      {/* Delete Asset */}
-                      <button
-                        onClick={() => handleDeleteMediaItem(item)}
-                        title="Delete asset"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-red-500/40 text-red-400 backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
-                      >
-                        <Trash2 className="h-5 w-5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <TikTokFeedView
+              items={visibleItems}
+              favorites={favorites}
+              globalMuted={globalMuted}
+              onToggleFavorite={handleToggleFavorite}
+              onToggleGlobalMute={() => setGlobalMuted(!globalMuted)}
+              onOpenTagEditor={handleOpenTagEditor}
+              onOpenPalette={(item) => setPaletteModalItem(item)}
+              onCopyPath={handleCopyPath}
+              onDeleteMediaItem={handleDeleteMediaItem}
+              onSelectTag={(tag) => {
+                setSelectedTag(tag);
+                setVisibleLimit(INITIAL_BATCH_SIZE);
+              }}
+            />
           ) : (
             /* Clean Pinterest Masonry Grid */
             <div className={densityClasses[gridDensity]}>

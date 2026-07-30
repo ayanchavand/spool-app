@@ -95,15 +95,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
     },
     {
-      id: "nav-media",
-      label: "Browse Media Assets",
-      icon: Image,
-      shortcut: "⌘5",
-      group: "Navigation",
-      accentVar: "var(--accent-mint)",
-      action: () => { navigate({ view: "BROWSE_MEDIA" }); onClose(); },
-    },
-    {
       id: "nav-settings",
       label: "Open App Settings",
       icon: Settings,

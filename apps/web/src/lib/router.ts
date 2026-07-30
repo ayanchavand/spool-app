@@ -4,7 +4,6 @@ export type Route =
   | { view: "SELECT_LIBRARY" }
   | { view: "BROWSE_LIBRARY" }
   | { view: "BROWSE_TAGS" }
-  | { view: "BROWSE_MEDIA" }
   | { view: "CLIP_FEED" }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
@@ -22,11 +21,7 @@ function parseHash(hash: string): Route {
     return { view: "BROWSE_TAGS" };
   }
 
-  if (path === "/media") {
-    return { view: "BROWSE_MEDIA" };
-  }
-
-  if (path === "/feed") {
+  if (path === "/media" || path === "/feed") {
     return { view: "CLIP_FEED" };
   }
 
@@ -56,8 +51,6 @@ export function navigate(route: Route) {
   let hash = "#/";
   if (route.view === "BROWSE_TAGS") {
     hash = "#/tags";
-  } else if (route.view === "BROWSE_MEDIA") {
-    hash = "#/media";
   } else if (route.view === "CLIP_FEED") {
     hash = "#/feed";
   } else if (route.view === "IMPORT_VIDEO") {
@@ -84,8 +77,8 @@ export function useHashRouter(hasActiveLibrary: boolean): Route {
     };
   }, []);
 
-  // Override view if library is not validated yet (unless browsing independent media or settings)
-  if (!hasActiveLibrary && route.view !== "BROWSE_MEDIA" && route.view !== "SETTINGS") {
+  // Override view if library is not validated yet (unless browsing settings)
+  if (!hasActiveLibrary && route.view !== "SETTINGS") {
     return { view: "SELECT_LIBRARY" };
   }
 

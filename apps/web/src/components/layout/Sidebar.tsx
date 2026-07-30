@@ -68,15 +68,6 @@ const navItems: NavItem[] = [
     accentBg: "var(--accent-coral-muted)",
   },
   {
-    label: "Media",
-    view: "BROWSE_MEDIA",
-    icon: Image,
-    requiresProject: false,
-    group: "MEDIA & SETTINGS",
-    accentVar: "var(--accent-mint)",
-    accentBg: "var(--accent-mint-muted)",
-  },
-  {
     label: "Settings",
     view: "SETTINGS",
     icon: Settings,

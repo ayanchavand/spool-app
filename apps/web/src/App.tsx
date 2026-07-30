@@ -45,9 +45,6 @@ const VideoList = lazy(() =>
 const VideoDetail = lazy(() =>
   import("./features/video-browser/VideoDetail").then((m) => ({ default: m.VideoDetail }))
 );
-const MediaBrowser = lazy(() =>
-  import("./features/media-browser/MediaBrowser").then((m) => ({ default: m.MediaBrowser }))
-);
 const ClipFeed = lazy(() =>
   import("./features/clip-feed/ClipFeed").then((m) => ({ default: m.ClipFeed }))
 );
@@ -82,7 +79,7 @@ function extractTags(metadata?: JsonObject): string[] {
 
 interface MobileTabItem {
   label: string;
-  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "BROWSE_MEDIA" | "SETTINGS";
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "SETTINGS";
   icon: typeof Library;
   requiresProject: boolean;
 }
@@ -92,7 +89,6 @@ const mobileTabItems: MobileTabItem[] = [
   { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
   { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
   { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
-  { label: "Media",    view: "BROWSE_MEDIA",   icon: Image,        requiresProject: false },
   { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
@@ -472,12 +468,6 @@ export function App() {
                   }}
                   libraryConfig={libraryConfig}
                 />
-              </div>
-            )}
-
-            {activeRoute.view === "BROWSE_MEDIA" && (
-              <div className="rv-view-enter" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-                <MediaBrowser rootPath={activeRootPath!} onGoToSettings={() => navigate({ view: "SETTINGS" })} />
               </div>
             )}
 

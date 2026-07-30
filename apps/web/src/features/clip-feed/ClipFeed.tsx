@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { ScannedMediaItem, ScannedVideo, ScannedClip } from "@reference-vault/shared";
-import { scanMedia, scanLibrary, deleteMedia, deleteClip, deleteVideo, ApiError } from "../../lib/api";
+import { scanMedia, scanLibrary, deleteMedia, deleteClip, deleteVideo, updateMediaTags, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { getTagColorClass } from "../../components/ui/TagInput";
+import { TagInput, getTagColorClass } from "../../components/ui/TagInput";
+import { Dialog } from "../../components/ui/Dialog";
+import { Button } from "../../components/ui/Button";
 import { PaletteViewerModal } from "./PaletteViewerModal";
 import {
   Sparkles,
@@ -34,6 +36,8 @@ import {
   Grid3x3,
   SlidersHorizontal,
   Grid2x2,
+  Tag,
+  Tv,
 } from "lucide-react";
 
 interface ClipFeedProps {
@@ -427,6 +431,54 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [gridDensity, setGridDensity] = useState<GridDensity>("balanced");
   const [sortOption, setSortOption] = useState<SortOption>("shuffle");
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
+  const [feedViewMode, setFeedViewMode] = useState<"feed" | "grid">(() => {
+    try {
+      return (localStorage.getItem("rv_clip_feed_view_mode") as "feed" | "grid") || "feed";
+    } catch {
+      return "feed";
+    }
+  });
+
+  const handleFeedViewModeChange = (mode: "feed" | "grid") => {
+    setFeedViewMode(mode);
+    try {
+      localStorage.setItem("rv_clip_feed_view_mode", mode);
+    } catch {}
+  };
+
+  const [showTagModal, setShowTagModal] = useState(false);
+  const [activeTagItem, setActiveTagItem] = useState<FeedMediaItem | null>(null);
+  const [editingTags, setEditingTags] = useState<string[]>([]);
+  const [isSavingTags, setIsSavingTags] = useState(false);
+
+  const handleOpenTagEditor = (item: FeedMediaItem) => {
+    setActiveTagItem(item);
+    setEditingTags(item.tags || []);
+    setShowTagModal(true);
+  };
+
+  const handleSaveTags = async () => {
+    if (!activeTagItem) return;
+    setIsSavingTags(true);
+    try {
+      const res = await updateMediaTags({
+        rootPath,
+        mediaRelativePath: activeTagItem.mediaPath,
+        tags: editingTags,
+      });
+      setItems((prev) =>
+        prev.map((i) => (i.id === activeTagItem.id ? { ...i, tags: res.tags } : i))
+      );
+      setToastMessage(`Tags updated for "${activeTagItem.title}"`);
+      setTimeout(() => setToastMessage(null), 2500);
+      setShowTagModal(false);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Failed to update tags.");
+    } finally {
+      setIsSavingTags(false);
+    }
+  };
+
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
@@ -878,6 +930,32 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             </select>
           </div>
 
+          {/* View Mode Switcher Toggle */}
+          <div className="flex items-center rounded-xl border border-white/[0.1] bg-white/[0.04] p-1 font-mono text-[0.72rem] backdrop-blur-md">
+            <button
+              onClick={() => handleFeedViewModeChange("feed")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all ${
+                feedViewMode === "feed"
+                  ? "bg-amber-400 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
+                  : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+              }`}
+            >
+              <Tv className="h-3.5 w-3.5" />
+              TikTok Feed
+            </button>
+            <button
+              onClick={() => handleFeedViewModeChange("grid")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all ${
+                feedViewMode === "grid"
+                  ? "bg-amber-400 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
+                  : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Pinterest Grid
+            </button>
+          </div>
+
           {/* Shuffle Button */}
           <button
             onClick={handleShuffle}
@@ -1104,29 +1182,161 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         />
       )}
 
-      {/* Clean Pinterest Masonry Grid */}
+      {/* Feed Mode vs Grid Mode Rendering */}
       {!isLoading && !error && visibleItems.length > 0 && (
         <>
-          <div className={densityClasses[gridDensity]}>
-            {visibleItems.map((item) => (
-              <LazyFeedCard
-                key={item.id}
-                item={item}
-                rootPath={rootPath}
-                globalMuted={globalMuted}
-                isFavorite={favorites.has(item.id)}
-                onToggleFavorite={handleToggleFavorite}
-                onToggleGlobalMute={() => setGlobalMuted(!globalMuted)}
-                onClickCard={() => setActiveModalItem(item)}
-                onClickPalette={() => setPaletteModalItem(item)}
-                onSelectTag={(tag) => {
-                  setSelectedTag(tag);
-                  setVisibleLimit(INITIAL_BATCH_SIZE);
-                }}
-                onCopyPath={handleCopyPath}
-              />
-            ))}
-          </div>
+          {feedViewMode === "feed" ? (
+            /* TikTok / Reels Style Snap-Scroll Feed */
+            <div className="flex flex-col gap-6 max-h-[calc(100vh-220px)] overflow-y-auto snap-y snap-mandatory p-1 custom-scrollbar">
+              {visibleItems.map((item) => {
+                const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
+                const displaySrc = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.mediaUrl;
+                const isFav = favorites.has(item.id);
+
+                return (
+                  <div
+                    key={item.id}
+                    className="snap-center relative w-full h-[calc(100vh-250px)] min-h-[500px] max-h-[820px] rounded-3xl border border-white/10 bg-[#0D0F12] overflow-hidden flex items-center justify-center shadow-2xl group"
+                  >
+                    {/* Media Frame */}
+                    {isVideoOrClip ? (
+                      <video
+                        src={displaySrc}
+                        muted={globalMuted}
+                        autoPlay
+                        loop
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={displaySrc}
+                        alt={item.title}
+                        className="w-full h-full object-contain"
+                      />
+                    )}
+
+                    {/* Bottom Info Overlay */}
+                    <div className="absolute bottom-6 left-6 right-20 text-white z-20 pointer-events-none flex flex-col items-start drop-shadow-lg">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
+                          {item.mediaType}
+                        </span>
+                        <p className="font-mono text-sm font-bold truncate max-w-lg">
+                          {item.title}
+                        </p>
+                      </div>
+                      <p className="font-mono text-[10px] text-white/60 truncate max-w-lg">
+                        {item.mediaPath}
+                      </p>
+
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="flex items-center gap-1.5 mt-2 flex-wrap pointer-events-auto max-h-16 overflow-y-auto custom-scrollbar">
+                          {item.tags.map((tag, idx) => (
+                            <span
+                              key={idx}
+                              onClick={() => {
+                                setSelectedTag(tag);
+                                setVisibleLimit(INITIAL_BATCH_SIZE);
+                              }}
+                              className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:opacity-80 transition`}
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Action Bar Overlay */}
+                    <div className="absolute right-5 bottom-[10%] flex flex-col items-center gap-3 z-30">
+                      {/* Favorite Button */}
+                      <button
+                        onClick={() => handleToggleFavorite(item.id)}
+                        title={isFav ? "Remove favorite" : "Add favorite"}
+                        className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95 ${
+                          isFav
+                            ? "bg-amber-400 text-black border-amber-400"
+                            : "bg-black/60 border-white/20 text-white/80 hover:bg-amber-400 hover:text-black"
+                        }`}
+                      >
+                        <Star className={`h-5 w-5 ${isFav ? "fill-black" : ""}`} />
+                      </button>
+
+                      {/* Mute Toggle */}
+                      {isVideoOrClip && (
+                        <button
+                          onClick={() => setGlobalMuted(!globalMuted)}
+                          title={globalMuted ? "Unmute" : "Mute"}
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
+                        >
+                          {globalMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+                        </button>
+                      )}
+
+                      {/* Sidecar Tag Editor */}
+                      <button
+                        onClick={() => handleOpenTagEditor(item)}
+                        title="Edit sidecar tags (T)"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
+                      >
+                        <Tag className="h-5 w-5" />
+                      </button>
+
+                      {/* Palette Viewer */}
+                      <button
+                        onClick={() => setPaletteModalItem(item)}
+                        title="Extract color palette"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
+                      >
+                        <Palette className="h-5 w-5" />
+                      </button>
+
+                      {/* Copy Path */}
+                      <button
+                        onClick={() => handleCopyPath(item.mediaPath)}
+                        title="Copy file path"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-white/20 text-white backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
+                      >
+                        <Copy className="h-5 w-5" />
+                      </button>
+
+                      {/* Delete Asset */}
+                      <button
+                        onClick={() => handleDeleteMediaItem(item)}
+                        title="Delete asset"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 border border-red-500/40 text-red-400 backdrop-blur-md shadow-xl transition hover:scale-110 active:scale-95"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* Clean Pinterest Masonry Grid */
+            <div className={densityClasses[gridDensity]}>
+              {visibleItems.map((item) => (
+                <LazyFeedCard
+                  key={item.id}
+                  item={item}
+                  rootPath={rootPath}
+                  globalMuted={globalMuted}
+                  isFavorite={favorites.has(item.id)}
+                  onToggleFavorite={handleToggleFavorite}
+                  onToggleGlobalMute={() => setGlobalMuted(!globalMuted)}
+                  onClickCard={() => setActiveModalItem(item)}
+                  onClickPalette={() => setPaletteModalItem(item)}
+                  onSelectTag={(tag) => {
+                    setSelectedTag(tag);
+                    setVisibleLimit(INITIAL_BATCH_SIZE);
+                  }}
+                  onCopyPath={handleCopyPath}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Infinite Scroll / Load More Trigger */}
           {visibleLimit < filteredItems.length && (
@@ -1368,6 +1578,38 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onDeleteMedia={() => handleDeleteMediaItem(paletteModalItem)}
         />
       )}
+      <Dialog
+        open={showTagModal}
+        onClose={() => setShowTagModal(false)}
+        title="Edit Media Sidecar Tags"
+      >
+        <div className="space-y-4">
+          <p className="text-xs font-mono text-white/50 truncate">
+            Asset: <span className="text-amber-300 font-semibold">{activeTagItem?.mediaPath}</span>
+          </p>
+
+          <TagInput
+            tags={editingTags}
+            onChange={setEditingTags}
+            suggestions={allTags}
+            placeholder="Type tag name and press Enter..."
+            label="Sidecar Tags"
+          />
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <Button variant="ghost" onClick={() => setShowTagModal(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={isSavingTags}
+              onClick={handleSaveTags}
+            >
+              {isSavingTags ? "Saving..." : "Save Tags"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

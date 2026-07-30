@@ -20,4 +20,5 @@ export interface MediaCardProps {
   onDelete: () => void;
   onToggleFilter: () => void;
   onCategorize: () => void;
+  onEditTags?: () => void;
 }

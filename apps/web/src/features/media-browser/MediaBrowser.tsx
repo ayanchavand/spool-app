@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { ScannedMediaItem } from "@reference-vault/shared";
-import { scanMedia, deleteMedia, categorizeMedia, ApiError } from "../../lib/api";
+import { scanMedia, deleteMedia, categorizeMedia, updateMediaTags, ApiError } from "../../lib/api";
 import { 
   Button, 
   IconButton, 
@@ -9,7 +9,8 @@ import {
   Card, 
   Dialog, 
   EmptyState, 
-  VirtualGrid 
+  VirtualGrid,
+  TagInput,
 } from "../../components/ui";
 import { 
   SkeletonCard, 
@@ -188,6 +189,48 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
   const [showCategorizeOverlay, setShowCategorizeOverlay] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [showTagEditorModal, setShowTagEditorModal] = useState(false);
+  const [activeTagItem, setActiveTagItem] = useState<ScannedMediaItem | null>(null);
+  const [editingItemTags, setEditingItemTags] = useState<string[]>([]);
+  const [isSavingTags, setIsSavingTags] = useState(false);
+
+  const handleOpenTagEditor = (item: ScannedMediaItem) => {
+    setActiveTagItem(item);
+    setEditingItemTags(item.tags || []);
+    setShowTagEditorModal(true);
+  };
+
+  const handleSaveTags = async () => {
+    if (!activeTagItem || !mediaRoot) return;
+    setIsSavingTags(true);
+    try {
+      const res = await updateMediaTags({
+        rootPath: mediaRoot,
+        mediaRelativePath: activeTagItem.relativePath,
+        tags: editingItemTags,
+      });
+      setItems((prev) =>
+        prev.map((i) =>
+          i.relativePath === activeTagItem.relativePath ? { ...i, tags: res.tags } : i
+        )
+      );
+      setShowTagEditorModal(false);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Failed to update tags.");
+    } finally {
+      setIsSavingTags(false);
+    }
+  };
+
+  const allLibraryTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      if (item.tags) {
+        for (const t of item.tags) set.add(t);
+      }
+    }
+    return Array.from(set);
+  }, [items]);
 
   const [catExpandedNodes, setCatExpandedNodes] = useState<Record<string, boolean>>({});
   const [catSelectedPath, setCatSelectedPath] = useState<string | null>(null);
@@ -739,6 +782,7 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
                   onDelete={() => handleDeleteItem(activeItem)}
                   onToggleFilter={() => setShowFilterOverlay(!showFilterOverlay)}
                   onCategorize={() => setShowCategorizeOverlay(true)}
+                  onEditTags={() => handleOpenTagEditor(activeItem)}
                 />
               ) : (
                 <EmptyState
@@ -831,6 +875,40 @@ export function MediaBrowser({ rootPath: propRootPath, onGoToSettings }: MediaBr
               onClick={() => handleCategorizeSubmit(newSubName.trim() || catSelectedPath || "")}
             >
               Move File
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Sidecar Tag Editor Dialog */}
+      <Dialog
+        open={showTagEditorModal}
+        onClose={() => setShowTagEditorModal(false)}
+        title="Edit Media Sidecar Tags"
+      >
+        <div className="space-y-4">
+          <p className="text-xs font-mono text-white/50 truncate">
+            Asset: <span className="text-amber-300 font-semibold">{activeTagItem?.relativePath}</span>
+          </p>
+
+          <TagInput
+            tags={editingItemTags}
+            onChange={setEditingItemTags}
+            suggestions={allLibraryTags}
+            placeholder="Type tag name and press Enter..."
+            label="Sidecar Tags"
+          />
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <Button variant="ghost" onClick={() => setShowTagEditorModal(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={isSavingTags}
+              onClick={handleSaveTags}
+            >
+              {isSavingTags ? "Saving..." : "Save Tags"}
             </Button>
           </div>
         </div>

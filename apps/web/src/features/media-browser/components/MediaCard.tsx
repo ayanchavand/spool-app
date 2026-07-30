@@ -36,6 +36,7 @@ export function MediaCard({
   onDelete,
   onToggleFilter,
   onCategorize,
+  onEditTags,
 }: MediaCardProps) {
   const url = buildMediaUrl(rootPath, item.relativePath);
   const isVideo = item.type === "video";
@@ -360,16 +361,29 @@ export function MediaCard({
             className="w-10 h-10 rounded-full bg-black/60 backdrop-blur-md border border-white/20 hover:scale-110 transition-transform"
           />
 
-          {/* Categorize */}
+          {/* Categorize Folder */}
           <IconButton
             icon={<FolderPlus size={16} />}
-            label="Categorize (C)"
+            label="Categorize Folder (C)"
             onClick={(e) => {
               e.stopPropagation();
               onCategorize();
             }}
             className="w-10 h-10 rounded-full bg-black/60 backdrop-blur-md border border-white/20 hover:scale-110 transition-transform"
           />
+
+          {/* Edit Sidecar Tags */}
+          {onEditTags && (
+            <IconButton
+              icon={<Tag size={16} />}
+              label="Edit Sidecar Tags (T)"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditTags();
+              }}
+              className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-300 backdrop-blur-md border border-amber-500/40 hover:scale-110 transition-transform"
+            />
+          )}
 
           {/* Delete */}
           <IconButton

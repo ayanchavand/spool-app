@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { getLibraryStats, ApiError } from "../../lib/api";
 import type { GetLibraryStatsResponse, StorageCategoryBreakdown } from "@reference-vault/shared";
-import { navigate } from "../../lib/router";
+import { useVaultNavigate } from "../../lib/router";
 
 export interface StatsProps {
   rootPath: string;
@@ -33,7 +33,7 @@ function formatBytes(bytes: number, decimals = 1): string {
 }
 
 function formatNumber(num: number): string {
-  return new Intl.NumberFormat().format(num);
+  return num.toLocaleString();
 }
 
 // Category color mappings usingLuminary CSS Variables
@@ -49,6 +49,7 @@ const categoryColors: Record<string, { var: string; bg: string }> = {
 };
 
 export function Stats({ rootPath }: StatsProps) {
+  const navigate = useVaultNavigate();
   const [stats, setStats] = useState<GetLibraryStatsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);

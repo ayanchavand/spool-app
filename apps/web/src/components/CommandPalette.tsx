@@ -13,7 +13,7 @@ import {
   Clock,
   CornerDownLeft,
 } from "lucide-react";
-import { type Route, navigate } from "../lib/router";
+import { type Route, useVaultNavigate } from "../lib/router";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -33,6 +33,7 @@ interface CommandItem {
 const RECENT_KEY = "reference-vault.recent-commands";
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+  const navigate = useVaultNavigate();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [recentIds, setRecentIds] = useState<string[]>(() => {

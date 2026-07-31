@@ -61,7 +61,7 @@ const Stats = lazy(() =>
 
 import { ProjectSelector } from "./features/projects/ProjectSelector";
 import { scanLibrary, getVideoDetail, ApiError, getLibraryConfig, getProjects } from "./lib/api";
-import { useHashRouter, navigate } from "./lib/router";
+import { useVaultRoute, useVaultNavigate } from "./lib/router";
 
 const activeProjectStorageKey = "reference-vault.active-project-path";
 
@@ -110,7 +110,8 @@ export function App() {
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
-  const activeRoute = useHashRouter(activeRootPath !== null);
+  const activeRoute = useVaultRoute(activeRootPath !== null);
+  const navigate = useVaultNavigate();
   const [scanResult, setScanResult] = useState<ScanLibraryResponse | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<ScannedVideo | null>(null);
   const [videoDetail, setVideoDetail] = useState<VideoDetailType | null>(null);

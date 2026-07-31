@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useMemo } from "react";
 
 export type Route =
   | { view: "SELECT_LIBRARY" }
@@ -10,84 +11,71 @@ export type Route =
   | { view: "STATS" }
   | { view: "SETTINGS" };
 
-function parseHash(hash: string): Route {
-  // Strip leading '#'
-  const path = hash.startsWith("#") ? hash.slice(1) : hash;
-
-  if (path === "" || path === "/") {
-    return { view: "BROWSE_LIBRARY" };
+export function routeToPath(route: Route): string {
+  switch (route.view) {
+    case "BROWSE_TAGS":
+      return "/tags";
+    case "CLIP_FEED":
+      return "/feed";
+    case "IMPORT_VIDEO":
+      return "/import";
+    case "STATS":
+      return "/stats";
+    case "SETTINGS":
+      return "/settings";
+    case "SELECT_LIBRARY":
+      return "/select-library";
+    case "VIEW_VIDEO":
+      return `/video?path=${encodeURIComponent(route.path)}`;
+    case "BROWSE_LIBRARY":
+    default:
+      return "/";
   }
+}
 
-  if (path === "/tags") {
-    return { view: "BROWSE_TAGS" };
-  }
+export function navigate(route: Route) {
+  window.location.hash = `#${routeToPath(route)}`;
+}
 
-  if (path === "/media" || path === "/feed") {
-    return { view: "CLIP_FEED" };
-  }
+export function useVaultNavigate() {
+  const navigateFn = useNavigate();
+  return useCallback(
+    (route: Route) => {
+      navigateFn(routeToPath(route));
+    },
+    [navigateFn]
+  );
+}
 
-  if (path === "/import") {
-    return { view: "IMPORT_VIDEO" };
-  }
+export function useVaultRoute(hasActiveLibrary: boolean): Route {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
 
-  if (path === "/stats") {
-    return { view: "STATS" };
-  }
-
-  if (path === "/settings") {
-    return { view: "SETTINGS" };
-  }
-
-  if (path.startsWith("/video")) {
-    const queryIndex = path.indexOf("?");
-    if (queryIndex !== -1) {
-      const searchParams = new URLSearchParams(path.slice(queryIndex));
+  const route = useMemo<Route>(() => {
+    const path = location.pathname;
+    if (path === "/tags") return { view: "BROWSE_TAGS" };
+    if (path === "/media" || path === "/feed") return { view: "CLIP_FEED" };
+    if (path === "/import") return { view: "IMPORT_VIDEO" };
+    if (path === "/stats") return { view: "STATS" };
+    if (path === "/settings") return { view: "SETTINGS" };
+    if (path === "/select-library") return { view: "SELECT_LIBRARY" };
+    if (path === "/video") {
       const videoPath = searchParams.get("path");
       if (videoPath) {
         return { view: "VIEW_VIDEO", path: videoPath };
       }
     }
-  }
+    return { view: "BROWSE_LIBRARY" };
+  }, [location.pathname, searchParams]);
 
-  return { view: "BROWSE_LIBRARY" };
-}
-
-export function navigate(route: Route) {
-  let hash = "#/";
-  if (route.view === "BROWSE_TAGS") {
-    hash = "#/tags";
-  } else if (route.view === "CLIP_FEED") {
-    hash = "#/feed";
-  } else if (route.view === "IMPORT_VIDEO") {
-    hash = "#/import";
-  } else if (route.view === "STATS") {
-    hash = "#/stats";
-  } else if (route.view === "SETTINGS") {
-    hash = "#/settings";
-  } else if (route.view === "VIEW_VIDEO") {
-    hash = `#/video?path=${encodeURIComponent(route.path)}`;
-  }
-  window.location.hash = hash;
-}
-
-export function useHashRouter(hasActiveLibrary: boolean): Route {
-  const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
-
-  useEffect(() => {
-    const handleHashChange = () => {
-      setRoute(parseHash(window.location.hash));
-    };
-
-    window.addEventListener("hashchange", handleHashChange);
-    return () => {
-      window.removeEventListener("hashchange", handleHashChange);
-    };
-  }, []);
-
-  // Override view if library is not validated yet (unless browsing settings)
   if (!hasActiveLibrary && route.view !== "SETTINGS") {
     return { view: "SELECT_LIBRARY" };
   }
 
   return route;
 }
+
+export function useHashRouter(hasActiveLibrary: boolean): Route {
+  return useVaultRoute(hasActiveLibrary);
+}
+

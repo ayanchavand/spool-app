@@ -12,7 +12,7 @@ import {
   FolderOpen,
   SlidersHorizontal,
 } from "lucide-react";
-import { type Route, navigate } from "../../lib/router";
+import { type Route, useVaultNavigate } from "../../lib/router";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -101,6 +101,7 @@ export function Sidebar({
   activeRoute,
   hasActiveProject,
 }: SidebarProps) {
+  const navigate = useVaultNavigate();
   const [isHovered, setIsHovered] = useState(false);
   const isExpanded = !collapsed || isHovered;
 

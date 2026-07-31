@@ -34,7 +34,13 @@ export function routeToPath(route: Route): string {
 }
 
 export function navigate(route: Route) {
-  window.location.hash = `#${routeToPath(route)}`;
+  const path = routeToPath(route);
+  if (window.location.hash.startsWith("#")) {
+    window.location.hash = `#${path}`;
+  } else {
+    window.history.pushState({}, "", path);
+    window.dispatchEvent(new Event("popstate"));
+  }
 }
 
 export function useVaultNavigate() {

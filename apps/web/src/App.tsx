@@ -29,6 +29,9 @@ import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
 
 // UI components (Wave 1)
 import { LoadingBar } from "./components/ui/LoadingBar";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { ViewSkeleton } from "./components/ui/ViewSkeleton";
+import { ToastProvider } from "./components/ui/ToastProvider";
 
 // Command palette (Wave 1)
 import { CommandPalette } from "./components/CommandPalette";
@@ -98,8 +101,8 @@ interface MobileTabItem {
 const mobileTabItems: MobileTabItem[] = [
   { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
   { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
+  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
   { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
-  { label: "Stats",    view: "STATS",          icon: PieChart,     requiresProject: true },
   { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
@@ -110,9 +113,9 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
   return activeView === itemView;
 }
 
-// ─── App Component ───────────────────────────────────────────────────────────
+// ─── Main App Content Component ──────────────────────────────────────────────
 
-export function App() {
+function AppContent() {
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
@@ -154,22 +157,34 @@ export function App() {
     return Array.from(set).sort();
   }, [scanResult?.videos]);
 
-  // ─── Cmd+K global shortcut ────────────────────────────────────────────────
+  // ─── Cmd+K & Global Shortcuts (Input-Guarded) ─────────────────────────────
 
   useEffect(() => {
     function handleGlobalKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setCommandPaletteOpen((prev) => !prev);
+      const activeEl = document.activeElement;
+      const isInputFocused =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          (activeEl as HTMLElement).isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!isInputFocused || commandPaletteOpen) {
+          e.preventDefault();
+          setCommandPaletteOpen((prev) => !prev);
+        }
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
-        e.preventDefault();
-        setSidebarCollapsed((prev) => !prev);
+        if (!isInputFocused) {
+          e.preventDefault();
+          setSidebarCollapsed((prev) => !prev);
+        }
       }
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, []);
+  }, [commandPaletteOpen]);
 
   // ─── Project Selection ────────────────────────────────────────────────────
 
@@ -213,10 +228,11 @@ export function App() {
     [navigate]
   );
 
+  // Decoupled busy indicator: only show progress bar on initial load or mutations
   const isBusy =
     projectsQuery.isLoading ||
-    scanQuery.isLoading ||
-    videoDetailQuery.isLoading ||
+    (scanQuery.isLoading && !scanResult) ||
+    (videoDetailQuery.isLoading && !videoDetail) ||
     deleteVideoMutation.isPending;
 
   // ─── Computed values for layout ───────────────────────────────────────────
@@ -230,27 +246,63 @@ export function App() {
   }, [scanResult?.videos]);
 
   const breadcrumbItems = useMemo<BreadcrumbItem[]>(() => {
-    if (activeRoute.view !== "VIEW_VIDEO") return [];
+    if (activeRoute.view === "VIEW_VIDEO") {
+      const videoName = videoDetail
+        ? (videoDetail.metadata?.title as string | undefined) ||
+          videoDetail.relativePath.split("/").pop() ||
+          "Video"
+        : "Loading…";
 
-    const videoName = videoDetail
-      ? (videoDetail.metadata?.title as string | undefined) ||
-        videoDetail.relativePath.split("/").pop() ||
-        "Video"
-      : "Loading…";
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: videoName },
+      ];
+    }
 
-    return [
-      { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
-      { label: videoName },
-    ];
+    if (activeRoute.view === "CLIP_FEED") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Clip Feed" },
+      ];
+    }
+
+    if (activeRoute.view === "BROWSE_TAGS") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Tag Browser" },
+      ];
+    }
+
+    if (activeRoute.view === "IMPORT_VIDEO") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Import Video" },
+      ];
+    }
+
+    if (activeRoute.view === "STATS") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Storage Stats" },
+      ];
+    }
+
+    if (activeRoute.view === "SETTINGS") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Settings" },
+      ];
+    }
+
+    return [];
   }, [activeRoute.view, videoDetail, navigate]);
-
 
   // ─── Render: Onboarding (fullscreen, no shell) ───────────────────────────
 
   if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isBusy)) {
     return (
       <main className="rv-app-onboarding">
-        <Suspense fallback={<div className="rv-app-loading">Loading…</div>}>
+        <Suspense fallback={<ViewSkeleton view="SELECT_LIBRARY" />}>
           <Onboarding onComplete={handleProjectCreated} />
         </Suspense>
       </main>
@@ -295,101 +347,103 @@ export function App() {
           hasActiveProject={!!activeRootPath}
         />
 
-        {/* Main content area */}
+        {/* Main content area wrapped with Error Boundary */}
         <main className="rv-app-main">
-          <Suspense fallback={<div className="rv-app-loading">Loading view…</div>}>
+          <ErrorBoundary fallbackTitle="Error loading view">
+            <Suspense fallback={<ViewSkeleton view={activeRoute.view} />}>
 
-            {activeRoute.view === "BROWSE_LIBRARY" && scanResult && (
-              <div className="rv-view-enter">
-                <VideoList
-                  rootPath={activeRootPath!}
-                  videos={scanResult.videos || []}
-                  totalVideos={(scanResult.videos || []).length}
-                  onSelectVideo={handleSelectVideo}
-                  isLoading={scanQuery.isLoading}
-                  openingVideoPath={videoDetailQuery.isFetching ? activeVideoPath : null}
-                  error={scanQuery.error ? (scanQuery.error as Error).message : null}
-                  libraryConfig={libraryConfig}
-                  onRescan={handleRescanLibrary}
-                />
-              </div>
-            )}
+              {activeRoute.view === "BROWSE_LIBRARY" && scanResult && (
+                <div className="rv-view-enter">
+                  <VideoList
+                    rootPath={activeRootPath!}
+                    videos={scanResult.videos || []}
+                    totalVideos={(scanResult.videos || []).length}
+                    onSelectVideo={handleSelectVideo}
+                    isLoading={scanQuery.isLoading}
+                    openingVideoPath={videoDetailQuery.isFetching ? activeVideoPath : null}
+                    error={scanQuery.error ? (scanQuery.error as Error).message : null}
+                    libraryConfig={libraryConfig}
+                    onRescan={handleRescanLibrary}
+                  />
+                </div>
+              )}
 
-            {activeRoute.view === "CLIP_FEED" && (
-              <div className="rv-view-enter">
-                <ClipFeed rootPath={activeRootPath!} />
-              </div>
-            )}
+              {activeRoute.view === "CLIP_FEED" && (
+                <div className="rv-view-enter">
+                  <ClipFeed rootPath={activeRootPath!} />
+                </div>
+              )}
 
-            {activeRoute.view === "IMPORT_VIDEO" && (
-              <div className="rv-view-enter">
-                <VideoImport
-                  rootPath={activeRootPath!}
-                  libraryConfig={libraryConfig}
-                  onImportSuccess={async () => {
-                    await scanQuery.refetch();
-                    navigate({ view: "BROWSE_LIBRARY" });
-                  }}
-                  onBack={() => {
-                    navigate({ view: "BROWSE_LIBRARY" });
-                  }}
-                />
-              </div>
-            )}
-
-            {activeRoute.view === "BROWSE_TAGS" && scanResult && (
-              <div className="rv-view-enter">
-                <TagBrowser
-                  rootPath={activeRootPath!}
-                  videos={scanResult.videos || []}
-                  onSelectVideo={handleSelectVideo}
-                  libraryConfig={libraryConfig}
-                />
-              </div>
-            )}
-
-            {activeRoute.view === "VIEW_VIDEO" && videoDetail && (
-              <div className="rv-view-enter">
-                <VideoDetail
-                  rootPath={activeRootPath!}
-                  video={videoDetail}
-                  globalTags={globalTags}
-                  onUpdateVideoDetail={() => {
-                    videoDetailQuery.refetch();
-                    scanQuery.refetch();
-                  }}
-                  onDeleteVideo={async () => {
-                    if (videoDetail) {
-                      await deleteVideoMutation.mutateAsync({
-                        rootPath: activeRootPath!,
-                        videoRelativePath: videoDetail.relativePath,
-                      });
+              {activeRoute.view === "IMPORT_VIDEO" && (
+                <div className="rv-view-enter">
+                  <VideoImport
+                    rootPath={activeRootPath!}
+                    libraryConfig={libraryConfig}
+                    onImportSuccess={async () => {
+                      await scanQuery.refetch();
                       navigate({ view: "BROWSE_LIBRARY" });
-                    }
-                  }}
-                  libraryConfig={libraryConfig}
-                />
-              </div>
-            )}
+                    }}
+                    onBack={() => {
+                      navigate({ view: "BROWSE_LIBRARY" });
+                    }}
+                  />
+                </div>
+              )}
 
-            {activeRoute.view === "STATS" && (
-              <div className="rv-view-enter">
-                <Stats rootPath={activeRootPath!} />
-              </div>
-            )}
+              {activeRoute.view === "BROWSE_TAGS" && scanResult && (
+                <div className="rv-view-enter">
+                  <TagBrowser
+                    rootPath={activeRootPath!}
+                    videos={scanResult.videos || []}
+                    onSelectVideo={handleSelectVideo}
+                    libraryConfig={libraryConfig}
+                  />
+                </div>
+              )}
 
-            {activeRoute.view === "SETTINGS" && (
-              <div className="rv-view-enter">
-                <Settings
-                  videoLibraryPath={activeRootPath ?? ""}
-                  libraryConfig={libraryConfig}
-                  onUpdateLibraryConfig={() => {
-                    configQuery.refetch();
-                  }}
-                />
-              </div>
-            )}
-          </Suspense>
+              {activeRoute.view === "VIEW_VIDEO" && videoDetail && (
+                <div className="rv-view-enter">
+                  <VideoDetail
+                    rootPath={activeRootPath!}
+                    video={videoDetail}
+                    globalTags={globalTags}
+                    onUpdateVideoDetail={() => {
+                      videoDetailQuery.refetch();
+                      scanQuery.refetch();
+                    }}
+                    onDeleteVideo={async () => {
+                      if (videoDetail) {
+                        await deleteVideoMutation.mutateAsync({
+                          rootPath: activeRootPath!,
+                          videoRelativePath: videoDetail.relativePath,
+                        });
+                        navigate({ view: "BROWSE_LIBRARY" });
+                      }
+                    }}
+                    libraryConfig={libraryConfig}
+                  />
+                </div>
+              )}
+
+              {activeRoute.view === "STATS" && (
+                <div className="rv-view-enter">
+                  <Stats rootPath={activeRootPath!} />
+                </div>
+              )}
+
+              {activeRoute.view === "SETTINGS" && (
+                <div className="rv-view-enter">
+                  <Settings
+                    videoLibraryPath={activeRootPath ?? ""}
+                    libraryConfig={libraryConfig}
+                    onUpdateLibraryConfig={() => {
+                      configQuery.refetch();
+                    }}
+                  />
+                </div>
+              )}
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
@@ -426,5 +480,17 @@ export function App() {
         onClose={() => setCommandPaletteOpen(false)}
       />
     </div>
+  );
+}
+
+// ─── Exported Root App Component ──────────────────────────────────────────────
+
+export function App() {
+  return (
+    <ErrorBoundary fallbackTitle="Application Error">
+      <ToastProvider>
+        <AppContent />
+      </ToastProvider>
+    </ErrorBoundary>
   );
 }

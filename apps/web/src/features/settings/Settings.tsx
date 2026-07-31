@@ -1,8 +1,9 @@
 import { FormEvent, useState } from "react";
-import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders } from "lucide-react";
+import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders, Play } from "lucide-react";
 import { ApiError, putLibraryConfig } from "../../lib/api";
 import { Button, Input, Badge, Card, IconButton } from "../../components/ui";
 import type { LibraryConfig, LibraryConfigField } from "@reference-vault/shared";
+import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
@@ -163,6 +164,34 @@ export function Settings({
     setShowTitleInBoard(next);
     localStorage.setItem(showTitleInBoardKey, String(next));
   }
+
+  // ── Hover delay preference ──────────────────────────────────────────
+  const [hoverDelayMs, setHoverDelayMs] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem(HOVER_DELAY_STORAGE_KEY);
+      if (stored) {
+        const parsed = parseInt(stored, 10);
+        if (!isNaN(parsed) && parsed >= 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_HOVER_DELAY_MS;
+  });
+
+  function handleHoverDelayChange(newMs: number): void {
+    setHoverDelayMs(newMs);
+    try {
+      localStorage.setItem(HOVER_DELAY_STORAGE_KEY, String(newMs));
+    } catch {}
+  }
+
+  const hoverDelayOptions: { label: string; value: number }[] = [
+    { label: "Instant (0s)", value: 0 },
+    { label: "1 second", value: 1000 },
+    { label: "2 seconds", value: 2000 },
+    { label: "3 seconds (default)", value: 3000 },
+    { label: "4 seconds", value: 4000 },
+    { label: "5 seconds", value: 5000 },
+  ];
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
@@ -456,6 +485,48 @@ export function Settings({
             >
               {showTitleInBoard ? "Enabled" : "Disabled"}
             </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Media Wall Preferences */}
+      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+        <div className="border-b border-white/10 pb-4">
+          <h3 className="text-md font-bold text-white flex items-center gap-2">
+            <Play className="h-5 w-5 text-amber-400" />
+            Media Wall Preferences
+          </h3>
+          <p className="mt-1 text-xs font-mono text-white/40">
+            Configure behaviour of the Pinterest grid and immersive feed viewer.
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-bold text-white">Video hover-preview delay</p>
+              <p className="text-xs font-mono text-white/40">
+                How long to hover over a grid card before the video preview begins streaming.
+                A longer delay reduces bandwidth usage.
+              </p>
+            </div>
+            <div className="shrink-0 flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 gap-1 flex-wrap">
+              {hoverDelayOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleHoverDelayChange(opt.value)}
+                  aria-pressed={hoverDelayMs === opt.value}
+                  className={`rounded-lg px-3 py-1.5 font-mono text-[0.7rem] transition-all ${
+                    hoverDelayMs === opt.value
+                      ? "bg-amber-400 text-black font-semibold"
+                      : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -1,0 +1,258 @@
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { scanMedia, scanLibrary, ApiError } from "../../../lib/api";
+import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
+import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl } from "../utils";
+
+export const INITIAL_BATCH_SIZE = 60;
+export const BATCH_INCREMENT = 36;
+
+interface UseMediaFeedOptions {
+  rootPath: string;
+}
+
+export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
+  const [items, setItems] = useState<FeedMediaItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [filterType, setFilterType] = useState<"all" | FeedMediaType>("all");
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  const [gridDensity, setGridDensity] = useState<GridDensity>("balanced");
+  const [sortOption, setSortOption] = useState<SortOption>("shuffle");
+  const [feedViewMode, setFeedViewMode] = useState<"feed" | "grid">(() => {
+    try {
+      return (localStorage.getItem("rv_clip_feed_view_mode") as "feed" | "grid") || "feed";
+    } catch {
+      return "feed";
+    }
+  });
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_BATCH_SIZE);
+
+  // Favorites with localStorage persistence
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem("rv_clip_feed_favorites");
+      return saved ? new Set(JSON.parse(saved)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  // Debounce search query by 250ms
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+      setVisibleLimit(INITIAL_BATCH_SIZE);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const handleFeedViewModeChange = useCallback((mode: "feed" | "grid") => {
+    setFeedViewMode(mode);
+    try {
+      localStorage.setItem("rv_clip_feed_view_mode", mode);
+    } catch {}
+  }, []);
+
+  const handleToggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const loadFeedData = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const [mediaRes, libraryRes] = await Promise.all([
+        scanMedia(rootPath).catch(() => null),
+        scanLibrary(rootPath).catch(() => null),
+      ]);
+
+      const mediaItems: FeedMediaItem[] = [];
+
+      if (mediaRes?.items) {
+        mediaRes.items.forEach((item, idx) => {
+          const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
+          const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          const isBig = idx % 4 === 0;
+
+          let type: FeedMediaType = "image";
+          if (item.type === "video") type = "video";
+          else if (item.type === "gif") type = "gif";
+
+          const initialAspect =
+            item.aspectRatio || getInitialAspectRatio({ mediaPath: item.relativePath, mediaType: type });
+
+          mediaItems.push({
+            id: `media-${item.relativePath}`,
+            title: cleanTitle,
+            mediaType: type,
+            mediaPath: item.relativePath,
+            mediaUrl: buildMediaUrl(rootPath, item.relativePath),
+            thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
+            aspectRatio: initialAspect,
+            sizeSpan: isBig ? "big" : "small",
+            tags: item.tags || [],
+          });
+        });
+      }
+
+      if (libraryRes?.videos) {
+        libraryRes.videos.forEach((vid, vIdx) => {
+          vid.clips.forEach((clip, cIdx) => {
+            const clipName = clip.mediaPath.split("/").pop() || `Clip ${cIdx + 1}`;
+            const cleanTitle = clipName.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+            const isBig = (vIdx + cIdx) % 5 === 0;
+
+            const clipTags: string[] = [];
+            if (vid.metadata?.tags && Array.isArray(vid.metadata.tags)) {
+              clipTags.push(...(vid.metadata.tags as string[]));
+            }
+
+            const initialClipAspect = getInitialAspectRatio({ mediaPath: clip.mediaPath, mediaType: "clip" });
+
+            mediaItems.push({
+              id: `clip-${clip.mediaPath}`,
+              title: `${vid.relativePath.split("/").pop() || "Video"} • ${cleanTitle}`,
+              mediaType: "clip",
+              mediaPath: clip.mediaPath,
+              mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
+              thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
+              aspectRatio: initialClipAspect,
+              sizeSpan: isBig ? "big" : "small",
+              tags: clipTags,
+              videoRelPath: vid.relativePath,
+            });
+          });
+        });
+      }
+
+      setItems(shuffleArray(mediaItems));
+      setVisibleLimit(INITIAL_BATCH_SIZE);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Failed to load media feed.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [rootPath]);
+
+  useEffect(() => {
+    loadFeedData();
+  }, [loadFeedData]);
+
+  // All unique tags across items
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((item) => item.tags.forEach((t) => set.add(t)));
+    return Array.from(set).sort();
+  }, [items]);
+
+  // Counts per type
+  const counts = useMemo(() => {
+    const c = { all: items.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0 };
+    items.forEach((item) => {
+      if (item.mediaType in c) c[item.mediaType as keyof typeof c]++;
+      if (favorites.has(item.id)) c.favorites++;
+    });
+    return c;
+  }, [items, favorites]);
+
+  // Filtered & sorted items (uses debounced search)
+  const filteredItems = useMemo(() => {
+    let result = items.filter((item) => {
+      if (onlyFavorites && !favorites.has(item.id)) return false;
+      if (filterType !== "all" && item.mediaType !== filterType) return false;
+      if (selectedTag && !item.tags.includes(selectedTag)) return false;
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.toLowerCase();
+        const matchesTitle = item.title.toLowerCase().includes(q);
+        const matchesPath = item.mediaPath.toLowerCase().includes(q);
+        const matchesTags = item.tags.some((t) => t.toLowerCase().includes(q));
+        if (!matchesTitle && !matchesPath && !matchesTags) return false;
+      }
+      return true;
+    });
+
+    if (sortOption === "title-asc") result = [...result].sort((a, b) => a.title.localeCompare(b.title));
+    else if (sortOption === "title-desc") result = [...result].sort((a, b) => b.title.localeCompare(a.title));
+    else if (sortOption === "type") result = [...result].sort((a, b) => a.mediaType.localeCompare(b.mediaType));
+    else if (sortOption === "aspect-wide") result = [...result].sort((a, b) => b.aspectRatio - a.aspectRatio);
+    else if (sortOption === "aspect-tall") result = [...result].sort((a, b) => a.aspectRatio - b.aspectRatio);
+
+    return result;
+  }, [items, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
+
+  const visibleItems = useMemo(() => filteredItems.slice(0, visibleLimit), [filteredItems, visibleLimit]);
+
+  const hasActiveFilters =
+    filterType !== "all" || onlyFavorites || selectedTag !== null || debouncedSearchQuery.trim() !== "";
+
+  const handleShuffle = useCallback(() => {
+    setSortOption("shuffle");
+    setItems((prev) => shuffleArray(prev));
+    setVisibleLimit(INITIAL_BATCH_SIZE);
+  }, []);
+
+  const handleClearAllFilters = useCallback(() => {
+    setFilterType("all");
+    setOnlyFavorites(false);
+    setSelectedTag(null);
+    setSearchQuery("");
+    setVisibleLimit(INITIAL_BATCH_SIZE);
+  }, []);
+
+  const loadMore = useCallback(() => {
+    setVisibleLimit((prev) => Math.min(filteredItems.length, prev + BATCH_INCREMENT));
+  }, [filteredItems.length]);
+
+  return {
+    // Data
+    items,
+    setItems,
+    filteredItems,
+    visibleItems,
+    allTags,
+    counts,
+    // State
+    isLoading,
+    error,
+    filterType,
+    setFilterType,
+    onlyFavorites,
+    setOnlyFavorites,
+    selectedTag,
+    setSelectedTag,
+    searchQuery,
+    setSearchQuery,
+    gridDensity,
+    setGridDensity,
+    sortOption,
+    setSortOption,
+    feedViewMode,
+    handleFeedViewModeChange,
+    visibleLimit,
+    setVisibleLimit,
+    favorites,
+    hasActiveFilters,
+    // Actions
+    loadFeedData,
+    handleShuffle,
+    handleClearAllFilters,
+    handleToggleFavorite,
+    loadMore,
+  };
+}

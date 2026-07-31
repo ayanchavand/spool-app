@@ -1,0 +1,369 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Video,
+  Film,
+  Image as ImageIcon,
+  Sparkles,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Star,
+  Copy,
+  Check,
+  Maximize2,
+  Palette,
+} from "lucide-react";
+import type { FeedMediaItem } from "./types";
+import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
+import { getInitialAspectRatio, formatAspectRatio, feedAspectRatioCache } from "./utils";
+import { getTagColorClass } from "../../components/ui/TagInput";
+
+interface FeedCardProps {
+  item: FeedMediaItem;
+  globalMuted: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: (id: string) => void;
+  onToggleGlobalMute: () => void;
+  onClickCard: () => void;
+  onClickPalette: () => void;
+  onSelectTag: (tag: string) => void;
+  onCopyPath: (path: string) => void;
+}
+
+function getHoverDelayMs(): number {
+  try {
+    const stored = localStorage.getItem(HOVER_DELAY_STORAGE_KEY);
+    if (stored) {
+      const parsed = parseInt(stored, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  return DEFAULT_HOVER_DELAY_MS;
+}
+
+export function FeedCard({
+  item,
+  globalMuted,
+  isFavorite,
+  onToggleFavorite,
+  onToggleGlobalMute,
+  onClickCard,
+  onClickPalette,
+  onSelectTag,
+  onCopyPath,
+}: FeedCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [isInView, setIsInView] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [detectedRatio, setDetectedRatio] = useState<number>(() => {
+    return (
+      feedAspectRatioCache.get(item.id) ??
+      item.aspectRatio ??
+      getInitialAspectRatio({ mediaPath: item.mediaPath, mediaType: item.mediaType })
+    );
+  });
+
+  // Intersection observer — start with a wide rootMargin for preloading thumbnails
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setIsInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "2500px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
+
+  // Hover delay: start timer on hover-enter, cancel on hover-leave
+  const handleMouseEnter = () => {
+    setIsHovered(true);
+    if (isVideoOrClip) {
+      const delay = getHoverDelayMs();
+      hoverTimerRef.current = setTimeout(() => {
+        setShowVideo(true);
+      }, delay);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovered(false);
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setShowVideo(false);
+    setVideoProgress(0);
+  };
+
+  // Auto-play video once revealed
+  useEffect(() => {
+    if (showVideo && videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
+  }, [showVideo]);
+
+  // Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
+
+  const displayImageSrc =
+    item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
+
+  const handleCopyClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onCopyPath(item.mediaPath);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const typeIcon = {
+    video: <Video className="h-2.5 w-2.5 text-amber-400" />,
+    clip: <Film className="h-2.5 w-2.5 text-cyan-400" />,
+    image: <ImageIcon className="h-2.5 w-2.5 text-emerald-400" />,
+    gif: <Sparkles className="h-2.5 w-2.5 text-purple-400" />,
+  }[item.mediaType];
+
+  return (
+    <div
+      ref={cardRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onClick={onClickCard}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${item.title} (${item.mediaType})`}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClickCard(); } }}
+      className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[#121418] shadow-lg transition-all duration-300 hover:-translate-y-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07070a] ${
+        isFavorite
+          ? "border-amber-400/60 shadow-[0_0_20px_rgba(251,191,36,0.15)]"
+          : "border-white/[0.08] hover:border-amber-400/50 hover:shadow-[0_10px_35px_rgba(251,191,36,0.2)]"
+      }`}
+    >
+      <div
+        className="relative w-full bg-[#16181E] overflow-hidden"
+        style={{ aspectRatio: `${detectedRatio}` }}
+      >
+        {!isInView ? (
+          /* Skeleton shimmer */
+          <div className="absolute inset-0 bg-[#16181E] overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.04] to-transparent animate-[rv-shimmer_1.8s_ease-in-out_infinite] -translate-x-full" />
+            <div className="absolute inset-0 flex items-center justify-center">
+              {isVideoOrClip ? (
+                <Film className="h-6 w-6 text-white/[0.06]" />
+              ) : (
+                <ImageIcon className="h-6 w-6 text-white/[0.06]" />
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Type + Aspect badges (top-left) */}
+            <div className="absolute left-3 top-3 z-30 flex items-center gap-1.5 pointer-events-none">
+              <div className="flex items-center gap-1 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-0.5 font-mono text-[0.58rem] font-bold tracking-wider text-amber-300 border border-white/10 shadow-sm uppercase">
+                {typeIcon}
+                <span>{item.mediaType}</span>
+              </div>
+              <div className="hidden sm:flex items-center rounded-full bg-black/60 backdrop-blur-md px-2 py-0.5 font-mono text-[0.55rem] text-white/60 border border-white/10">
+                {formatAspectRatio(detectedRatio)}
+              </div>
+            </div>
+
+            {/* Thumbnail image (always shown until video activates) */}
+            {(!showVideo) && (
+              <img
+                src={displayImageSrc}
+                alt={item.title}
+                title={item.title}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth && img.naturalHeight) {
+                    const ratio = img.naturalWidth / img.naturalHeight;
+                    feedAspectRatioCache.set(item.id, ratio);
+                    setDetectedRatio(ratio);
+                  }
+                }}
+                onError={() => setImgError(true)}
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            )}
+
+            {/* Hover delay indicator: a thin loading bar that fills during the delay */}
+            {isHovered && isVideoOrClip && !showVideo && (
+              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-black/40 z-30">
+                <div
+                  className="h-full bg-amber-400/70 origin-left"
+                  style={{
+                    animation: `rv-progress ${getHoverDelayMs()}ms linear forwards`,
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Fallback icon if thumbnail errors */}
+            {imgError && isVideoOrClip && !showVideo && (
+              <div className="absolute inset-0 bg-[#16181E] flex items-center justify-center">
+                <Video className="h-8 w-8 text-amber-400/40" />
+              </div>
+            )}
+
+            {/* Video preview (lazy-loaded after hover delay) */}
+            {isVideoOrClip && showVideo && (
+              <video
+                ref={videoRef}
+                src={item.mediaUrl}
+                autoPlay
+                loop
+                muted={globalMuted}
+                playsInline
+                preload="metadata"
+                onTimeUpdate={(e) => {
+                  const v = e.currentTarget;
+                  if (v.duration) setVideoProgress((v.currentTime / v.duration) * 100);
+                }}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && v.videoHeight) {
+                    const ratio = v.videoWidth / v.videoHeight;
+                    feedAspectRatioCache.set(item.id, ratio);
+                    setDetectedRatio(ratio);
+                  }
+                }}
+                className="absolute inset-0 h-full w-full object-cover z-10 transition-opacity duration-300"
+              />
+            )}
+
+            {/* Video progress scrubber */}
+            {isVideoOrClip && showVideo && (
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50 z-30 overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-100 ease-linear shadow-[0_0_8px_rgba(251,191,36,0.8)]"
+                  style={{ width: `${videoProgress}%` }}
+                />
+              </div>
+            )}
+
+            {/* Gradient overlay on hover */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 z-20 pointer-events-none" />
+
+            {/* Quick action buttons (top-right) */}
+            <div
+              className="absolute right-3 top-3 z-30 flex items-center gap-1.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+              role="group"
+              aria-label="Quick actions"
+            >
+              {/* Favorite */}
+              <button
+                onClick={(e) => { e.stopPropagation(); onToggleFavorite(item.id); }}
+                title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+                aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+                aria-pressed={isFavorite}
+                className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md border transition hover:scale-110 shadow-md ${
+                  isFavorite
+                    ? "bg-amber-400 text-black border-amber-400"
+                    : "bg-black/75 text-white/80 border-white/15 hover:bg-amber-400 hover:text-black hover:border-amber-400"
+                }`}
+              >
+                <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-black" : ""}`} />
+              </button>
+
+              {/* Copy path */}
+              <button
+                onClick={handleCopyClick}
+                title="Copy relative file path"
+                aria-label="Copy file path to clipboard"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 transition hover:scale-110 hover:bg-white hover:text-black shadow-md"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+
+              {/* Palette */}
+              <button
+                onClick={(e) => { e.stopPropagation(); onClickPalette(); }}
+                title="Extract color palette"
+                aria-label="Extract color palette"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/30 transition hover:scale-110 hover:bg-amber-400 hover:text-black shadow-md"
+              >
+                <Palette className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Mute toggle */}
+              {isVideoOrClip && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); onToggleGlobalMute(); }}
+                  title={globalMuted ? "Unmute preview" : "Mute preview"}
+                  aria-label={globalMuted ? "Unmute video preview" : "Mute video preview"}
+                  aria-pressed={globalMuted}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 transition hover:scale-110 hover:bg-amber-400 hover:text-black"
+                >
+                  {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                </button>
+              )}
+
+              {/* Expand/Play indicator */}
+              <div
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-black shadow-md transition hover:scale-110"
+              >
+                {isVideoOrClip ? (
+                  showVideo ? (
+                    <Pause className="h-3.5 w-3.5 fill-black" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 fill-black ml-0.5" />
+                  )
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5 stroke-[2.5]" />
+                )}
+              </div>
+            </div>
+
+            {/* Bottom overlay: title + clickable tags */}
+            <div className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-1 p-3.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100 pointer-events-auto">
+              <h4 className="text-xs font-bold text-white line-clamp-1 drop-shadow-md" title={item.title}>
+                {item.title}
+              </h4>
+              {item.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-0.5" role="list" aria-label="Tags">
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <button
+                      key={tag}
+                      role="listitem"
+                      onClick={(e) => { e.stopPropagation(); onSelectTag(tag); }}
+                      aria-label={`Filter by tag ${tag}`}
+                      className="rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-amber-300 border border-amber-400/20 hover:bg-amber-400 hover:text-black transition"
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                  {item.tags.length > 3 && (
+                    <span className="rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-white/50 border border-white/10">
+                      +{item.tags.length - 3}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

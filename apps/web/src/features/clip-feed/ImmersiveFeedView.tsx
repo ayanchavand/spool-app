@@ -1,0 +1,407 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  ChevronLeft,
+  ChevronRight,
+  Star,
+  Tag,
+  Palette,
+  Share2,
+  Heart,
+  Maximize2,
+  Film,
+  Image as ImageIcon,
+} from "lucide-react";
+import { getTagColorClass } from "../../components/ui/TagInput";
+import type { FeedMediaItem } from "./types";
+
+interface ImmersiveFeedViewProps {
+  items: FeedMediaItem[];
+  favorites: Set<string>;
+  globalMuted: boolean;
+  onToggleFavorite: (id: string) => void;
+  onToggleGlobalMute: () => void;
+  onOpenTagEditor: (item: FeedMediaItem) => void;
+  onOpenPalette: (item: FeedMediaItem) => void;
+  onOpenLightbox: (item: FeedMediaItem) => void;
+  onCopyPath: (path: string) => void;
+  onSelectTag: (tag: string) => void;
+}
+
+export function ImmersiveFeedView({
+  items,
+  favorites,
+  globalMuted,
+  onToggleFavorite,
+  onToggleGlobalMute,
+  onOpenTagEditor,
+  onOpenPalette,
+  onOpenLightbox,
+  onCopyPath,
+  onSelectTag,
+}: ImmersiveFeedViewProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [showPlaySplash, setShowPlaySplash] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [showControls, setShowControls] = useState(true);
+  const controlsFadeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelLockRef = useRef(false);
+
+  const total = items.length;
+  const currentItem = items[activeIndex];
+
+  const handleNext = useCallback(() => {
+    setActiveIndex((prev) => (prev + 1 < total ? prev + 1 : 0));
+    setVideoProgress(0);
+  }, [total]);
+
+  const handlePrev = useCallback(() => {
+    setActiveIndex((prev) => (prev - 1 >= 0 ? prev - 1 : total - 1));
+    setVideoProgress(0);
+  }, [total]);
+
+  const togglePlayPause = useCallback(() => {
+    if (!videoRef.current) return;
+    if (isPlaying) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      videoRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    }
+    setShowPlaySplash(true);
+    setTimeout(() => setShowPlaySplash(false), 700);
+  }, [isPlaying]);
+
+  // Auto-play on item change
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    }
+  }, [activeIndex]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+      if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); handleNext(); }
+      else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); handlePrev(); }
+      else if (e.key === " ") { e.preventDefault(); togglePlayPause(); }
+      else if (e.key === "m") { e.preventDefault(); onToggleGlobalMute(); }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleNext, handlePrev, togglePlayPause, onToggleGlobalMute]);
+
+  // Scroll to navigate
+  const handleWheel = (e: React.WheelEvent) => {
+    if (wheelLockRef.current) return;
+    if (Math.abs(e.deltaY) > 30) {
+      wheelLockRef.current = true;
+      if (e.deltaY > 0) handleNext(); else handlePrev();
+      setTimeout(() => { wheelLockRef.current = false; }, 500);
+    }
+  };
+
+  // Touch swipe to navigate
+  const touchStartY = useRef(0);
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartY.current = e.touches[0]!.clientY;
+  };
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const dy = touchStartY.current - e.changedTouches[0]!.clientY;
+    if (Math.abs(dy) > 50) {
+      if (dy > 0) handleNext(); else handlePrev();
+    }
+  };
+
+  // Fade controls after inactivity
+  const resetControlsFade = useCallback(() => {
+    setShowControls(true);
+    if (controlsFadeRef.current) clearTimeout(controlsFadeRef.current);
+    controlsFadeRef.current = setTimeout(() => setShowControls(false), 3500);
+  }, []);
+
+  useEffect(() => {
+    resetControlsFade();
+    return () => { if (controlsFadeRef.current) clearTimeout(controlsFadeRef.current); };
+  }, [activeIndex, resetControlsFade]);
+
+  if (!currentItem) return null;
+
+  const isVideoOrClip = currentItem.mediaType === "video" || currentItem.mediaType === "clip";
+  const isFav = favorites.has(currentItem.id);
+
+  const actionBtn = (
+    icon: React.ReactNode,
+    label: string,
+    onClick: (e: React.MouseEvent) => void,
+    active = false,
+    activeClass = ""
+  ) => (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`group/ab flex flex-col items-center gap-1.5 cursor-pointer`}
+    >
+      <div className={`flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border transition-all duration-200 group-hover/ab:scale-110 shadow-2xl ${
+        active
+          ? activeClass
+          : "bg-black/50 border-white/20 text-white hover:bg-white/20"
+      }`}>
+        {icon}
+      </div>
+    </button>
+  );
+
+  return (
+    <div
+      className="relative w-full h-[calc(100vh-160px)] min-h-[560px] select-none overflow-hidden rounded-2xl bg-black border border-white/[0.06]"
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onMouseMove={resetControlsFade}
+      onClick={resetControlsFade}
+      role="region"
+      aria-label={`Immersive media viewer — ${currentItem.title}`}
+    >
+      {/* ── Full-bleed media background ── */}
+      <div className="absolute inset-0 z-0">
+        {isVideoOrClip ? (
+          <video
+            key={currentItem.id}
+            ref={videoRef}
+            src={currentItem.mediaUrl}
+            muted={globalMuted}
+            autoPlay
+            loop
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-contain bg-black"
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.duration) setVideoProgress((v.currentTime / v.duration) * 100);
+            }}
+            onLoadedMetadata={(e) => {
+              setVideoDuration(e.currentTarget.duration);
+            }}
+            onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
+          />
+        ) : (
+          <img
+            key={currentItem.id}
+            src={currentItem.mediaUrl}
+            alt={currentItem.title}
+            className="w-full h-full object-contain bg-black"
+          />
+        )}
+
+        {/* Subtle gradient vignette */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/30 via-transparent to-black/50 pointer-events-none" />
+      </div>
+
+      {/* ── Play/Pause splash ── */}
+      {showPlaySplash && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+          <div className="flex items-center justify-center w-24 h-24 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white animate-[rv-spring-pop_0.6s_ease-out]">
+            {isPlaying
+              ? <Play size={40} className="ml-2 fill-white text-white" />
+              : <Pause size={40} className="fill-white text-white" />
+            }
+          </div>
+        </div>
+      )}
+
+      {/* ── Top bar (fades on inactivity) ── */}
+      <div
+        className={`absolute top-0 inset-x-0 z-20 flex items-center justify-between p-5 transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+      >
+        {/* Item counter badge */}
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-xl border border-white/15 shadow-lg">
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" aria-hidden="true" />
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            {currentItem.mediaType}
+          </span>
+          <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
+            {activeIndex + 1} / {total}
+          </span>
+        </div>
+
+        {/* Keyboard hint */}
+        <div className="flex items-center gap-1 text-[10px] font-mono text-white/40 bg-black/40 backdrop-blur-xl px-3 py-1.5 rounded-full border border-white/10">
+          <span>↑↓ or scroll</span>
+          <span className="mx-1 text-white/20">·</span>
+          <span>Space to pause</span>
+        </div>
+      </div>
+
+      {/* ── Left navigation ── */}
+      <button
+        onClick={(e) => { e.stopPropagation(); handlePrev(); }}
+        title="Previous (↑ / k)"
+        aria-label="Previous item"
+        className={`absolute left-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+      >
+        <ChevronLeft className="w-5 h-5" />
+      </button>
+
+      {/* ── Right navigation ── */}
+      <button
+        onClick={(e) => { e.stopPropagation(); handleNext(); }}
+        title="Next (↓ / j)"
+        aria-label="Next item"
+        className={`absolute right-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+      >
+        <ChevronRight className="w-5 h-5" />
+      </button>
+
+      {/* ── Bottom overlay: info + actions ── */}
+      <div className="absolute bottom-0 inset-x-0 z-20 flex justify-between items-end gap-4 p-6 pt-20">
+
+        {/* Left info panel */}
+        <div className="flex-1 flex flex-col items-start gap-2 text-white max-w-[70%]">
+          <p className="font-bold text-sm text-white leading-snug line-clamp-2 drop-shadow-lg">
+            {currentItem.title}
+          </p>
+          <p className="font-mono text-[10px] text-white/40 truncate w-full">
+            {currentItem.mediaPath}
+          </p>
+
+          {currentItem.tags.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap max-h-14 overflow-y-auto">
+              {currentItem.tags.map((tag, i) => (
+                <button
+                  key={i}
+                  onClick={(e) => { e.stopPropagation(); onSelectTag(tag); }}
+                  aria-label={`Filter by tag ${tag}`}
+                  className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Video progress bar */}
+          {isVideoOrClip && (
+            <div
+              className="w-full max-w-xs h-1 rounded-full bg-white/20 mt-1 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={Math.round(videoProgress)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Video progress"
+            >
+              <div
+                className="h-full bg-amber-400 transition-all duration-200 ease-linear rounded-full shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                style={{ width: `${videoProgress}%` }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Right action column */}
+        <div className="flex flex-col items-center gap-4 shrink-0">
+          {/* Favorite */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onToggleFavorite(currentItem.id); }}
+            aria-label={isFav ? "Remove from favorites" : "Add to favorites"}
+            aria-pressed={isFav}
+            className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+          >
+            <div className={`flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border transition-all duration-200 group-hover/ab:scale-110 shadow-2xl ${
+              isFav ? "bg-red-500 text-white border-red-400 shadow-red-500/30" : "bg-black/50 border-white/20 text-white hover:bg-red-500/20 hover:border-red-400"
+            }`}>
+              <Heart className={`w-5 h-5 ${isFav ? "fill-white" : ""}`} />
+            </div>
+            <span className="font-mono text-[9px] text-white/60">{isFav ? "Saved" : "Save"}</span>
+          </button>
+
+          {/* Tag editor */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onOpenTagEditor(currentItem); }}
+            aria-label={`Edit tags (${currentItem.tags.length} tags)`}
+            className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+          >
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-amber-500/40 bg-amber-500/20 text-amber-300 transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+              <Tag className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-[9px] text-amber-300/70">{currentItem.tags.length} tags</span>
+          </button>
+
+          {/* Mute (video only) */}
+          {isVideoOrClip && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onToggleGlobalMute(); }}
+              aria-label={globalMuted ? "Unmute" : "Mute"}
+              aria-pressed={globalMuted}
+              className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+            >
+              <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+                {globalMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-emerald-400" />}
+              </div>
+              <span className="font-mono text-[9px] text-white/50">{globalMuted ? "Muted" : "Audio"}</span>
+            </button>
+          )}
+
+          {/* Palette */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onOpenPalette(currentItem); }}
+            aria-label="Extract color palette"
+            className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+          >
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-amber-400 transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+              <Palette className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-[9px] text-white/50">Colors</span>
+          </button>
+
+          {/* Expand to lightbox */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onOpenLightbox(currentItem); }}
+            aria-label="Expand to full lightbox"
+            className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+          >
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+              <Maximize2 className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-[9px] text-white/50">Expand</span>
+          </button>
+
+          {/* Copy path */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onCopyPath(currentItem.mediaPath); }}
+            aria-label="Copy file path"
+            className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+          >
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+              <Share2 className="w-5 h-5" />
+            </div>
+            <span className="font-mono text-[9px] text-white/50">Copy</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── Video progress bar (bottom edge) ── */}
+      {isVideoOrClip && (
+        <div className="absolute bottom-0 inset-x-0 h-1 bg-white/10 z-30">
+          <div
+            className="h-full bg-amber-400/80 transition-all duration-200 ease-linear"
+            style={{ width: `${videoProgress}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

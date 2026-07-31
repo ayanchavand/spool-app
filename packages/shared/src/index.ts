@@ -19,6 +19,10 @@ export interface ValidateLibraryRootResponse {
 
 export interface ScanLibraryRequest {
   rootPath: string;
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  sortBy?: string;
 }
 
 export interface ScannedClip {
@@ -40,6 +44,9 @@ export interface ScannedVideo {
 export interface ScanLibraryResponse {
   rootPath: string;
   videos: ScannedVideo[];
+  totalCount?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export type JsonPrimitive = boolean | number | string | null;
@@ -131,6 +138,12 @@ export interface ScannedMediaItem {
   sizeBytes: number;
   /** Inferred directory-based tags */
   tags: string[];
+  /** Optional media width in pixels */
+  width?: number;
+  /** Optional media height in pixels */
+  height?: number;
+  /** Optional calculated aspect ratio (width / height) */
+  aspectRatio?: number;
 }
 
 export interface ScanMediaResponse {
@@ -264,4 +277,73 @@ export interface CategorizeMediaResponse {
   tags: string[];
 }
 
+// ─── Projects Types ──────────────────────────────────────────────────────────
 
+export interface ProjectInfo {
+  name: string;
+  path: string;
+}
+
+export interface GetProjectsResponse {
+  libraryRoot: string;
+  projects: ProjectInfo[];
+}
+
+export interface CreateProjectRequest {
+  name: string;
+}
+
+export interface CreateProjectResponse {
+  success: boolean;
+  project: ProjectInfo;
+}
+
+export interface UpdateMediaTagsRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  tags: string[];
+}
+
+export interface UpdateMediaTagsResponse {
+  success: boolean;
+  relativePath: string;
+  tags: string[];
+}
+
+// ─── Stats Types ─────────────────────────────────────────────────────────────
+
+export interface StorageCategoryBreakdown {
+  category: string;
+  count: number;
+  sizeBytes: number;
+}
+
+export interface ExtensionBreakdown {
+  extension: string;
+  count: number;
+  sizeBytes: number;
+}
+
+export interface VideoStorageInfo {
+  relativePath: string;
+  title: string;
+  sizeBytes: number;
+  clipCount: number;
+}
+
+export interface GetLibraryStatsRequest {
+  rootPath: string;
+}
+
+export interface GetLibraryStatsResponse {
+  rootPath: string;
+  totalSizeBytes: number;
+  totalFileCount: number;
+  totalVideoCount: number;
+  totalClipCount: number;
+  totalMediaCount: number;
+  totalTagCount: number;
+  categories: StorageCategoryBreakdown[];
+  extensions: ExtensionBreakdown[];
+  largestVideos: VideoStorageInfo[];
+}

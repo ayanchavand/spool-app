@@ -10,6 +10,7 @@ import type {
 import { getVideoDetail, ApiError } from "../../lib/api";
 import { useLazyThumbnail, usePrefetchOnHover } from "../video-browser/Uselazythumbnail";
 import { Tag, Scissors, X, Film, SlidersHorizontal, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { EmptyState } from "../../components/ui/EmptyState";
 
 interface TagBrowserProps {
   rootPath: string;
@@ -54,7 +55,7 @@ function getTagColorClass(tag: string): string {
     clean.includes("shot") ||
     clean.includes("lens")
   ) {
-    return "border-sky-500/20 bg-sky-500/5 text-sky-300";
+    return "border-cyan-500/30 bg-cyan-500/10 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.15)]";
   }
   if (
     clean.includes("light") ||
@@ -62,7 +63,7 @@ function getTagColorClass(tag: string): string {
     clean.includes("cool") ||
     clean.includes("color")
   ) {
-    return "border-amber-500/20 bg-amber-500/5 text-amber-300";
+    return "border-amber-500/30 bg-amber-500/10 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.15)]";
   }
   if (
     clean.includes("action") ||
@@ -72,9 +73,15 @@ function getTagColorClass(tag: string): string {
     clean.includes("walk") ||
     clean.includes("jump")
   ) {
-    return "border-purple-500/20 bg-purple-500/5 text-purple-300";
+    return "border-purple-500/30 bg-purple-500/10 text-purple-300 shadow-[0_0_10px_rgba(139,92,246,0.15)]";
   }
-  return "border-white/[0.08] bg-white/[0.02] text-white/70";
+  if (clean.includes("fight") || clean.includes("combat") || clean.includes("hit")) {
+    return "border-rose-500/30 bg-rose-500/10 text-rose-300 shadow-[0_0_10px_rgba(244,63,94,0.15)]";
+  }
+  if (clean.includes("env") || clean.includes("nature") || clean.includes("forest")) {
+    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.15)]";
+  }
+  return "border-white/[0.1] bg-white/[0.04] text-white/80 hover:border-amber-400/40";
 }
 
 const TagBrowserClipCard = memo(function TagBrowserClipCard({
@@ -129,7 +136,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
       <div className="flex flex-col gap-2 p-3 w-full">
         <div className="min-w-0">
           <p className="truncate font-semibold text-white text-sm">{entry.clip.mediaPath.split("/").pop()}</p>
-          <p className="truncate text-xs text-white/50">{entry.video.relativePath}</p>
+          <p className="truncate text-xs text-white/50">{typeof entry.video.metadata?.title === "string" && entry.video.metadata.title.trim() ? entry.video.metadata.title.trim() : (entry.video.relativePath.split("/").pop() || entry.video.relativePath)}</p>
         </div>
         <div className="flex flex-wrap gap-1">
           <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[0.6rem] text-white/60">
@@ -217,7 +224,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
   useEffect(() => {
     setIsLoading(true);
     setError(null);
-    setVideoDetails(videos as unknown as VideoDetailType[]);
+    const uniqueMap = new Map<string, VideoDetailType>();
+    for (const v of ((videos || []) as unknown as VideoDetailType[])) {
+      if (v && v.relativePath && !uniqueMap.has(v.relativePath.toLowerCase())) {
+        uniqueMap.set(v.relativePath.toLowerCase(), v);
+      }
+    }
+    setVideoDetails(Array.from(uniqueMap.values()));
     setSelectedVideoTags([]);
     setSelectedClipTags([]);
     setSelectedCategories({});
@@ -258,7 +271,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
   const clipTagCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const detail of videoDetails) {
+      const seenClips = new Set<string>();
       for (const clip of detail.clips) {
+        const key = clip.mediaPath.toLowerCase();
+        if (seenClips.has(key)) continue;
+        seenClips.add(key);
+
         const cTags = extractTags(clip.metadata);
         for (const tag of cTags) {
           counts[tag] = (counts[tag] || 0) + 1;
@@ -300,7 +318,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
       });
 
       const clipFields = libraryConfig?.fields.filter((f) => f.type === "clip") ?? [];
+      const seenClips = new Set<string>();
       detail.clips.forEach((clip) => {
+        const key = clip.mediaPath.toLowerCase();
+        if (seenClips.has(key)) return;
+        seenClips.add(key);
+
         clipFields.forEach((field) => {
           const val = clip.metadata?.[field.name];
           if (val) {
@@ -322,6 +345,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
 
   const matchedClips = useMemo(() => {
     const list: TaggedClip[] = [];
+    const seenMediaPaths = new Set<string>();
 
     const configuredVideoFields = libraryConfig?.fields.filter((f) => f.type === "video") ?? [];
     const configuredClipFields = libraryConfig?.fields.filter((f) => f.type === "clip") ?? [];
@@ -363,14 +387,18 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           configuredClipFields.some((field) => (selectedCategories[field.name] || []).length > 0);
 
         if (!hasClipFilters) {
-          list.push({
-            clip: {
-              mediaPath: detail.mainVideoPath,
-              metadata: detail.metadata,
-            },
-            video: detail,
-            source: "video",
-          });
+          const pathKey = detail.mainVideoPath.toLowerCase();
+          if (!seenMediaPaths.has(pathKey)) {
+            seenMediaPaths.add(pathKey);
+            list.push({
+              clip: {
+                mediaPath: detail.mainVideoPath,
+                metadata: detail.metadata,
+              },
+              video: detail,
+              source: "video",
+            });
+          }
         }
       } else {
         for (const clip of detail.clips) {
@@ -403,8 +431,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           }
           if (!matchesClipCategories) continue;
 
-          const source = clip.metadata ? ("clip" as const) : ("video" as const);
-          list.push({ clip, video: detail, source });
+          const pathKey = clip.mediaPath.toLowerCase();
+          if (!seenMediaPaths.has(pathKey)) {
+            seenMediaPaths.add(pathKey);
+            const source = clip.metadata ? ("clip" as const) : ("video" as const);
+            list.push({ clip, video: detail, source });
+          }
         }
       }
     }
@@ -867,13 +899,17 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         {/* Matches Area */}
         <div className="pt-4 border-t border-white/[0.04]">
           {!isFilterActive ? (
-            <div className="rounded-xl border border-dashed border-white/[0.10] px-4 py-10 text-center text-sm text-white/40">
-              Select one or more filters above or type in the search box to find matching clips or main videos.
-            </div>
+            <EmptyState
+              icon={<Tag />}
+              title="Select or Search Tags"
+              description="Choose tags or dynamic categories above to filter reference clips and main videos."
+            />
           ) : matchedClips.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/[0.10] px-4 py-10 text-center text-sm text-white/40">
-              No clips or main videos match the selected combination of filters.
-            </div>
+            <EmptyState
+              icon={<Film />}
+              title="No Matching Videos or Clips"
+              description="No media content matches the active combination of selected filters."
+            />
           ) : (
             <div className="grid grid-cols-1 min-[450px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {matchedClips.map((entry) => {

@@ -29,6 +29,13 @@ import type {
   PutLibraryConfigResponse,
   CategorizeMediaRequest,
   CategorizeMediaResponse,
+  UpdateMediaTagsRequest,
+  UpdateMediaTagsResponse,
+  GetProjectsResponse,
+  CreateProjectResponse,
+  ProjectInfo,
+  GetLibraryStatsRequest,
+  GetLibraryStatsResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -302,6 +309,24 @@ export async function categorizeMedia(
   return payload as CategorizeMediaResponse;
 }
 
+export async function updateMediaTags(
+  request: UpdateMediaTagsRequest,
+): Promise<UpdateMediaTagsResponse> {
+  const response = await fetch("/api/media/tags", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to update media tags.");
+  }
+
+  return payload as UpdateMediaTagsResponse;
+}
+
 export function uploadMediaFile(
   rootPath: string,
   fileName: string,
@@ -425,6 +450,54 @@ export async function putLibraryConfig(
 
   return payload as PutLibraryConfigResponse;
 }
+
+export async function getProjects(): Promise<GetProjectsResponse> {
+  const response = await fetch("/api/projects");
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to scan projects directory.");
+  }
+
+  return payload as GetProjectsResponse;
+}
+
+export async function createProject(name: string): Promise<CreateProjectResponse> {
+  const response = await fetch("/api/projects/create", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to create new project.");
+  }
+
+  return payload as CreateProjectResponse;
+}
+
+export async function getLibraryStats(
+  rootPath: string,
+): Promise<GetLibraryStatsResponse> {
+  const response = await fetch("/api/library/stats", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rootPath } as GetLibraryStatsRequest),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "The library statistics could not be loaded.");
+  }
+
+  return payload as GetLibraryStatsResponse;
+}
+
+
 
 
 

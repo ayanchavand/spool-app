@@ -1,0 +1,428 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { VideoDetail as VideoDetailType, JsonObject, LibraryConfig, LibraryConfigField } from '@reference-vault/shared';
+import { putClipMetadata, putVideoMetadata, deleteClip, deleteVideo, getVideoDetail, ApiError } from '../../../lib/api';
+import { TagInput } from '../../../components/ui/TagInput';
+import { StarRating } from '../../../components/ui/StarRating';
+import { Input } from '../../../components/ui/Input';
+import { Textarea } from '../../../components/ui/Textarea';
+import { Button } from '../../../components/ui/Button';
+import { Dialog } from '../../../components/ui/Dialog';
+import { Save, Trash2, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+
+interface MetadataPanelProps {
+  rootPath: string;
+  video: VideoDetailType;
+  selectedMediaPath: string;
+  globalTags: string[];
+  onUpdateVideoDetail(updatedVideo: VideoDetailType): void;
+  onDeleteVideo(): void;
+  onSelectMainVideo(): void;
+  libraryConfig?: LibraryConfig;
+}
+
+function extractTags(metadata?: JsonObject): string[] {
+  if (!metadata) return [];
+  const tags = metadata.tags;
+  if (typeof tags === 'string') return [tags];
+  if (Array.isArray(tags)) return tags.filter((t): t is string => typeof t === 'string');
+  return [];
+}
+
+export function MetadataPanel({
+  rootPath,
+  video,
+  selectedMediaPath,
+  globalTags,
+  onUpdateVideoDetail,
+  onDeleteVideo,
+  onSelectMainVideo,
+  libraryConfig,
+}: MetadataPanelProps) {
+  const isMainVideo = selectedMediaPath === video.mainVideoPath;
+
+  const activeClip = useMemo(() => {
+    return video.clips.find((c) => c.mediaPath === selectedMediaPath);
+  }, [video.clips, selectedMediaPath]);
+
+  const currentMetadata = isMainVideo ? video.metadata : activeClip?.metadata;
+
+  // Fields configuration
+  const configuredFields = useMemo(() => {
+    const fieldType = isMainVideo ? 'video' : 'clip';
+    return libraryConfig?.fields.filter((f: LibraryConfigField) => f.type === fieldType) ?? [];
+  }, [libraryConfig, isMainVideo]);
+
+  // Form State
+  const [tags, setTags] = useState<string[]>([]);
+  const [artist, setArtist] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+  const [rating, setRating] = useState<number>(0);
+  const [structuredFields, setStructuredFields] = useState<Record<string, string | string[]>>({});
+
+  // Auto-save & status state
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isInitialMount = useRef(true);
+
+  // Suggestions for TagInput
+  const allLibraryTags = useMemo(() => {
+    const set = new Set<string>();
+    video.clips.forEach((c) => extractTags(c.metadata).forEach((tag) => set.add(tag)));
+    extractTags(video.metadata).forEach((tag) => set.add(tag));
+    return Array.from(set).sort();
+  }, [video]);
+
+  const tagSuggestions = useMemo(() => {
+    return Array.from(new Set([...allLibraryTags, ...globalTags])).sort();
+  }, [allLibraryTags, globalTags]);
+
+  // Initialize state when target video/clip changes
+  useEffect(() => {
+    isInitialMount.current = true;
+    const meta = currentMetadata;
+    setTags(extractTags(meta));
+    setArtist(String(meta?.artist ?? ''));
+    setNotes(String(meta?.notes ?? ''));
+    setRating(Number(meta?.rating ?? 0));
+
+    const initialFields: Record<string, string | string[]> = {};
+    configuredFields.forEach((field: LibraryConfigField) => {
+      const val = meta?.[field.name];
+      if (val !== undefined) {
+        initialFields[field.name] = field.isMulti
+          ? (Array.isArray(val) ? (val as string[]) : [String(val)])
+          : String(val);
+      } else {
+        initialFields[field.name] = field.isMulti ? [] : '';
+      }
+    });
+    setStructuredFields(initialFields);
+    setSaveStatus('idle');
+    setErrorMessage(null);
+  }, [selectedMediaPath, currentMetadata, configuredFields]);
+
+  // Save metadata implementation
+  const saveMetadata = async (
+    newTags = tags,
+    newArtist = artist,
+    newNotes = notes,
+    newRating = rating,
+    newStructured = structuredFields
+  ) => {
+    setSaveStatus('saving');
+    setErrorMessage(null);
+
+    const newMeta: JsonObject = {
+      ...(currentMetadata || {}),
+      tags: newTags,
+    };
+
+    if (newNotes) newMeta.notes = newNotes;
+    else delete newMeta.notes;
+
+    if (newRating > 0) newMeta.rating = newRating;
+    else delete newMeta.rating;
+
+    if (isMainVideo) {
+      if (newArtist) newMeta.artist = newArtist;
+      else delete newMeta.artist;
+    }
+
+    configuredFields.forEach((field: LibraryConfigField) => {
+      const val = newStructured[field.name];
+      if (field.isMulti) {
+        const arr = Array.isArray(val) ? val : [];
+        if (arr.length > 0) newMeta[field.name] = arr;
+        else delete newMeta[field.name];
+      } else {
+        const str = typeof val === 'string' ? val : '';
+        if (str) newMeta[field.name] = str;
+        else delete newMeta[field.name];
+      }
+    });
+
+    try {
+      if (isMainVideo) {
+        const response = await putVideoMetadata({
+          rootPath,
+          videoRelativePath: video.relativePath,
+          metadata: newMeta,
+        });
+        onUpdateVideoDetail({
+          ...video,
+          metadata: response.metadata,
+        });
+      } else if (activeClip) {
+        const response = await putClipMetadata({
+          rootPath,
+          videoRelativePath: video.relativePath,
+          clipMediaPath: activeClip.mediaPath,
+          metadata: newMeta,
+        });
+
+        const updatedClips = video.clips.map((c) =>
+          c.mediaPath === activeClip.mediaPath ? { ...c, metadata: response.metadata } : c
+        );
+
+        onUpdateVideoDetail({
+          ...video,
+          clips: updatedClips,
+        });
+      }
+
+      setSaveStatus('saved');
+      setTimeout(() => {
+        setSaveStatus((s) => (s === 'saved' ? 'idle' : s));
+      }, 2500);
+    } catch (err) {
+      setSaveStatus('error');
+      setErrorMessage(err instanceof ApiError ? err.message : 'Failed to save metadata');
+    }
+  };
+
+  // Debounced auto-save on input changes
+  const triggerAutoSave = (
+    nextTags = tags,
+    nextArtist = artist,
+    nextNotes = notes,
+    nextRating = rating,
+    nextStructured = structuredFields
+  ) => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+
+    setSaveStatus('saving');
+    debounceTimerRef.current = setTimeout(() => {
+      saveMetadata(nextTags, nextArtist, nextNotes, nextRating, nextStructured);
+    }, 700);
+  };
+
+  // Delete clip / video handler
+  const handleDelete = async () => {
+    setIsConfirmingDelete(false);
+    setSaveStatus('saving');
+
+    try {
+      if (isMainVideo) {
+        await deleteVideo({
+          rootPath,
+          videoRelativePath: video.relativePath,
+        });
+        onDeleteVideo();
+      } else if (activeClip) {
+        await deleteClip({
+          rootPath,
+          videoRelativePath: video.relativePath,
+          clipMediaPath: activeClip.mediaPath,
+        });
+        const fresh = await getVideoDetail({ rootPath, videoRelativePath: video.relativePath });
+        onUpdateVideoDetail(fresh.video);
+        onSelectMainVideo();
+      }
+    } catch (err) {
+      setSaveStatus('error');
+      setErrorMessage(err instanceof ApiError ? err.message : 'Failed to delete');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 p-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)]">
+      {/* Header & Status Indicator */}
+      <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-3">
+        <div>
+          <span className="font-mono text-[0.62rem] uppercase tracking-widest text-[var(--color-accent)] font-semibold">
+            {isMainVideo ? 'Video Metadata' : `Clip Metadata (${activeClip?.mediaPath.split('/').pop()})`}
+          </span>
+          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate max-w-[200px]">
+            {isMainVideo
+              ? (typeof video.metadata?.title === 'string' ? video.metadata.title : video.relativePath.split('/').pop())
+              : 'Clip Details'}
+          </h3>
+        </div>
+
+        {/* Auto-save Status Pill */}
+        <div className="flex items-center gap-1.5 font-mono text-[0.68rem]">
+          {saveStatus === 'saving' && (
+            <span className="inline-flex items-center gap-1 text-[var(--color-accent)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Saving...</span>
+            </span>
+          )}
+          {saveStatus === 'saved' && (
+            <span className="inline-flex items-center gap-1 text-[var(--color-success)]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Auto-saved ✓</span>
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <span className="inline-flex items-center gap-1 text-[var(--color-danger)]">
+              <AlertCircle className="h-3.5 w-3.5" />
+              <span>Error saving</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {errorMessage && (
+        <div className="p-2 rounded-lg bg-[var(--color-danger-bg)] text-[var(--color-danger)] text-xs font-mono">
+          {errorMessage}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {/* Rating */}
+        <div className="space-y-1">
+          <label className="rv-label">Rating</label>
+          <StarRating
+            value={rating}
+            onChange={(r) => {
+              setRating(r);
+              triggerAutoSave(tags, artist, notes, r, structuredFields);
+            }}
+            size="md"
+          />
+        </div>
+
+        {/* Inline Tags Input */}
+        <TagInput
+          tags={tags}
+          onChange={(newTags) => {
+            setTags(newTags);
+            triggerAutoSave(newTags, artist, notes, rating, structuredFields);
+          }}
+          suggestions={tagSuggestions}
+          placeholder="Type tag & press Enter..."
+          label="Tags"
+        />
+
+        {/* Artist (Video Level Only) */}
+        {isMainVideo && (
+          <Input
+            label="Artist / Creator"
+            value={artist}
+            onChange={(e) => {
+              setArtist(e.target.value);
+              triggerAutoSave(tags, e.target.value, notes, rating, structuredFields);
+            }}
+            placeholder="Director, Animator, Studio..."
+          />
+        )}
+
+        {/* Custom Configured Library Fields */}
+        {configuredFields.map((field) => (
+          <div key={field.name} className="space-y-1.5">
+            <label className="rv-label">{field.name}</label>
+            {field.isMulti ? (
+              <div className="flex flex-wrap gap-1.5">
+                {field.values.map((val) => {
+                  const selectedArr = (structuredFields[field.name] as string[] ?? []);
+                  const isSelected = selectedArr.includes(val);
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        const nextArr = isSelected
+                          ? selectedArr.filter((item) => item !== val)
+                          : [...selectedArr, val];
+                        const nextStruct = { ...structuredFields, [field.name]: nextArr };
+                        setStructuredFields(nextStruct);
+                        triggerAutoSave(tags, artist, notes, rating, nextStruct);
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                        isSelected
+                          ? 'border-[var(--color-accent)] bg-[var(--color-accent-subtle)] text-[var(--color-accent)]'
+                          : 'border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--color-text-secondary)] hover:bg-[var(--surface-4)]'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <select
+                value={(structuredFields[field.name] as string) || ''}
+                onChange={(e) => {
+                  const nextStruct = { ...structuredFields, [field.name]: e.target.value };
+                  setStructuredFields(nextStruct);
+                  triggerAutoSave(tags, artist, notes, rating, nextStruct);
+                }}
+                className="rv-input w-full"
+              >
+                <option value="">Select {field.name}...</option>
+                {field.values.map((val) => (
+                  <option key={val} value={val} className="bg-[var(--surface-3)] text-[var(--color-text-primary)]">
+                    {val}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        ))}
+
+        {/* Notes Textarea */}
+        <Textarea
+          label="Notes & Annotations"
+          value={notes}
+          onChange={(e) => {
+            setNotes(e.target.value);
+            triggerAutoSave(tags, artist, e.target.value, rating, structuredFields);
+          }}
+          placeholder="Add camera movement notes, frame references..."
+          rows={3}
+        />
+      </div>
+
+      {/* Footer Actions */}
+      <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-3 mt-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => saveMetadata(tags, artist, notes, rating, structuredFields)}
+        >
+          <Save className="h-3.5 w-3.5" />
+          <span>Save Now</span>
+        </Button>
+
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={() => setIsConfirmingDelete(true)}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          <span>Delete {isMainVideo ? 'Video' : 'Clip'}</span>
+        </Button>
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      <Dialog
+        open={isConfirmingDelete}
+        onClose={() => setIsConfirmingDelete(false)}
+        title={`Delete ${isMainVideo ? 'Video' : 'Clip'}?`}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Are you sure you want to delete this {isMainVideo ? 'entire video' : 'clip'}? This operation cannot be undone.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" onClick={() => setIsConfirmingDelete(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleDelete}>
+              Yes, Delete
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

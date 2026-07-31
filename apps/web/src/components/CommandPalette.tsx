@@ -7,6 +7,7 @@ import {
   Upload,
   Image,
   Settings,
+  PieChart,
   Search,
   Command,
   Clock,
@@ -93,6 +94,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       group: "Actions",
       accentVar: "var(--accent-coral)",
       action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
+    },
+    {
+      id: "nav-stats",
+      label: "Go to Storage & Library Statistics",
+      icon: PieChart,
+      shortcut: "⌘5",
+      group: "Analytics",
+      accentVar: "var(--accent-mint)",
+      action: () => { navigate({ view: "STATS" }); onClose(); },
     },
     {
       id: "nav-settings",

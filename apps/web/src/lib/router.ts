@@ -7,6 +7,7 @@ export type Route =
   | { view: "CLIP_FEED" }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
+  | { view: "STATS" }
   | { view: "SETTINGS" };
 
 function parseHash(hash: string): Route {
@@ -27,6 +28,10 @@ function parseHash(hash: string): Route {
 
   if (path === "/import") {
     return { view: "IMPORT_VIDEO" };
+  }
+
+  if (path === "/stats") {
+    return { view: "STATS" };
   }
 
   if (path === "/settings") {
@@ -55,6 +60,8 @@ export function navigate(route: Route) {
     hash = "#/feed";
   } else if (route.view === "IMPORT_VIDEO") {
     hash = "#/import";
+  } else if (route.view === "STATS") {
+    hash = "#/stats";
   } else if (route.view === "SETTINGS") {
     hash = "#/settings";
   } else if (route.view === "VIEW_VIDEO") {

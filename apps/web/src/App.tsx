@@ -17,6 +17,7 @@ import {
   Settings as SettingsIcon,
   Sparkles,
   Search,
+  PieChart,
 } from "lucide-react";
 
 // Layout components (Wave 1)
@@ -54,6 +55,9 @@ const VideoImport = lazy(() =>
 const Onboarding = lazy(() =>
   import("./features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding }))
 );
+const Stats = lazy(() =>
+  import("./features/stats/Stats").then((m) => ({ default: m.Stats }))
+);
 
 import { ProjectSelector } from "./features/projects/ProjectSelector";
 import { scanLibrary, getVideoDetail, ApiError, getLibraryConfig, getProjects } from "./lib/api";
@@ -79,7 +83,7 @@ function extractTags(metadata?: JsonObject): string[] {
 
 interface MobileTabItem {
   label: string;
-  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "SETTINGS";
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
   icon: typeof Library;
   requiresProject: boolean;
 }
@@ -88,7 +92,7 @@ const mobileTabItems: MobileTabItem[] = [
   { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
   { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
   { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
-  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
+  { label: "Stats",    view: "STATS",          icon: PieChart,     requiresProject: true },
   { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
@@ -468,6 +472,12 @@ export function App() {
                   }}
                   libraryConfig={libraryConfig}
                 />
+              </div>
+            )}
+
+            {activeRoute.view === "STATS" && (
+              <div className="rv-view-enter">
+                <Stats rootPath={activeRootPath!} />
               </div>
             )}
 

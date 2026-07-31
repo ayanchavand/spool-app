@@ -275,3 +275,39 @@ type UpdateMediaTagsResponse struct {
 	Tags         []string `json:"tags"`
 }
 
+type StorageCategoryBreakdown struct {
+	Category  string `json:"category"`
+	Count     int    `json:"count"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+type ExtensionBreakdown struct {
+	Extension string `json:"extension"`
+	Count     int    `json:"count"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+type VideoStorageInfo struct {
+	RelativePath string `json:"relativePath"`
+	Title        string `json:"title"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	ClipCount    int    `json:"clipCount"`
+}
+
+type GetLibraryStatsRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type GetLibraryStatsResponse struct {
+	RootPath        string                     `json:"rootPath"`
+	TotalSizeBytes  int64                      `json:"totalSizeBytes"`
+	TotalFileCount  int                        `json:"totalFileCount"`
+	TotalVideoCount int                        `json:"totalVideoCount"`
+	TotalClipCount  int                        `json:"totalClipCount"`
+	TotalMediaCount int                        `json:"totalMediaCount"`
+	TotalTagCount   int                        `json:"totalTagCount"`
+	Categories      []StorageCategoryBreakdown `json:"categories"`
+	Extensions      []ExtensionBreakdown       `json:"extensions"`
+	LargestVideos   []VideoStorageInfo         `json:"largestVideos"`
+}
+

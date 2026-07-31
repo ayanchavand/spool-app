@@ -6,6 +6,7 @@ import {
   Upload,
   Image,
   Settings,
+  PieChart,
   PanelLeftClose,
   PanelLeftOpen,
   FolderOpen,
@@ -66,6 +67,15 @@ const navItems: NavItem[] = [
     group: "STUDIO",
     accentVar: "var(--accent-coral)",
     accentBg: "var(--accent-coral-muted)",
+  },
+  {
+    label: "Stats",
+    view: "STATS",
+    icon: PieChart,
+    requiresProject: true,
+    group: "MEDIA & SETTINGS",
+    accentVar: "var(--accent-mint)",
+    accentBg: "var(--accent-mint-muted)",
   },
   {
     label: "Settings",

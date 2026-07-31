@@ -34,6 +34,8 @@ import type {
   GetProjectsResponse,
   CreateProjectResponse,
   ProjectInfo,
+  GetLibraryStatsRequest,
+  GetLibraryStatsResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -476,6 +478,25 @@ export async function createProject(name: string): Promise<CreateProjectResponse
 
   return payload as CreateProjectResponse;
 }
+
+export async function getLibraryStats(
+  rootPath: string,
+): Promise<GetLibraryStatsResponse> {
+  const response = await fetch("/api/library/stats", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rootPath } as GetLibraryStatsRequest),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "The library statistics could not be loaded.");
+  }
+
+  return payload as GetLibraryStatsResponse;
+}
+
 
 
 

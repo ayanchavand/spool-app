@@ -465,6 +465,28 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				})
 			})
 
+			// POST /api/library/stats
+			r.Post("/stats", func(w http.ResponseWriter, r *http.Request) {
+				var req models.GetLibraryStatsRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				stats, err := services.GetLibraryStats(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), canonicalRoot)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, stats)
+			})
+
 			// GET & POST & PUT /api/library/config
 			r.Get("/config", func(w http.ResponseWriter, r *http.Request) {
 				rootPath := r.URL.Query().Get("rootPath")

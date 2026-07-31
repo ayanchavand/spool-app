@@ -15,8 +15,7 @@ import {
   Info,
   FolderOpen,
 } from "lucide-react";
-import { getLibraryStats, ApiError } from "../../lib/api";
-import type { GetLibraryStatsResponse, StorageCategoryBreakdown } from "@reference-vault/shared";
+import { useLibraryStats } from "../../lib/queries";
 import { useVaultNavigate } from "../../lib/router";
 
 export interface StatsProps {
@@ -36,12 +35,10 @@ function formatNumber(num: number): string {
   return num.toLocaleString();
 }
 
-// Category color mappings usingLuminary CSS Variables
+// Category color mappings using Luminary CSS Variables
 const categoryColors: Record<string, { var: string; bg: string }> = {
-  "Main Videos": { var: "var(--accent-amber)", bg: "var(--accent-amber-muted)" },
-  "Video Clips": { var: "var(--accent-violet)", bg: "var(--accent-violet-muted)" },
-  "Standalone Videos": { var: "var(--accent-cyan)", bg: "var(--accent-cyan-muted)" },
-  Images: { var: "var(--accent-coral)", bg: "var(--accent-coral-muted)" },
+  Videos: { var: "var(--accent-amber)", bg: "var(--accent-amber-muted)" },
+  Images: { var: "var(--accent-cyan)", bg: "var(--accent-cyan-muted)" },
   GIFs: { var: "var(--accent-mint)", bg: "var(--accent-mint-muted)" },
   Thumbnails: { var: "var(--accent-pink)", bg: "var(--accent-pink-muted)" },
   "Metadata & Database": { var: "var(--accent-blue)", bg: "var(--accent-blue-muted)" },
@@ -50,36 +47,18 @@ const categoryColors: Record<string, { var: string; bg: string }> = {
 
 export function Stats({ rootPath }: StatsProps) {
   const navigate = useVaultNavigate();
-  const [stats, setStats] = useState<GetLibraryStatsResponse | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const statsQuery = useLibraryStats(rootPath);
+  const stats = statsQuery.data ?? null;
+  const isLoading = statsQuery.isLoading;
+  const isRefreshing = statsQuery.isFetching && !statsQuery.isLoading;
+  const error = statsQuery.error ? (statsQuery.error as Error).message : null;
 
   const fetchStats = useCallback(
     async (isManualRefresh = false) => {
-      if (isManualRefresh) {
-        setIsRefreshing(true);
-      } else {
-        setIsLoading(true);
-      }
-      setError(null);
-
-      try {
-        const data = await getLibraryStats(rootPath);
-        setStats(data);
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to load library statistics.");
-      } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
-      }
+      statsQuery.refetch();
     },
-    [rootPath]
+    [statsQuery]
   );
-
-  useEffect(() => {
-    fetchStats();
-  }, [fetchStats]);
 
   // Calculate totals and percentages
   const categorySegmentData = useMemo(() => {

@@ -60,8 +60,15 @@ const Stats = lazy(() =>
 );
 
 import { ProjectSelector } from "./features/projects/ProjectSelector";
-import { scanLibrary, getVideoDetail, ApiError, getLibraryConfig, getProjects } from "./lib/api";
+import { ApiError } from "./lib/api";
 import { useVaultRoute, useVaultNavigate } from "./lib/router";
+import {
+  useProjects,
+  useScanLibrary,
+  useLibraryConfig,
+  useVideoDetail,
+  useDeleteVideo,
+} from "./lib/queries";
 
 const activeProjectStorageKey = "reference-vault.active-project-path";
 
@@ -106,19 +113,28 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
 // ─── App Component ───────────────────────────────────────────────────────────
 
 export function App() {
-  const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
   const activeRoute = useVaultRoute(activeRootPath !== null);
   const navigate = useVaultNavigate();
-  const [scanResult, setScanResult] = useState<ScanLibraryResponse | null>(null);
-  const [selectedVideo, setSelectedVideo] = useState<ScannedVideo | null>(null);
-  const [videoDetail, setVideoDetail] = useState<VideoDetailType | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [openingVideoPath, setOpeningVideoPath] = useState<string | null>(null);
-  const [libraryConfig, setLibraryConfig] = useState<LibraryConfig>({ fields: [] });
+
+  // ─── TanStack Query Hooks ──────────────────────────────────────────────────
+
+  const projectsQuery = useProjects();
+  const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data]);
+
+  const scanQuery = useScanLibrary(activeRootPath);
+  const scanResult = scanQuery.data ?? null;
+
+  const configQuery = useLibraryConfig(activeRootPath);
+  const libraryConfig = useMemo(() => configQuery.data ?? { fields: [] }, [configQuery.data]);
+
+  const activeVideoPath = activeRoute.view === "VIEW_VIDEO" ? activeRoute.path : null;
+  const videoDetailQuery = useVideoDetail(activeRootPath, activeVideoPath);
+  const videoDetail = videoDetailQuery.data?.video ?? null;
+
+  const deleteVideoMutation = useDeleteVideo(activeRootPath);
 
   // Sidebar + Command Palette state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -142,12 +158,10 @@ export function App() {
 
   useEffect(() => {
     function handleGlobalKeyDown(e: KeyboardEvent) {
-      // Cmd+K or Ctrl+K opens the command palette
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       }
-      // Cmd+\ or Ctrl+\ toggles sidebar
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         setSidebarCollapsed((prev) => !prev);
@@ -157,171 +171,64 @@ export function App() {
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
-  // ─── Data loading ─────────────────────────────────────────────────────────
+  // ─── Project Selection ────────────────────────────────────────────────────
 
-  const loadProjectData = useCallback(async (projPath: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const [scanRes, configRes] = await Promise.all([
-        scanLibrary(projPath),
-        getLibraryConfig({ rootPath: projPath }).catch(() => ({ config: { fields: [] } })),
-      ]);
-      setScanResult(scanRes);
-      setLibraryConfig(configRes.config);
-    } catch (cause) {
-      const message =
-        cause instanceof ApiError
-          ? cause.message
-          : "The library could not be scanned.";
-      setError(message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  // Fetch projects on mount
   useEffect(() => {
-    setIsLoading(true);
-    getProjects()
-      .then((res) => {
-        setProjects(res.projects);
-        if (res.projects.length === 0) {
-          setActiveProject(null);
-          navigate({ view: "SELECT_LIBRARY" });
-        } else {
-          const savedPath = window.localStorage.getItem(activeProjectStorageKey);
-          const matched = res.projects.find((p) => p.path === savedPath) || res.projects[0]!;
-          setActiveProject(matched);
-          window.localStorage.setItem(activeProjectStorageKey, matched.path);
-          loadProjectData(matched.path);
-        }
-      })
-      .catch((err) => {
-        setError(err instanceof ApiError ? err.message : "Failed to load projects.");
-      })
-      .finally(() => {
-        setIsLoading(false);
-      });
-  }, [loadProjectData]);
-
-  const handleSelectProject = useCallback((proj: ProjectInfo) => {
-    setActiveProject(proj);
-    window.localStorage.setItem(activeProjectStorageKey, proj.path);
-    setScanResult(null);
-    setSelectedVideo(null);
-    setVideoDetail(null);
-    setError(null);
-    loadProjectData(proj.path);
-    navigate({ view: "BROWSE_LIBRARY" });
-  }, [loadProjectData]);
-
-  const handleProjectCreated = useCallback((newProj: ProjectInfo) => {
-    setProjects((prev) => {
-      if (prev.some((p) => p.path === newProj.path)) return prev;
-      return [...prev, newProj];
-    });
-    handleSelectProject(newProj);
-  }, [handleSelectProject]);
-
-  // Fetch video details when activeRoute is VIEW_VIDEO
-  useEffect(() => {
-    if (activeRoute.view === "VIEW_VIDEO" && activeRootPath) {
-      const path = activeRoute.path;
-
-      // If scanResult is not yet loaded for activeRootPath or project is switching, wait for scanResult
-      if (!scanResult || scanResult.rootPath !== activeRootPath) {
-        return;
-      }
-
-      // If the video path doesn't exist in the scanned videos for this project, navigate back to browse
-      const currentVideos = scanResult.videos || [];
-      if (!currentVideos.some((v) => v.relativePath === path)) {
-        navigate({ view: "BROWSE_LIBRARY" });
-        return;
-      }
-
-      if (!videoDetail || videoDetail.relativePath !== path) {
-        setVideoDetail(null);
-        setError(null);
-        setOpeningVideoPath(path);
-
-        getVideoDetail({
-          rootPath: activeRootPath,
-          videoRelativePath: path,
-        })
-          .then((result) => {
-            setVideoDetail(result.video);
-          })
-          .catch((cause) => {
-            const message =
-              cause instanceof ApiError
-                ? cause.message
-                : "The video details could not be loaded.";
-            setError(message);
-            navigate({ view: "BROWSE_LIBRARY" });
-          })
-          .finally(() => {
-            setOpeningVideoPath(null);
-          });
+    if (projectsQuery.isSuccess && !activeProject) {
+      if (projects.length === 0) {
+        navigate({ view: "SELECT_LIBRARY" });
+      } else {
+        const savedPath = window.localStorage.getItem(activeProjectStorageKey);
+        const matched = projects.find((p) => p.path === savedPath) || projects[0]!;
+        setActiveProject(matched);
+        window.localStorage.setItem(activeProjectStorageKey, matched.path);
       }
     }
-  }, [activeRoute, activeRootPath, scanResult, videoDetail]);
+  }, [projectsQuery.isSuccess, projects, activeProject, navigate]);
 
-  const handleRescanLibrary = useCallback(async (): Promise<void> => {
-    if (!activeRootPath) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const result = await scanLibrary(activeRootPath);
-      setScanResult(result);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeRootPath]);
+  const handleSelectProject = useCallback(
+    (proj: ProjectInfo) => {
+      setActiveProject(proj);
+      window.localStorage.setItem(activeProjectStorageKey, proj.path);
+      navigate({ view: "BROWSE_LIBRARY" });
+    },
+    [navigate]
+  );
 
-  const handleSelectVideo = useCallback((video: ScannedVideo): void => {
-    setSelectedVideo(video);
-    navigate({ view: "VIEW_VIDEO", path: video.relativePath });
-  }, []);
+  const handleProjectCreated = useCallback(
+    (newProj: ProjectInfo) => {
+      handleSelectProject(newProj);
+    },
+    [handleSelectProject]
+  );
 
-  function handleUpdateVideoDetail(updatedVideo: VideoDetailType): void {
-    setVideoDetail(updatedVideo);
+  const handleRescanLibrary = useCallback(() => {
+    scanQuery.refetch();
+  }, [scanQuery]);
 
-    if (scanResult && Array.isArray(scanResult.videos)) {
-      const updatedVideos = scanResult.videos.map((v) => {
-        if (v.relativePath === updatedVideo.relativePath) {
-          return {
-            ...v,
-            metadata: updatedVideo.metadata,
-            clipsMetadataPath: updatedVideo.clipsMetadataPath || `${updatedVideo.relativePath}/clips.json`,
-            clips: (updatedVideo.clips || []).map((c) => ({
-              mediaPath: c.mediaPath,
-              metadataPath: c.metadataPath,
-            })),
-          };
-        }
-        return v;
-      });
-      setScanResult({
-        ...scanResult,
-        videos: updatedVideos,
-      });
-    }
-  }
+  const handleSelectVideo = useCallback(
+    (video: ScannedVideo): void => {
+      navigate({ view: "VIEW_VIDEO", path: video.relativePath });
+    },
+    [navigate]
+  );
 
-  const isBusy = isLoading || openingVideoPath !== null;
+  const isBusy =
+    projectsQuery.isLoading ||
+    scanQuery.isLoading ||
+    videoDetailQuery.isLoading ||
+    deleteVideoMutation.isPending;
 
   // ─── Computed values for layout ───────────────────────────────────────────
 
   const totalClips = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return 0;
-    return scanResult.videos.reduce((sum, v) => sum + (Array.isArray(v.clips) ? v.clips.length : 0), 0);
+    return scanResult.videos.reduce(
+      (sum, v) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
+      0
+    );
   }, [scanResult?.videos]);
 
-  // Breadcrumb for video detail view
   const breadcrumbItems = useMemo<BreadcrumbItem[]>(() => {
     if (activeRoute.view !== "VIEW_VIDEO") return [];
 
@@ -335,11 +242,12 @@ export function App() {
       { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
       { label: videoName },
     ];
-  }, [activeRoute.view, videoDetail]);
+  }, [activeRoute.view, videoDetail, navigate]);
+
 
   // ─── Render: Onboarding (fullscreen, no shell) ───────────────────────────
 
-  if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isLoading)) {
+  if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isBusy)) {
     return (
       <main className="rv-app-onboarding">
         <Suspense fallback={<div className="rv-app-loading">Loading…</div>}>
@@ -398,9 +306,9 @@ export function App() {
                   videos={scanResult.videos || []}
                   totalVideos={(scanResult.videos || []).length}
                   onSelectVideo={handleSelectVideo}
-                  isLoading={isLoading}
-                  openingVideoPath={openingVideoPath}
-                  error={error}
+                  isLoading={scanQuery.isLoading}
+                  openingVideoPath={videoDetailQuery.isFetching ? activeVideoPath : null}
+                  error={scanQuery.error ? (scanQuery.error as Error).message : null}
                   libraryConfig={libraryConfig}
                   onRescan={handleRescanLibrary}
                 />
@@ -419,17 +327,8 @@ export function App() {
                   rootPath={activeRootPath!}
                   libraryConfig={libraryConfig}
                   onImportSuccess={async () => {
-                    setIsLoading(true);
-                    try {
-                      const result = await scanLibrary(activeRootPath!);
-                      setScanResult(result);
-                      navigate({ view: "BROWSE_LIBRARY" });
-                    } catch (cause) {
-                      setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");
-                      navigate({ view: "BROWSE_LIBRARY" });
-                    } finally {
-                      setIsLoading(false);
-                    }
+                    await scanQuery.refetch();
+                    navigate({ view: "BROWSE_LIBRARY" });
                   }}
                   onBack={() => {
                     navigate({ view: "BROWSE_LIBRARY" });
@@ -455,20 +354,17 @@ export function App() {
                   rootPath={activeRootPath!}
                   video={videoDetail}
                   globalTags={globalTags}
-                  onUpdateVideoDetail={handleUpdateVideoDetail}
+                  onUpdateVideoDetail={() => {
+                    videoDetailQuery.refetch();
+                    scanQuery.refetch();
+                  }}
                   onDeleteVideo={async () => {
-                    setIsLoading(true);
-                    setSelectedVideo(null);
-                    setVideoDetail(null);
-                    try {
-                      const result = await scanLibrary(activeRootPath!);
-                      setScanResult(result);
+                    if (videoDetail) {
+                      await deleteVideoMutation.mutateAsync({
+                        rootPath: activeRootPath!,
+                        videoRelativePath: videoDetail.relativePath,
+                      });
                       navigate({ view: "BROWSE_LIBRARY" });
-                    } catch (cause) {
-                      setError(cause instanceof ApiError ? cause.message : "Failed to scan library.");
-                      navigate({ view: "BROWSE_LIBRARY" });
-                    } finally {
-                      setIsLoading(false);
                     }
                   }}
                   libraryConfig={libraryConfig}
@@ -487,7 +383,9 @@ export function App() {
                 <Settings
                   videoLibraryPath={activeRootPath ?? ""}
                   libraryConfig={libraryConfig}
-                  onUpdateLibraryConfig={setLibraryConfig}
+                  onUpdateLibraryConfig={() => {
+                    configQuery.refetch();
+                  }}
                 />
               </div>
             )}

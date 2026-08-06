@@ -14,6 +14,7 @@ import {
   Rows4,
   Square,
   X,
+  Pencil,
 } from "lucide-react";
 import type {
   ScannedVideo,
@@ -26,6 +27,10 @@ import {
 import { showTitleInListKey, showTitleInBoardKey } from "../settings/Settings";
 import { VirtualGrid } from "../../components/ui/VirtualGrid";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { Dialog } from "../../components/ui/Dialog";
+import { Input } from "../../components/ui/Input";
+import { Button } from "../../components/ui/Button";
+import { putVideoMetadata } from "../../lib/api";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -183,6 +188,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   isOpening,
   disabled,
   onSelect,
+  onRename,
   viewMode = "details",
   cardIndex = 0,
   isFocused = false,
@@ -195,6 +201,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   isOpening: boolean;
   disabled: boolean;
   onSelect(video: ScannedVideo): void;
+  onRename?(video: ScannedVideo): void;
   viewMode?: "details" | "moodboard";
   cardIndex?: number;
   isFocused?: boolean;
@@ -318,9 +325,25 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
           {isMoodboard && (
             <div className="rv-video-card-hover-overlay">
               {showTitleInBoard && (
-                <p className="rv-video-card-title" style={{ fontSize: "var(--text-body-sm)" }}>
-                  {getVideoDisplayTitle(video)}
-                </p>
+                <div className="flex items-center justify-between gap-1 group/title">
+                  <p className="rv-video-card-title truncate" style={{ fontSize: "var(--text-body-sm)" }}>
+                    {getVideoDisplayTitle(video)}
+                  </p>
+                  {onRename && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        onRename(video);
+                      }}
+                      className="opacity-0 group-hover/title:opacity-100 p-1 rounded hover:bg-white/10 text-white/40 hover:text-amber-400 transition"
+                      title="Rename video"
+                    >
+                      <Pencil style={{ width: "12px", height: "12px" }} />
+                    </button>
+                  )}
+                </div>
               )}
 
               {(artist || rating > 0 || tags.length > 0) && (
@@ -359,7 +382,23 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
         {!isMoodboard && (
           <div className="rv-video-card-body">
             {showTitleInList && (
-              <p className="rv-video-card-title">{getVideoDisplayTitle(video)}</p>
+              <div className="flex items-center justify-between gap-1 group/title">
+                <p className="rv-video-card-title truncate">{getVideoDisplayTitle(video)}</p>
+                {onRename && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onRename(video);
+                    }}
+                    className="opacity-0 group-hover/title:opacity-100 p-1 rounded hover:bg-white/10 text-white/40 hover:text-amber-400 transition"
+                    title="Rename video"
+                  >
+                    <Pencil style={{ width: "12px", height: "12px" }} />
+                  </button>
+                )}
+              </div>
             )}
 
             {/* Tags */}
@@ -628,6 +667,40 @@ export function VideoList({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [processedVideos, focusedIndex, searchInput, density, onSelectVideo]);
 
+  // ── Video Rename state ──────────────────────────────────────────────────
+  const [renamingVideo, setRenamingVideo] = useState<ScannedVideo | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+  const [isSavingRename, setIsSavingRename] = useState(false);
+
+  const handleOpenRename = useCallback((video: ScannedVideo) => {
+    setRenamingVideo(video);
+    setRenameInput(getVideoDisplayTitle(video));
+  }, []);
+
+  const handleSaveRename = async () => {
+    if (!renamingVideo || !renameInput.trim()) return;
+    setIsSavingRename(true);
+    try {
+      const updatedMeta = {
+        ...(renamingVideo.metadata || {}),
+        title: renameInput.trim(),
+      };
+      await putVideoMetadata({
+        rootPath,
+        videoRelativePath: renamingVideo.relativePath,
+        metadata: updatedMeta,
+      });
+      setRenamingVideo(null);
+      if (onRescan) {
+        onRescan();
+      }
+    } catch {
+      // Keep open on error
+    } finally {
+      setIsSavingRename(false);
+    }
+  };
+
   // ── Render ──────────────────────────────────────────────────────────────
 
   const renderCard = useCallback(
@@ -645,6 +718,7 @@ export function VideoList({
           isOpening={openingVideoPath === video.relativePath}
           disabled={openingVideoPath !== null}
           onSelect={onSelectVideo}
+          onRename={handleOpenRename}
           libraryConfig={libraryConfig}
           showTitleInList={showTitleInList}
           showTitleInBoard={showTitleInBoard}
@@ -658,6 +732,7 @@ export function VideoList({
       focusedIndex,
       openingVideoPath,
       onSelectVideo,
+      handleOpenRename,
       libraryConfig,
       showTitleInList,
       showTitleInBoard,
@@ -910,6 +985,41 @@ export function VideoList({
           Showing {processedVideos.length} of {totalVideoCount} videos
         </p>
       )}
+
+      {/* ── Rename Video Modal ──────────────────────────────────────────── */}
+      <Dialog
+        open={Boolean(renamingVideo)}
+        onClose={() => setRenamingVideo(null)}
+        title="Rename Video"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-[var(--color-text-secondary)] font-mono truncate">
+            Target: {renamingVideo?.relativePath}
+          </p>
+          <Input
+            label="Video Title"
+            value={renameInput}
+            onChange={(e) => setRenameInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSaveRename();
+            }}
+            placeholder="Enter custom title..."
+            autoFocus
+          />
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={() => setRenamingVideo(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleSaveRename}
+              disabled={isSavingRename || !renameInput.trim()}
+            >
+              {isSavingRename ? "Saving..." : "Save Title"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

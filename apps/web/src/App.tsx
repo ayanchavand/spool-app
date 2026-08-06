@@ -3,6 +3,7 @@ import { useState, useEffect, lazy, Suspense, useMemo, useCallback } from "react
 import type {
   ScanLibraryResponse,
   ScannedVideo,
+  ScannedClip,
   VideoDetail as VideoDetailType,
   LibraryConfig,
   JsonObject,
@@ -172,10 +173,10 @@ function AppContent() {
   const globalTags = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return [];
     const set = new Set<string>();
-    scanResult.videos.forEach((v) => {
+    scanResult.videos.forEach((v: ScannedVideo) => {
       extractTags(v.metadata).forEach((t) => set.add(t));
       if (Array.isArray(v.clips)) {
-        v.clips.forEach((c) => {
+        v.clips.forEach((c: ScannedClip) => {
           extractTags(c.metadata).forEach((t) => set.add(t));
         });
       }
@@ -220,7 +221,7 @@ function AppContent() {
         navigate({ view: "SELECT_LIBRARY" });
       } else {
         const savedPath = window.localStorage.getItem(activeProjectStorageKey);
-        const matched = projects.find((p) => p.path === savedPath) || projects[0]!;
+        const matched = projects.find((p: ProjectInfo) => p.path === savedPath) || projects[0]!;
         setActiveProject(matched);
         window.localStorage.setItem(activeProjectStorageKey, matched.path);
       }
@@ -266,7 +267,7 @@ function AppContent() {
   const totalClips = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return 0;
     return scanResult.videos.reduce(
-      (sum, v) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
+      (sum: number, v: ScannedVideo) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
       0
     );
   }, [scanResult?.videos]);

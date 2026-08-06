@@ -64,7 +64,7 @@ export function Stats({ rootPath }: StatsProps) {
   const categorySegmentData = useMemo(() => {
     if (!stats || !stats.categories || stats.totalSizeBytes === 0) return [];
     const fallbackColor = categoryColors["Other"]!;
-    return stats.categories.map((cat) => {
+    return stats.categories.map((cat: { category: string; count: number; sizeBytes: number }) => {
       const percentage = (cat.sizeBytes / stats.totalSizeBytes) * 100;
       const color = categoryColors[cat.category] ?? fallbackColor;
       return {
@@ -257,7 +257,7 @@ export function Stats({ rootPath }: StatsProps) {
 
         {/* Segmented Stacked Bar */}
         <div className="h-4 w-full bg-[var(--surface-0)] rounded-full overflow-hidden flex p-0.5 border border-[var(--border-subtle)]">
-          {categorySegmentData.map((cat, idx) => (
+          {categorySegmentData.map((cat: any, idx: number) => (
             <div
               key={idx}
               className="h-full transition-all hover:brightness-125 relative group"
@@ -272,7 +272,7 @@ export function Stats({ rootPath }: StatsProps) {
 
         {/* Legend pills */}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
-          {categorySegmentData.map((cat, idx) => (
+          {categorySegmentData.map((cat: any, idx: number) => (
             <div key={idx} className="flex items-center gap-2 text-xs">
               <span
                 className="w-2.5 h-2.5 rounded-full"
@@ -304,7 +304,7 @@ export function Stats({ rootPath }: StatsProps) {
           </div>
 
           <div className="space-y-3">
-            {categorySegmentData.map((cat, idx) => (
+            {categorySegmentData.map((cat: any, idx: number) => (
               <div
                 key={idx}
                 className="p-3.5 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all space-y-2"
@@ -358,7 +358,7 @@ export function Stats({ rootPath }: StatsProps) {
           </div>
 
           <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1 no-scrollbar">
-            {stats.extensions.map((ext, idx) => {
+            {stats.extensions.map((ext: { extension: string; count: number; sizeBytes: number }, idx: number) => {
               const extPercentage = stats.totalSizeBytes > 0 ? (ext.sizeBytes / stats.totalSizeBytes) * 100 : 0;
               return (
                 <div
@@ -400,7 +400,7 @@ export function Stats({ rootPath }: StatsProps) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {stats.largestVideos.map((video, idx) => (
+            {stats.largestVideos.map((video: { relativePath: string; title: string; sizeBytes: number; clipCount: number }, idx: number) => (
               <div
                 key={idx}
                 onClick={() => navigate({ view: "VIEW_VIDEO", path: video.relativePath })}

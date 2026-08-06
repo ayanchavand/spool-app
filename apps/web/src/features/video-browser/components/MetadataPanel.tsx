@@ -53,6 +53,7 @@ export function MetadataPanel({
   }, [libraryConfig, isMainVideo]);
 
   // Form State
+  const [title, setTitle] = useState<string>('');
   const [tags, setTags] = useState<string[]>([]);
   const [artist, setArtist] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -82,6 +83,7 @@ export function MetadataPanel({
   useEffect(() => {
     isInitialMount.current = true;
     const meta = currentMetadata;
+    setTitle(String(meta?.title ?? ''));
     setTags(extractTags(meta));
     setArtist(String(meta?.artist ?? ''));
     setNotes(String(meta?.notes ?? ''));
@@ -109,7 +111,8 @@ export function MetadataPanel({
     newArtist = artist,
     newNotes = notes,
     newRating = rating,
-    newStructured = structuredFields
+    newStructured = structuredFields,
+    newTitle = title
   ) => {
     setSaveStatus('saving');
     setErrorMessage(null);
@@ -126,6 +129,9 @@ export function MetadataPanel({
     else delete newMeta.rating;
 
     if (isMainVideo) {
+      if (newTitle && newTitle.trim()) newMeta.title = newTitle.trim();
+      else delete newMeta.title;
+
       if (newArtist) newMeta.artist = newArtist;
       else delete newMeta.artist;
     }
@@ -188,7 +194,8 @@ export function MetadataPanel({
     nextArtist = artist,
     nextNotes = notes,
     nextRating = rating,
-    nextStructured = structuredFields
+    nextStructured = structuredFields,
+    nextTitle = title
   ) => {
     if (isInitialMount.current) {
       isInitialMount.current = false;
@@ -201,7 +208,7 @@ export function MetadataPanel({
 
     setSaveStatus('saving');
     debounceTimerRef.current = setTimeout(() => {
-      saveMetadata(nextTags, nextArtist, nextNotes, nextRating, nextStructured);
+      saveMetadata(nextTags, nextArtist, nextNotes, nextRating, nextStructured, nextTitle);
     }, 700);
   };
 
@@ -278,6 +285,19 @@ export function MetadataPanel({
       )}
 
       <div className="space-y-4">
+        {/* Video Title (Video Level Only) */}
+        {isMainVideo && (
+          <Input
+            label="Video Title"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              triggerAutoSave(tags, artist, notes, rating, structuredFields, e.target.value);
+            }}
+            placeholder="Custom title for this video reference..."
+          />
+        )}
+
         {/* Rating */}
         <div className="space-y-1">
           <label className="rv-label">Rating</label>

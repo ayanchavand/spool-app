@@ -96,7 +96,7 @@ export function useUpdateVideoMetadata(rootPath: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (req: PutVideoMetadataRequest) => putVideoMetadata(req),
-    onSuccess: (_, variables) => {
+    onSuccess: (_: unknown, variables: PutVideoMetadataRequest) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.videoDetail(rootPath, variables.videoRelativePath),
       });

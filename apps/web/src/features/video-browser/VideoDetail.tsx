@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VideoDetail as VideoDetailType, LibraryConfig } from '@reference-vault/shared';
-import { getVideoDetail } from '../../lib/api';
 import { VideoPlayer } from './components/VideoPlayer';
 import { MetadataPanel } from './components/MetadataPanel';
 import { ClipTimeline } from './components/ClipTimeline';
 import { ClipCard } from './components/ClipCard';
 import { SplitPlanEditor } from './components/SplitPlanEditor';
-import { Scissors, Film, PlayCircle, ArrowLeft } from 'lucide-react';
+import { Scissors, Film, PlayCircle, ArrowLeft, Pencil, Check, X } from 'lucide-react';
+import { getVideoDetail, putVideoMetadata } from '../../lib/api';
 
 interface VideoDetailProps {
   rootPath: string;
@@ -36,6 +36,11 @@ export function VideoDetail({
 
   const [selectedMediaPath, setSelectedMediaPath] = useState(video.mainVideoPath);
   const [isEditingSegments, setIsEditingSegments] = useState(false);
+
+  // Inline Title Editing state
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [editedTitle, setEditedTitle] = useState('');
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -67,6 +72,36 @@ export function VideoDetail({
       ? video.metadata.title.trim()
       : video.relativePath.split('/').pop() || video.relativePath;
 
+  const handleStartRename = () => {
+    setEditedTitle(videoDisplayTitle);
+    setIsEditingTitle(true);
+  };
+
+  const handleSaveRename = async () => {
+    if (!editedTitle.trim()) return;
+    setIsSavingTitle(true);
+    try {
+      const updatedMeta = {
+        ...(video.metadata || {}),
+        title: editedTitle.trim(),
+      };
+      const response = await putVideoMetadata({
+        rootPath,
+        videoRelativePath: video.relativePath,
+        metadata: updatedMeta,
+      });
+      onUpdateVideoDetail({
+        ...video,
+        metadata: response.metadata,
+      });
+      setIsEditingTitle(false);
+    } catch {
+      // Keep edit mode open on error
+    } finally {
+      setIsSavingTitle(false);
+    }
+  };
+
   const isMainPlaying = selectedMediaPath === video.mainVideoPath;
 
   const handleSeek = (seconds: number) => {
@@ -93,13 +128,58 @@ export function VideoDetail({
           )}
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.8)] animate-pulse" />
-            <div className="min-w-0">
-              <span className="font-mono text-[0.62rem] uppercase tracking-widest text-amber-400 font-semibold">
-                Library / Video Detail
-              </span>
-              <h1 className="text-lg font-bold text-white truncate max-w-xl">
-                {videoDisplayTitle}
-              </h1>
+            <div className="min-w-0 flex items-center gap-2">
+              <div>
+                <span className="font-mono text-[0.62rem] uppercase tracking-widest text-amber-400 font-semibold">
+                  Library / Video Detail
+                </span>
+                {isEditingTitle ? (
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <input
+                      type="text"
+                      value={editedTitle}
+                      onChange={(e) => setEditedTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveRename();
+                        if (e.key === 'Escape') setIsEditingTitle(false);
+                      }}
+                      className="bg-white/[0.08] border border-amber-400/50 rounded-lg px-2 py-0.5 text-sm font-semibold text-white focus:outline-none focus:ring-1 focus:ring-amber-400"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveRename}
+                      disabled={isSavingTitle}
+                      className="p-1 rounded-lg bg-amber-400 text-black hover:bg-amber-300 transition"
+                      title="Save name"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingTitle(false)}
+                      className="p-1 rounded-lg bg-white/10 text-white/70 hover:text-white transition"
+                      title="Cancel"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-lg font-bold text-white truncate max-w-xl">
+                      {videoDisplayTitle}
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={handleStartRename}
+                      className="p-1 rounded-md text-white/40 hover:text-amber-400 hover:bg-white/[0.06] transition"
+                      title="Rename Video"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

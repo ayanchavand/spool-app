@@ -1430,3 +1430,56 @@ button, input, textarea, select {
   animation: rv-card-in var(--duration-slow) var(--ease-out) both;
   animation-delay: calc(var(--stagger-index, 0) * var(--stagger-delay));
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FOCUS / SENSORY BLUR MODE (.rv-focus-blur-enabled)
+   Applied globally across all media viewing grids & cards when enabled in Settings
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+html.rv-focus-blur-enabled .rv-video-card-thumb,
+html.rv-focus-blur-enabled .rv-video-card-thumb img,
+html.rv-focus-blur-enabled .rv-video-card-thumb video,
+html.rv-focus-blur-enabled .rv-video-card-thumb canvas,
+html.rv-focus-blur-enabled .group img,
+html.rv-focus-blur-enabled .group video,
+html.rv-focus-blur-enabled .rv-clip-card-thumb img,
+.rv-focus-blur-enabled .rv-video-card-thumb,
+.rv-focus-blur-enabled .rv-video-card-thumb img,
+.rv-focus-blur-enabled .rv-video-card-thumb video,
+.rv-focus-blur-enabled .rv-video-card-thumb canvas,
+.rv-focus-blur-enabled .group img,
+.rv-focus-blur-enabled .group video,
+.rv-focus-blur-enabled .rv-clip-card-thumb img {
+  filter: blur(16px) brightness(0.65) !important;
+  transition: filter 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: filter, transform;
+}
+
+html.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb,
+html.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb img,
+html.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb video,
+html.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb canvas,
+html.rv-focus-blur-enabled .rv-video-card:focus-within .rv-video-card-thumb,
+html.rv-focus-blur-enabled .rv-video-card:focus-within .rv-video-card-thumb img,
+html.rv-focus-blur-enabled .rv-card-focused .rv-video-card-thumb,
+html.rv-focus-blur-enabled .rv-card-focused .rv-video-card-thumb img,
+html.rv-focus-blur-enabled .group:hover img,
+html.rv-focus-blur-enabled .group:hover video,
+html.rv-focus-blur-enabled .group:focus-within img,
+html.rv-focus-blur-enabled .rv-clip-card:hover .rv-clip-card-thumb img,
+html.rv-focus-blur-enabled .rv-clip-card:focus-within .rv-clip-card-thumb img,
+.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb,
+.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb img,
+.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb video,
+.rv-focus-blur-enabled .rv-video-card:hover .rv-video-card-thumb canvas,
+.rv-focus-blur-enabled .rv-video-card:focus-within .rv-video-card-thumb,
+.rv-focus-blur-enabled .rv-video-card:focus-within .rv-video-card-thumb img,
+.rv-focus-blur-enabled .rv-card-focused .rv-video-card-thumb,
+.rv-focus-blur-enabled .rv-card-focused .rv-video-card-thumb img,
+.rv-focus-blur-enabled .group:hover img,
+.rv-focus-blur-enabled .group:hover video,
+.rv-focus-blur-enabled .group:focus-within img,
+.rv-focus-blur-enabled .rv-clip-card:hover .rv-clip-card-thumb img,
+.rv-focus-blur-enabled .rv-clip-card:focus-within .rv-clip-card-thumb img {
+  filter: blur(0px) brightness(1) !important;
+}

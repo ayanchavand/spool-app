@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders, Play } from "lucide-react";
+import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders, Play, EyeOff } from "lucide-react";
 import { ApiError, putLibraryConfig } from "../../lib/api";
 import { Button, Input, Badge, Card, IconButton } from "../../components/ui";
 import type { LibraryConfig, LibraryConfigField } from "@reference-vault/shared";
@@ -7,6 +7,7 @@ import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/ty
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
+export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 
 interface SettingsProps {
   videoLibraryPath: string;
@@ -163,6 +164,18 @@ export function Settings({
     const next = !showTitleInBoard;
     setShowTitleInBoard(next);
     localStorage.setItem(showTitleInBoardKey, String(next));
+  }
+
+  const [focusBlurEnabled, setFocusBlurEnabled] = useState(
+    () => localStorage.getItem(focusBlurEnabledKey) === "true"
+  );
+
+  function handleToggleFocusBlur(): void {
+    const next = !focusBlurEnabled;
+    setFocusBlurEnabled(next);
+    localStorage.setItem(focusBlurEnabledKey, String(next));
+    window.dispatchEvent(new Event("storage"));
+    window.dispatchEvent(new CustomEvent("focus-blur-changed", { detail: next }));
   }
 
   // ── Hover delay preference ──────────────────────────────────────────
@@ -484,6 +497,29 @@ export function Settings({
               className="font-mono text-xs"
             >
               {showTitleInBoard ? "Enabled" : "Disabled"}
+            </Button>
+          </div>
+
+          <div className="border-t border-white/10" />
+
+          <div className="flex items-center justify-between gap-4 py-1">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-bold text-white flex items-center gap-2">
+                <EyeOff className="h-4 w-4 text-amber-400" />
+                Focus Mode (Blur media thumbnails)
+              </p>
+              <p className="text-xs font-mono text-white/40">
+                Blur video and clip thumbnails across the entire app until hovered to reduce visual stimulation.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant={focusBlurEnabled ? "primary" : "secondary"}
+              size="sm"
+              onClick={handleToggleFocusBlur}
+              className="font-mono text-xs"
+            >
+              {focusBlurEnabled ? "Enabled" : "Disabled"}
             </Button>
           </div>
         </div>

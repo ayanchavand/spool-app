@@ -861,52 +861,6 @@ export function VideoList({
         </div>
       )}
 
-      {/* ── Featured Row for Top Rated Videos ────────────────────────────────── */}
-      {!searchQuery && videos.some((v) => Number(v.metadata?.rating) >= 4) && (
-        <div className="flex flex-col gap-3 p-4 rounded-2xl border border-amber-400/20 bg-gradient-to-r from-amber-500/5 via-purple-500/5 to-cyan-500/5 backdrop-blur-md">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs uppercase tracking-widest text-amber-400 font-bold flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
-              ★ Featured Top References
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {videos
-              .filter((v) => Number(v.metadata?.rating) >= 4)
-              .slice(0, 3)
-              .map((video) => (
-                <div
-                  key={`featured-${video.relativePath}`}
-                  onClick={() => onSelectVideo(video)}
-                  className="group relative flex items-center gap-3 p-2.5 rounded-xl border border-amber-400/30 bg-[#121419]/80 hover:border-amber-400 hover:shadow-[0_0_20px_rgba(245,158,11,0.25)] transition-all cursor-pointer overflow-hidden"
-                >
-                  <div className="h-14 w-20 rounded-lg overflow-hidden bg-black/60 shrink-0 relative">
-                    <img
-                      src={
-                        video.thumbnailPath
-                          ? `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(video.thumbnailPath)}`
-                          : `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(video.mainVideoPath)}`
-                      }
-                      alt=""
-                      className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-xs text-white truncate group-hover:text-amber-300 transition-colors">
-                      {getVideoDisplayTitle(video)}
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-amber-400 text-xs">{"★".repeat(Number(video.metadata?.rating || 0))}</span>
-                      <span className="text-[10px] font-mono text-white/40">{video.clips.length} clips</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
-
       {/* ── Error ───────────────────────────────────────────────────────── */}
       {error && (
         <p role="alert" className="rv-error-banner mb-4">

@@ -40,6 +40,7 @@ import { CommandPalette } from "./components/CommandPalette";
 const Settings = lazy(() =>
   import("./features/settings/Settings").then((m) => ({ default: m.Settings }))
 );
+import { focusBlurEnabledKey } from "./features/settings/Settings";
 const TagBrowser = lazy(() =>
   import("./features/tag-browser/TagBrowser").then((m) => ({ default: m.TagBrowser }))
 );
@@ -142,6 +143,31 @@ function AppContent() {
   // Sidebar + Command Palette state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Global Focus Blur Mode
+  const [focusBlurEnabled, setFocusBlurEnabled] = useState(
+    () => localStorage.getItem(focusBlurEnabledKey) === "true"
+  );
+
+  useEffect(() => {
+    function updateFocusBlur() {
+      const enabled = localStorage.getItem(focusBlurEnabledKey) === "true";
+      setFocusBlurEnabled(enabled);
+      if (enabled) {
+        document.documentElement.classList.add("rv-focus-blur-enabled");
+      } else {
+        document.documentElement.classList.remove("rv-focus-blur-enabled");
+      }
+    }
+
+    updateFocusBlur();
+    window.addEventListener("storage", updateFocusBlur);
+    window.addEventListener("focus-blur-changed", updateFocusBlur);
+    return () => {
+      window.removeEventListener("storage", updateFocusBlur);
+      window.removeEventListener("focus-blur-changed", updateFocusBlur);
+    };
+  }, []);
 
   const globalTags = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return [];
@@ -312,7 +338,7 @@ function AppContent() {
   // ─── Render: Main App Shell ───────────────────────────────────────────────
 
   return (
-    <div className="rv-app-shell">
+    <div className={`rv-app-shell ${focusBlurEnabled ? "rv-focus-blur-enabled" : ""}`}>
       {/* Global loading bar */}
       <LoadingBar visible={isBusy} />
 

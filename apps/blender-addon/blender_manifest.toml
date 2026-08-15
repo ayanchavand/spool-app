@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "reference_vault"
+version = "1.0.0"
+name = "Reference Vault Integration"
+tagline = "Seamlessly search, preview, and load Reference Vault media inside Blender"
+maintainer = "Reference Vault Team"
+type = "add-on"
+
+website = "https://github.com/your-username/reference-vault"
+tags = ["3D View", "Animation", "Image", "Sequencer"]
+
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]

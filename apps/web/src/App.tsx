@@ -32,7 +32,9 @@ import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
 import { LoadingBar } from "./components/ui/LoadingBar";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
-import { ToastProvider } from "./components/ui/ToastProvider";
+import { ToastProvider, useToast } from "./components/ui/ToastProvider";
+import { ThemeProvider } from "./lib/themeContext";
+import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
 
 // Command palette (Wave 1)
 import { CommandPalette } from "./components/CommandPalette";
@@ -41,7 +43,7 @@ import { CommandPalette } from "./components/CommandPalette";
 const Settings = lazy(() =>
   import("./features/settings/Settings").then((m) => ({ default: m.Settings }))
 );
-import { focusBlurEnabledKey } from "./features/settings/Settings";
+const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 const TagBrowser = lazy(() =>
   import("./features/tag-browser/TagBrowser").then((m) => ({ default: m.TagBrowser }))
 );
@@ -118,6 +120,7 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
 // ─── Main App Content Component ──────────────────────────────────────────────
 
 function AppContent() {
+  const { showToast } = useToast();
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
@@ -244,6 +247,15 @@ function AppContent() {
     [handleSelectProject]
   );
 
+  const handleProjectRenamed = useCallback(
+    (newProj: ProjectInfo) => {
+      setActiveProject(newProj);
+      window.localStorage.setItem(activeProjectStorageKey, newProj.path);
+      projectsQuery.refetch();
+    },
+    [projectsQuery]
+  );
+
   const handleRescanLibrary = useCallback(() => {
     scanQuery.refetch();
   }, [scanQuery]);
@@ -339,11 +351,23 @@ function AppContent() {
   // ─── Render: Main App Shell ───────────────────────────────────────────────
 
   return (
-    <div className={`rv-app-shell ${focusBlurEnabled ? "rv-focus-blur-enabled" : ""}`}>
+    <div
+      className={focusBlurEnabled ? "rv-focus-blur-enabled" : ""}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        height: "100vh",
+        width: "100vw",
+        overflow: "hidden",
+        background: "var(--surface-0)",
+        color: "var(--text-primary)",
+        fontFamily: "var(--font-sans)",
+      }}
+    >
       {/* Global loading bar */}
       <LoadingBar visible={isBusy} />
 
-      {/* Toolbar (top bar) */}
+      {/* Toolbar */}
       <Toolbar
         isBusy={isBusy}
         projects={projects}
@@ -364,9 +388,9 @@ function AppContent() {
         }
       />
 
-      {/* Body: Sidebar + Main Content */}
-      <div className="rv-app-body">
-        {/* Sidebar (desktop only — hidden on mobile via CSS class) */}
+      {/* Body: Sidebar + Main */}
+      <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+        {/* Sidebar */}
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
@@ -374,8 +398,20 @@ function AppContent() {
           hasActiveProject={!!activeRootPath}
         />
 
-        {/* Main content area wrapped with Error Boundary */}
-        <main className="rv-app-main">
+        {/* Main content */}
+        <main
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflowY: "auto",
+            overflowX: "hidden",
+            padding: "var(--space-5) var(--space-6) var(--space-10)",
+            background: "var(--surface-0)",
+            /* Subtle dot grid for depth */
+            backgroundImage: "radial-gradient(circle, rgba(120, 130, 220, 0.06) 1px, transparent 1px)",
+            backgroundSize: "24px 24px",
+          }}
+        >
           <ErrorBoundary fallbackTitle="Error loading view">
             <Suspense fallback={<ViewSkeleton view={activeRoute.view} />}>
 
@@ -462,10 +498,12 @@ function AppContent() {
                 <div className="rv-view-enter">
                   <Settings
                     videoLibraryPath={activeRootPath ?? ""}
+                    activeProject={activeProject}
                     libraryConfig={libraryConfig}
                     onUpdateLibraryConfig={() => {
                       configQuery.refetch();
                     }}
+                    onProjectRenamed={handleProjectRenamed}
                   />
                 </div>
               )}
@@ -474,14 +512,14 @@ function AppContent() {
         </main>
       </div>
 
-      {/* Status Bar (desktop only — hidden on mobile via CSS class) */}
+      {/* Status Bar */}
       <StatusBar
         videoCount={scanResult?.videos?.length ?? 0}
         clipCount={totalClips}
       />
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="rv-mobile-tabbar sm:hidden">
+      <nav className="rv-mobile-tabbar sm:hidden" aria-label="Main navigation">
         {mobileTabItems.map((item) => {
           const isDisabled = item.requiresProject && !activeRootPath;
           const active = isMobileTabActive(activeRoute.view, item.view);
@@ -493,9 +531,27 @@ function AppContent() {
               disabled={isDisabled}
               onClick={() => navigate({ view: item.view })}
               className={`rv-mobile-tab ${active ? "rv-mobile-tab-active" : ""}`}
+              aria-current={active ? "page" : undefined}
             >
-              <item.icon className="rv-mobile-tab-icon" />
-              <span>{item.label}</span>
+              {/* Active indicator line */}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: "25%",
+                    right: "25%",
+                    height: "2px",
+                    borderRadius: "0 0 var(--radius-full) var(--radius-full)",
+                    background: "var(--accent)",
+                  }}
+                />
+              )}
+              <item.icon className="rv-mobile-tab-icon" aria-hidden="true" />
+              <span style={{ fontSize: "10px", fontWeight: active ? 600 : 400 }}>
+                {item.label}
+              </span>
             </button>
           );
         })}
@@ -506,6 +562,24 @@ function AppContent() {
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
       />
+
+      {/* Global Drag & Drop Overlay */}
+      {activeRootPath && (
+        <GlobalDragOverlay
+          rootPath={activeRootPath}
+          libraryConfig={libraryConfig}
+          onImportSuccess={async () => {
+            await scanQuery.refetch();
+            configQuery.refetch();
+            showToast({
+              type: "success",
+              title: "🎉 Item Added to Library!",
+              message: "Your dragged media file has been successfully added and updated in your vault.",
+              duration: 5000,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -515,9 +589,12 @@ function AppContent() {
 export function App() {
   return (
     <ErrorBoundary fallbackTitle="Application Error">
-      <ToastProvider>
-        <AppContent />
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <div className="rv-ambient-mesh" aria-hidden="true" />
+          <AppContent />
+        </ToastProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

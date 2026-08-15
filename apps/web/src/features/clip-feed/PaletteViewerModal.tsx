@@ -212,7 +212,7 @@ export function PaletteViewerModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col w-full max-w-5xl max-h-[92vh] overflow-hidden rounded-3xl border border-white/15 bg-[#0D0F12] shadow-2xl"
+        className="relative flex flex-col w-full max-w-5xl max-h-[92vh] overflow-hidden rounded-3xl border border-white/15 bg-[var(--surface-1)] shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
@@ -506,7 +506,7 @@ export function PaletteViewerModal({
                       <div
                         key={idx}
                         onClick={() => copyToClipboard(formatted)}
-                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#14171D] shadow-md transition hover:-translate-y-1 hover:border-amber-400/50 hover:shadow-xl cursor-pointer"
+                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-3)] shadow-md transition hover:-translate-y-1 hover:border-amber-400/50 hover:shadow-xl cursor-pointer"
                       >
                         <div
                           className="h-20 w-full relative flex items-end justify-end p-2"
@@ -543,7 +543,7 @@ export function PaletteViewerModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-white/10 bg-[#12151B] px-6 py-4 font-mono text-xs">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-white/10 bg-[var(--surface-2)] px-6 py-4 font-mono text-xs">
           {copiedValue && (
             <span className="text-emerald-400 flex items-center gap-1.5 animate-pulse">
               <Check className="h-4 w-4" /> Copied "{copiedValue}" to clipboard!

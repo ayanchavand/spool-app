@@ -329,3 +329,83 @@ func TestPutClipMetadataNonExistentClip(t *testing.T) {
 	}
 }
 
+func TestDeleteMainVideoOnly(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// Create test video folder structure
+	vidDir := filepath.Join(tempDir, "refvault_videos", "test_video")
+	clipsDir := filepath.Join(vidDir, "clips")
+	_ = os.MkdirAll(clipsDir, 0755)
+
+	mainMP4 := filepath.Join(vidDir, "main.mp4")
+	clipMP4 := filepath.Join(clipsDir, "scene_01.mp4")
+	metaJSON := filepath.Join(vidDir, "metadata.json")
+
+	_ = os.WriteFile(mainMP4, []byte("fake mp4 main video data"), 0644)
+	_ = os.WriteFile(clipMP4, []byte("fake mp4 clip data"), 0644)
+	_ = os.WriteFile(metaJSON, []byte(`{"title":"Test Video"}`), 0644)
+
+	videoRel := "refvault_videos/test_video"
+
+	// Call POST /api/videos/delete with deleteMainVideoOnly: true
+	delBody, _ := json.Marshal(models.DeleteVideoRequest{
+		RootPath:            tempDir,
+		VideoRelativePath:   videoRel,
+		DeleteMainVideoOnly: true,
+	})
+	delReq := httptest.NewRequest("POST", "/api/videos/delete", bytes.NewBuffer(delBody))
+	delReq.Header.Set("Content-Type", "application/json")
+
+	delW := httptest.NewRecorder()
+	r.ServeHTTP(delW, delReq)
+
+	if delW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for deleteMainVideoOnly, got %d. Body: %s", delW.Code, delW.Body.String())
+	}
+
+	var delResp models.DeleteVideoResponse
+	_ = json.Unmarshal(delW.Body.Bytes(), &delResp)
+	if !delResp.Success || !delResp.DeletedMainVideoOnly {
+		t.Fatalf("Expected success=true and deletedMainVideoOnly=true, got %+v", delResp)
+	}
+
+	// Verify main.mp4 is gone
+	if _, err := os.Stat(mainMP4); !os.IsNotExist(err) {
+		t.Errorf("Expected main.mp4 to be deleted, but it still exists")
+	}
+
+	// Verify clip and metadata.json are still preserved
+	if _, err := os.Stat(clipMP4); os.IsNotExist(err) {
+		t.Errorf("Expected clip scene_01.mp4 to be preserved, but it was deleted")
+	}
+	if _, err := os.Stat(metaJSON); os.IsNotExist(err) {
+		t.Errorf("Expected metadata.json to be preserved, but it was deleted")
+	}
+
+	// Verify POST /api/videos/detail returns HasMainVideo = false
+	detailBody, _ := json.Marshal(models.GetVideoDetailRequest{
+		RootPath:          tempDir,
+		VideoRelativePath: videoRel,
+	})
+	detailReq := httptest.NewRequest("POST", "/api/videos/detail", bytes.NewBuffer(detailBody))
+	detailReq.Header.Set("Content-Type", "application/json")
+
+	detailW := httptest.NewRecorder()
+	r.ServeHTTP(detailW, detailReq)
+
+	if detailW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for video detail after deleting main video, got %d", detailW.Code)
+	}
+
+	var detailResp models.GetVideoDetailResponse
+	_ = json.Unmarshal(detailW.Body.Bytes(), &detailResp)
+
+	if detailResp.Video.HasMainVideo {
+		t.Errorf("Expected HasMainVideo to be false, got true")
+	}
+	if len(detailResp.Video.Clips) == 0 {
+		t.Errorf("Expected clips to be present in detail, got empty clips")
+	}
+}
+
+

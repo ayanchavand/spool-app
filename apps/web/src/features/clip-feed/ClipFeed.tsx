@@ -121,21 +121,36 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     return () => observer.disconnect();
   }, [feed.visibleLimit, feed.filteredItems.length, feed.loadMore]);
 
-  // ── Preload adjacent images ──
+  // ── Preload adjacent images (with cleanup + concurrency limit) ──
   useEffect(() => {
-    const upcoming = feed.filteredItems.slice(0, feed.visibleLimit + BATCH_INCREMENT);
-    upcoming.forEach((item) => {
+    const upcoming = feed.filteredItems.slice(feed.visibleLimit, feed.visibleLimit + BATCH_INCREMENT);
+    const preloadImages: HTMLImageElement[] = [];
+    const MAX_PRELOAD = 6;
+
+    upcoming.slice(0, MAX_PRELOAD).forEach((item) => {
       const url = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
       if (url && !feedAspectRatioCache.has(item.id)) {
-        const img = new Image();
+        const img = new window.Image();
         img.onload = () => {
           if (img.naturalWidth && img.naturalHeight) {
             feedAspectRatioCache.set(item.id, img.naturalWidth / img.naturalHeight);
           }
         };
+        img.onerror = () => {
+          console.warn('[ClipFeed] preload failed:', url);
+        };
         img.src = url;
+        preloadImages.push(img);
       }
     });
+
+    return () => {
+      preloadImages.forEach((img) => {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      });
+    };
   }, [feed.filteredItems, feed.visibleLimit]);
 
   // ── Handlers ──
@@ -303,6 +318,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                     feed.setVisibleLimit(INITIAL_BATCH_SIZE);
                   }}
                   onCopyPath={handleCopyPath}
+                  onOpenTagEditor={handleOpenTagEditor}
                 />
               ))}
             </div>
@@ -352,6 +368,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onDeleteRequest={(item) => setDeleteTarget(item)}
           onSelectTag={(tag) => feed.setSelectedTag(tag)}
           onSetPlaybackRate={setPlaybackRate}
+          onOpenTagEditor={handleOpenTagEditor}
         />
       )}
 

@@ -1,7 +1,25 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { PlayCircle, Gauge, Repeat, Camera, Keyboard } from 'lucide-react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
+import {
+  PlayCircle,
+  Pause,
+  Play,
+  Gauge,
+  Repeat,
+  Camera,
+  Keyboard,
+  PictureInPicture2,
+  Maximize,
+  Minimize,
+  Volume2,
+  VolumeX,
+  FastForward,
+  Rewind,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { captureFrame, ApiError } from '../../../lib/api';
 import { KeyboardHelp } from './KeyboardHelp';
+import { useToast } from '../../../components/ui/ToastProvider';
 
 interface VideoPlayerProps {
   rootPath: string;
@@ -13,6 +31,7 @@ interface VideoPlayerProps {
   framerate?: string;
   onTimeUpdate?: (currentTime: number) => void;
   onDurationChange?: (duration: number) => void;
+  onBufferedUpdate?: (ranges: Array<{ start: number; end: number }>) => void;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -26,10 +45,14 @@ export function VideoPlayer({
   framerate,
   onTimeUpdate,
   onDurationChange,
+  onBufferedUpdate,
   videoRef: externalVideoRef,
 }: VideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const internalVideoRef = useRef<HTMLVideoElement>(null);
   const videoRef = externalVideoRef || internalVideoRef;
+
+  const { showToast } = useToast();
 
   const [isPaused, setIsPaused] = useState(true);
   const [playRate, setPlayRate] = useState(1);
@@ -37,12 +60,48 @@ export function VideoPlayer({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [resolutionText, setResolutionText] = useState('1080p · 24fps');
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
 
   const [isCapturing, setIsCapturing] = useState(false);
+  const [shutterFlash, setShutterFlash] = useState(false);
   const [captureResult, setCaptureResult] = useState<string | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
 
+  const [isPiPActive, setIsPiPActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Parse numeric FPS for frame & SMPTE timecode calculations
+  const parsedFps = useMemo(() => {
+    if (!framerate) return 24;
+    const num = parseFloat(framerate);
+    return isNaN(num) || num <= 0 ? 24 : num;
+  }, [framerate]);
+
+  // Format SMPTE Timecode (HH:MM:SS:FF)
+  const smpteTimecode = useMemo(() => {
+    const totalFrames = Math.floor(currentTime * parsedFps);
+    const fpsInt = Math.round(parsedFps);
+    const hrs = Math.floor(totalFrames / (3600 * fpsInt));
+    const mins = Math.floor((totalFrames % (3600 * fpsInt)) / (60 * fpsInt));
+    const secs = Math.floor((totalFrames % (60 * fpsInt)) / fpsInt);
+    const frames = totalFrames % fpsInt;
+
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
+  }, [currentTime, parsedFps]);
+
+  // Total & Current Frame Numbers
+  const currentFrameNumber = useMemo(() => {
+    return Math.floor(currentTime * parsedFps);
+  }, [currentTime, parsedFps]);
+
+  const totalFramesCount = useMemo(() => {
+    return Math.floor(duration * parsedFps);
+  }, [duration, parsedFps]);
+
+  // Sync resolution label
   useEffect(() => {
     if (videoWidth && videoHeight) {
       let label = '';
@@ -63,46 +122,105 @@ export function VideoPlayer({
     }
   }, [videoWidth, videoHeight, framerate]);
 
+  // Playback rate, volume, looping setup
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playRate;
       videoRef.current.loop = isLooping;
+      videoRef.current.volume = volume;
+      videoRef.current.muted = isMuted;
     }
-  }, [mediaUrl, playRate, isLooping]);
+  }, [mediaUrl, playRate, isLooping, volume, isMuted]);
 
+  // Event listeners for PiP and Fullscreen tracking
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    function handleEnterPiP() {
+      setIsPiPActive(true);
+    }
+    function handleLeavePiP() {
+      setIsPiPActive(false);
+    }
+    function handleFullscreenChange() {
+      setIsFullscreen(!!document.fullscreenElement);
+    }
+
+    vid.addEventListener('enterpictureinpicture', handleEnterPiP);
+    vid.addEventListener('leavepictureinpicture', handleLeavePiP);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+    return () => {
+      vid.removeEventListener('enterpictureinpicture', handleEnterPiP);
+      vid.removeEventListener('leavepictureinpicture', handleLeavePiP);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [videoRef]);
+
+  const pendingSeekTimeRef = useRef<number | null>(null);
+
+  function seekToTime(targetTime: number) {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const maxDuration = vid.duration || duration || 0;
+    const newTime = Math.max(0, Math.min(maxDuration, targetTime));
+
+    if (vid.seeking) {
+      pendingSeekTimeRef.current = newTime;
+      return;
+    }
+
+    pendingSeekTimeRef.current = null;
+    if ('fastSeek' in vid && typeof (vid as any).fastSeek === 'function') {
+      try {
+        (vid as any).fastSeek(newTime);
+      } catch {
+        vid.currentTime = newTime;
+      }
+    } else {
+      vid.currentTime = newTime;
+    }
+    setCurrentTime(newTime);
+    onTimeUpdate?.(newTime);
+  }
+
+  function updateBuffered(vid: HTMLVideoElement) {
+    if (!vid.buffered) return;
+    const ranges: Array<{ start: number; end: number }> = [];
+    for (let i = 0; i < vid.buffered.length; i++) {
+      ranges.push({
+        start: vid.buffered.start(i),
+        end: vid.buffered.end(i),
+      });
+    }
+    onBufferedUpdate?.(ranges);
+  }
+
+  // Navigation & Frame Stepping
   function skipForward(seconds = 10) {
     if (videoRef.current) {
-      const newTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + seconds);
-      videoRef.current.currentTime = newTime;
-      setCurrentTime(newTime);
-      onTimeUpdate?.(newTime);
+      seekToTime(videoRef.current.currentTime + seconds);
     }
   }
 
   function skipBackward(seconds = 10) {
     if (videoRef.current) {
-      const newTime = Math.max(0, videoRef.current.currentTime - seconds);
-      videoRef.current.currentTime = newTime;
-      setCurrentTime(newTime);
-      onTimeUpdate?.(newTime);
+      seekToTime(videoRef.current.currentTime - seconds);
     }
   }
 
-  function stepFrameForward() {
+  function stepFrameForward(frames = 1) {
     if (videoRef.current) {
-      const newTime = videoRef.current.currentTime + 0.04;
-      videoRef.current.currentTime = newTime;
-      setCurrentTime(newTime);
-      onTimeUpdate?.(newTime);
+      const frameDelta = (1 / parsedFps) * frames;
+      seekToTime(videoRef.current.currentTime + frameDelta);
     }
   }
 
-  function stepFrameBackward() {
+  function stepFrameBackward(frames = 1) {
     if (videoRef.current) {
-      const newTime = Math.max(0, videoRef.current.currentTime - 0.04);
-      videoRef.current.currentTime = newTime;
-      setCurrentTime(newTime);
-      onTimeUpdate?.(newTime);
+      const frameDelta = (1 / parsedFps) * frames;
+      seekToTime(videoRef.current.currentTime - frameDelta);
     }
   }
 
@@ -113,9 +231,102 @@ export function VideoPlayer({
     }
   }
 
+  // Shuttle logic (J/K/L)
+  function handleShuttleForward() {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play().catch(() => {});
+      changePlayRate(1);
+    } else if (playRate < 1) {
+      changePlayRate(1);
+    } else if (playRate === 1) {
+      changePlayRate(2);
+    } else if (playRate === 2) {
+      changePlayRate(4);
+    } else {
+      changePlayRate(1);
+    }
+  }
+
+  function handleShuttleReverse() {
+    if (!videoRef.current) return;
+    if (playRate > 1) {
+      changePlayRate(1);
+    } else if (playRate === 1) {
+      changePlayRate(0.5);
+    } else if (playRate === 0.5) {
+      changePlayRate(0.25);
+    } else {
+      changePlayRate(0.1);
+    }
+  }
+
+  function handleShuttlePause() {
+    if (videoRef.current) {
+      videoRef.current.pause();
+      changePlayRate(1);
+    }
+  }
+
+  // Picture in Picture Toggle
+  async function handleTogglePiP() {
+    if (!videoRef.current) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+        showToast({ type: 'info', title: 'PiP Exited', message: 'Picture-in-Picture window closed.' });
+      } else {
+        await videoRef.current.requestPictureInPicture();
+        showToast({ type: 'info', title: 'PiP Activated', message: 'Video detached into floating picture-in-picture.' });
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: 'PiP Unavailable', message: 'Browser does not support Picture-in-Picture.' });
+    }
+  }
+
+  // Fullscreen Toggle
+  async function handleToggleFullscreen() {
+    const target = containerRef.current || videoRef.current;
+    if (!target) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await target.requestFullscreen();
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: 'Fullscreen Failed', message: 'Could not toggle fullscreen mode.' });
+    }
+  }
+
+  // Volume Toggle & Change
+  function handleToggleMute() {
+    const next = !isMuted;
+    setIsMuted(next);
+    if (videoRef.current) {
+      videoRef.current.muted = next;
+    }
+  }
+
+  function handleVolumeChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const val = parseFloat(e.target.value);
+    setVolume(val);
+    if (val > 0 && isMuted) {
+      setIsMuted(false);
+    }
+    if (videoRef.current) {
+      videoRef.current.volume = val;
+      videoRef.current.muted = val === 0;
+    }
+  }
+
+  // Frame Capture Snapshot with Camera Shutter Flash Effect
   async function handleCaptureFrame() {
     if (!videoRef.current) return;
     setIsCapturing(true);
+    setShutterFlash(true);
+    setTimeout(() => setShutterFlash(false), 150);
+
     setCaptureError(null);
     setCaptureResult(null);
 
@@ -126,20 +337,35 @@ export function VideoPlayer({
         timestamp: videoRef.current.currentTime,
       });
       setCaptureResult(response.savedPath);
-      setTimeout(() => setCaptureResult(null), 4000);
+      const filename = response.savedPath.split('/').pop() || 'captured_frame.png';
+      showToast({
+        type: 'success',
+        title: 'Frame Captured',
+        message: `Saved snapshot as "${filename}".`,
+      });
+      setTimeout(() => setCaptureResult(null), 5000);
     } catch (err) {
-      setCaptureError(err instanceof ApiError ? err.message : 'Failed to capture frame.');
+      const msg = err instanceof ApiError ? err.message : 'Failed to capture frame.';
+      setCaptureError(msg);
+      showToast({
+        type: 'error',
+        title: 'Capture Failed',
+        message: msg,
+      });
       setTimeout(() => setCaptureError(null), 5000);
     } finally {
       setIsCapturing(false);
     }
   }
 
+  // Global Keyboard listener for Pro Shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const activeEl = document.activeElement;
       const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
       if (isTyping) return;
+
+      const keyLower = e.key.toLowerCase();
 
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
@@ -150,6 +376,15 @@ export function VideoPlayer({
             videoRef.current.pause();
           }
         }
+      } else if (keyLower === 'j') {
+        e.preventDefault();
+        handleShuttleReverse();
+      } else if (keyLower === 'k') {
+        e.preventDefault();
+        handleShuttlePause();
+      } else if (keyLower === 'l') {
+        e.preventDefault();
+        handleShuttleForward();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         skipBackward(10);
@@ -158,37 +393,93 @@ export function VideoPlayer({
         skipForward(10);
       } else if (e.key === ',') {
         e.preventDefault();
-        stepFrameBackward();
+        if (e.shiftKey) {
+          stepFrameBackward(5);
+        } else {
+          stepFrameBackward(1);
+        }
       } else if (e.key === '.') {
         e.preventDefault();
-        stepFrameForward();
+        if (e.shiftKey) {
+          stepFrameForward(5);
+        } else {
+          stepFrameForward(1);
+        }
+      } else if (keyLower === 'c') {
+        e.preventDefault();
+        if (videoRef.current && videoRef.current.paused) {
+          handleCaptureFrame();
+        }
+      } else if (keyLower === 'p') {
+        e.preventDefault();
+        handleTogglePiP();
+      } else if (keyLower === 'f') {
+        e.preventDefault();
+        handleToggleFullscreen();
+      } else if (keyLower === 'm') {
+        e.preventDefault();
+        handleToggleMute();
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [playRate, isMuted, parsedFps]);
+
+  const speedOptions = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={containerRef} className="flex flex-col gap-3 group/player">
       {/* Video Viewport with HUD overlays */}
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-black shadow-2xl group">
-        {/* Corner Viewfinder Braces */}
+        {/* Shutter Flash Animation Effect */}
+        <div
+          className={`pointer-events-none absolute inset-0 z-50 bg-white transition-opacity duration-150 ${
+            shutterFlash ? 'opacity-90' : 'opacity-0'
+          }`}
+        />
+
+        {/* Viewfinder Corner Accents */}
         <div className="pointer-events-none absolute -inset-1 z-10 hidden md:block">
-          <span className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-[var(--color-accent)]/60" />
-          <span className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-[var(--color-accent)]/60" />
-          <span className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-[var(--color-accent)]/60" />
-          <span className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-[var(--color-accent)]/60" />
+          <span className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-amber-400/60" />
+          <span className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-amber-400/60" />
+          <span className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-amber-400/60" />
+          <span className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-amber-400/60" />
         </div>
 
-        {/* Viewfinder HUD Overlays */}
-        <div className="absolute top-3.5 right-3.5 z-20 pointer-events-none hidden md:flex items-center gap-2 font-mono text-[0.65rem] tracking-wider text-white/70 bg-black/60 px-2.5 py-1 rounded-lg backdrop-blur-md border border-white/10">
-          <span>{resolutionText}</span>
+        {/* Top Viewfinder HUD Overlays: Status Pill, Timecode, Resolution */}
+        <div className="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-center justify-between gap-2">
+          {/* Status Indicator Pill */}
+          <div className="flex items-center gap-2 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[0.7rem] font-mono tracking-wider">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isPaused ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+              }`}
+            />
+            <span className="font-bold text-white uppercase">
+              {isPaused ? 'PAUSED' : `PLAYING ${playRate !== 1 ? `(${playRate}x)` : ''}`}
+            </span>
+          </div>
+
+          {/* Timecode & Resolution HUD */}
+          <div className="flex items-center gap-2 font-mono text-[0.68rem] tracking-wider text-white/80">
+            <div className="hidden sm:flex items-center gap-2 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-amber-300 font-bold">
+              <span>TC {smpteTimecode}</span>
+              <span className="text-white/30">|</span>
+              <span className="text-white/60">
+                F#{currentFrameNumber.toLocaleString()} / {totalFramesCount.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-white/80">
+              <span>{resolutionText}</span>
+            </div>
+          </div>
         </div>
 
-        {/* Ambilight Ambient Glow */}
-        <div className="absolute inset-0 z-0 bg-[var(--color-accent)]/15 blur-[90px] rounded-full scale-90 mix-blend-screen opacity-40 pointer-events-none" />
+        {/* Ambilight Ambient Glow Behind Video */}
+        <div className="absolute inset-0 z-0 bg-gradient-to-tr from-amber-500/20 via-purple-500/15 to-cyan-500/20 blur-[100px] rounded-full scale-90 mix-blend-screen opacity-40 pointer-events-none" />
 
+        {/* HTML5 Video Element */}
         <div className="relative z-10 h-full w-full bg-black aspect-video">
           <video
             ref={videoRef}
@@ -196,7 +487,9 @@ export function VideoPlayer({
             className="h-full w-full bg-black aspect-video object-contain"
             src={mediaUrl}
             poster={posterUrl}
-            preload="metadata"
+            preload="auto"
+            playsInline
+            crossOrigin="anonymous"
             onPlay={(e) => {
               setIsPaused(false);
               const t = e.currentTarget.currentTime;
@@ -219,16 +512,27 @@ export function VideoPlayer({
               const t = e.currentTarget.currentTime;
               setCurrentTime(t);
               onTimeUpdate?.(t);
+              updateBuffered(e.currentTarget);
+              if (pendingSeekTimeRef.current !== null) {
+                const nextSeek = pendingSeekTimeRef.current;
+                pendingSeekTimeRef.current = null;
+                seekToTime(nextSeek);
+              }
             }}
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
               setCurrentTime(t);
               onTimeUpdate?.(t);
+              updateBuffered(e.currentTarget);
+            }}
+            onProgress={(e) => {
+              updateBuffered(e.currentTarget);
             }}
             onLoadedMetadata={(e) => {
               const d = e.currentTarget.duration;
               setDuration(d);
               onDurationChange?.(d);
+              updateBuffered(e.currentTarget);
               const w = e.currentTarget.videoWidth;
               const h = e.currentTarget.videoHeight;
               if (w && h) {
@@ -249,13 +553,13 @@ export function VideoPlayer({
         </div>
       </div>
 
-      {/* Frame Capture Feedback Toast */}
+      {/* Frame Capture Feedback Banner */}
       {(captureResult || captureError) && (
         <div
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[0.7rem] font-mono uppercase tracking-wider ${
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[0.7rem] font-mono uppercase tracking-wider shadow-lg animate-[rv-fade-up_0.2s_ease-out] ${
             captureResult
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
           }`}
         >
           <span className={`h-2 w-2 rounded-full ${captureResult ? 'bg-emerald-400 animate-ping' : 'bg-rose-400'}`} />
@@ -265,81 +569,188 @@ export function VideoPlayer({
         </div>
       )}
 
-      {/* Advanced Playback Control Panel */}
-      <div className="flex flex-col gap-3 p-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] text-xs sm:text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Frame step buttons */}
-          <div className="flex items-center gap-1.5">
+      {/* Pro Control Toolbar Panel */}
+      <div className="flex flex-col gap-3 p-3.5 rounded-2xl border border-white/[0.08] bg-surface-1/90 shadow-xl backdrop-blur-xl text-xs">
+        {/* Row 1: Shuttle & Frame Step Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+          {/* NLE Shuttle Buttons (J / K / L) */}
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={stepFrameBackward}
-              title="Step 1 Frame Back (Comma)"
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider text-[var(--color-text-secondary)] hover:border-[var(--color-accent)] hover:text-[var(--color-text-primary)] transition"
+              onClick={handleShuttleReverse}
+              title="Shuttle Reverse / Slow down (J)"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
             >
-              ◀ Frame
+              <Rewind className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline font-bold">J</span>
             </button>
             <button
               type="button"
-              onClick={stepFrameForward}
-              title="Step 1 Frame Forward (Period)"
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider text-[var(--color-text-secondary)] hover:border-[var(--color-accent)] hover:text-[var(--color-text-primary)] transition"
+              onClick={handleShuttlePause}
+              title="Pause Playback (K / Space)"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
             >
-              Frame ▶
+              {isPaused ? <Play className="h-3.5 w-3.5 text-emerald-400" /> : <Pause className="h-3.5 w-3.5 text-amber-400" />}
+              <span className="hidden sm:inline font-bold">K</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShuttleForward}
+              title="Shuttle Forward / Speed up (L)"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+            >
+              <FastForward className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline font-bold">L</span>
             </button>
           </div>
 
-          {/* Speed presets */}
+          {/* Precise Frame Stepping Buttons */}
           <div className="flex items-center gap-1.5">
-            <Gauge className="h-3.5 w-3.5 text-[var(--color-text-tertiary)]" />
+            <button
+              type="button"
+              onClick={() => stepFrameBackward(5)}
+              title="Step 5 Frames Back (Shift + Comma)"
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+            >
+              -5f
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFrameBackward(1)}
+              title="Step 1 Frame Back (Comma)"
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+            >
+              ◀ 1f
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFrameForward(1)}
+              title="Step 1 Frame Forward (Period)"
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+            >
+              1f ▶
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFrameForward(5)}
+              title="Step 5 Frames Forward (Shift + Period)"
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+            >
+              +5f
+            </button>
+          </div>
+
+          {/* Mute & Volume Control */}
+          <div className="flex items-center gap-2 bg-white/[0.03] border border-white/10 rounded-xl px-2.5 py-1">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+              className="text-white/70 hover:text-white transition"
+            >
+              {isMuted || volume === 0 ? (
+                <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+              )}
+            </button>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={isMuted ? 0 : volume}
+              onChange={handleVolumeChange}
+              className="w-16 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer accent-amber-400"
+              title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+            />
+          </div>
+        </div>
+
+        {/* Row 2: Speed Spectrum Presets & Pro Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Playback Speed Spectrum Buttons */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+            <Gauge className="h-3.5 w-3.5 text-amber-400 shrink-0" />
             <div className="flex items-center gap-1">
-              {[0.25, 0.5, 1, 2].map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => changePlayRate(rate)}
-                  className={`rounded-lg px-2 py-1 font-mono text-[0.68rem] transition ${
-                    playRate === rate
-                      ? 'bg-[var(--color-accent)] font-semibold text-[#0A0B0D]'
-                      : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--color-text-secondary)] hover:bg-[var(--surface-4)]'
-                  }`}
-                >
-                  {rate}x
-                </button>
-              ))}
+              {speedOptions.map((rate) => {
+                const isSelected = playRate === rate;
+                return (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => changePlayRate(rate)}
+                    className={`rounded-lg px-2 py-1 font-mono text-[0.65rem] transition-all ${
+                      isSelected
+                        ? 'bg-amber-400 font-bold text-black shadow-sm shadow-amber-400/20'
+                        : 'border border-white/10 bg-white/[0.02] text-white/70 hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Actions: Loop, Capture, Keyboard Shortcuts */}
-          <div className="flex items-center gap-1.5">
+          {/* Action Tools: Loop, Capture, PiP, Fullscreen, Keyboard Help */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Loop Toggle */}
             <button
               type="button"
               onClick={() => setIsLooping(!isLooping)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider transition ${
                 isLooping
-                  ? 'bg-[var(--color-accent-subtle)] border border-[var(--color-accent)] text-[var(--color-accent)] font-semibold'
-                  : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                  ? 'bg-amber-400/10 border border-amber-400 text-amber-300 font-bold'
+                  : 'border border-white/10 bg-white/[0.03] text-white/70 hover:text-white'
               }`}
             >
               <Repeat className="h-3.5 w-3.5" />
-              <span>Loop: {isLooping ? 'ON' : 'OFF'}</span>
+              <span className="hidden sm:inline">Loop: {isLooping ? 'ON' : 'OFF'}</span>
             </button>
 
+            {/* Frame Capture Button */}
             <button
               type="button"
               onClick={handleCaptureFrame}
               disabled={isCapturing || !isPaused}
-              title={!isPaused ? 'Pause video first to capture frame' : 'Capture frame'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider text-[var(--color-text-secondary)] hover:border-[var(--color-accent)] hover:text-[var(--color-text-primary)] transition disabled:opacity-40"
+              title={!isPaused ? 'Pause video first to capture frame (C)' : 'Capture frame snapshot (C)'}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider text-amber-300 hover:bg-amber-400/20 transition disabled:opacity-40"
             >
               <Camera className="h-3.5 w-3.5" />
-              <span>{isCapturing ? 'Capturing...' : 'Capture'}</span>
+              <span>{isCapturing ? 'Saving...' : 'Capture (C)'}</span>
             </button>
 
+            {/* Picture in Picture */}
+            <button
+              type="button"
+              onClick={handleTogglePiP}
+              title="Picture-in-Picture (P)"
+              className={`p-1.5 rounded-xl border transition ${
+                isPiPActive
+                  ? 'border-purple-400 bg-purple-400/20 text-purple-300'
+                  : 'border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20'
+              }`}
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Fullscreen */}
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title="Fullscreen (F)"
+              className="p-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20 transition"
+            >
+              {isFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
+            </button>
+
+            {/* Keyboard Shortcuts Dialog */}
             <button
               type="button"
               onClick={() => setShowKeyboardHelp(true)}
               title="Keyboard Shortcuts"
-              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-accent)] transition"
+              className="p-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20 transition"
             >
               <Keyboard className="h-3.5 w-3.5" />
             </button>

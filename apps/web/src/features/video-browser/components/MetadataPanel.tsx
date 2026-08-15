@@ -7,7 +7,7 @@ import { Input } from '../../../components/ui/Input';
 import { Textarea } from '../../../components/ui/Textarea';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
-import { Save, Trash2, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff } from 'lucide-react';
 
 interface MetadataPanelProps {
   rootPath: string;
@@ -64,6 +64,7 @@ export function MetadataPanel({
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [deleteMode, setDeleteMode] = useState<'mainOnly' | 'entireVideo' | 'standard'>('standard');
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isInitialMount = useRef(true);
 
@@ -218,7 +219,16 @@ export function MetadataPanel({
     setSaveStatus('saving');
 
     try {
-      if (isMainVideo) {
+      if (deleteMode === 'mainOnly') {
+        await deleteVideo({
+          rootPath,
+          videoRelativePath: video.relativePath,
+          deleteMainVideoOnly: true,
+        });
+        const fresh = await getVideoDetail({ rootPath, videoRelativePath: video.relativePath });
+        onUpdateVideoDetail(fresh.video);
+        setSaveStatus('saved');
+      } else if (isMainVideo || deleteMode === 'entireVideo') {
         await deleteVideo({
           rootPath,
           videoRelativePath: video.relativePath,
@@ -403,7 +413,7 @@ export function MetadataPanel({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex items-center justify-between border-t border-[var(--border-default)] pt-3 mt-2">
+      <div className="flex flex-wrap items-center justify-between border-t border-[var(--border-default)] pt-3 mt-2 gap-2">
         <Button
           variant="secondary"
           size="sm"
@@ -413,32 +423,76 @@ export function MetadataPanel({
           <span>Save Now</span>
         </Button>
 
-        <Button
-          variant="danger"
-          size="sm"
-          onClick={() => setIsConfirmingDelete(true)}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          <span>Delete {isMainVideo ? 'Video' : 'Clip'}</span>
-        </Button>
+        {isMainVideo && video.hasMainVideo !== false ? (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-xs"
+              onClick={() => {
+                setDeleteMode('mainOnly');
+                setIsConfirmingDelete(true);
+              }}
+              title="Delete main.mp4 to free up disk space while keeping all clips"
+            >
+              <VideoOff className="h-3.5 w-3.5 text-rose-400" />
+              <span>Delete Main Video</span>
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                setDeleteMode('entireVideo');
+                setIsConfirmingDelete(true);
+              }}
+              title="Delete entire video folder and all clips"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete All</span>
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setDeleteMode('standard');
+              setIsConfirmingDelete(true);
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Delete {isMainVideo ? 'Video Folder' : 'Clip'}</span>
+          </Button>
+        )}
       </div>
 
       {/* Delete Confirmation Modal */}
       <Dialog
         open={isConfirmingDelete}
         onClose={() => setIsConfirmingDelete(false)}
-        title={`Delete ${isMainVideo ? 'Video' : 'Clip'}?`}
+        title={
+          deleteMode === 'mainOnly'
+            ? 'Delete Main Video File?'
+            : `Delete ${isMainVideo || deleteMode === 'entireVideo' ? 'Entire Video' : 'Clip'}?`
+        }
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--color-text-secondary)]">
-            Are you sure you want to delete this {isMainVideo ? 'entire video' : 'clip'}? This operation cannot be undone.
+            {deleteMode === 'mainOnly'
+              ? 'Are you sure you want to delete the main video file (main.mp4)? This will free up storage space. All your clips, metadata, thumbnails, and tags will remain preserved.'
+              : `Are you sure you want to delete this ${
+                  isMainVideo || deleteMode === 'entireVideo' ? 'entire video folder and all clips' : 'clip'
+                }? This operation cannot be undone.`}
           </p>
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" onClick={() => setIsConfirmingDelete(false)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleDelete}>
-              Yes, Delete
+            <Button
+              variant="danger"
+              onClick={handleDelete}
+            >
+              {deleteMode === 'mainOnly' ? 'Yes, Delete Main Video' : 'Yes, Delete'}
             </Button>
           </div>
         </div>

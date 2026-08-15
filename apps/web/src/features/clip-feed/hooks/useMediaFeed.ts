@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { scanMedia, scanLibrary, ApiError } from "../../../lib/api";
 import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
-import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl } from "../utils";
+import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache } from "../utils";
 
 export const INITIAL_BATCH_SIZE = 60;
 export const BATCH_INCREMENT = 36;
@@ -31,6 +31,9 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   });
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_BATCH_SIZE);
 
+  // AbortController ref for cancelling in-flight requests on project switch
+  const abortRef = useRef<AbortController | null>(null);
+
   // Favorites with localStorage persistence
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try {
@@ -40,6 +43,18 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       return new Set();
     }
   });
+
+  // Reset ALL filter/search state when project (rootPath) changes
+  useEffect(() => {
+    console.log('[ClipFeed] rootPath changed, resetting filters:', rootPath);
+    setFilterType('all');
+    setOnlyFavorites(false);
+    setSelectedTag(null);
+    setSearchQuery('');
+    setDebouncedSearchQuery('');
+    setVisibleLimit(INITIAL_BATCH_SIZE);
+    feedAspectRatioCache.clear();
+  }, [rootPath]);
 
   // Debounce search query by 250ms
   useEffect(() => {
@@ -73,14 +88,58 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   }, []);
 
   const loadFeedData = useCallback(async () => {
+    // Abort any previous in-flight request
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setIsLoading(true);
     setError(null);
+    feedAspectRatioCache.clear();
+
+    console.group('[ClipFeed] loadFeedData');
+    console.log('rootPath:', rootPath);
+    console.time('[ClipFeed] API calls');
 
     try {
+      let mediaFailed = false;
+      let libraryFailed = false;
+
       const [mediaRes, libraryRes] = await Promise.all([
-        scanMedia(rootPath).catch(() => null),
-        scanLibrary(rootPath).catch(() => null),
+        scanMedia(rootPath, controller.signal).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          console.warn('[ClipFeed] scanMedia failed:', err);
+          mediaFailed = true;
+          return null;
+        }),
+        scanLibrary(rootPath, controller.signal).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          console.warn('[ClipFeed] scanLibrary failed:', err);
+          libraryFailed = true;
+          return null;
+        }),
       ]);
+
+      // If this request was aborted, don't touch state
+      if (controller.signal.aborted) {
+        console.log('[ClipFeed] Request aborted, discarding results');
+        console.timeEnd('[ClipFeed] API calls');
+        console.groupEnd();
+        return;
+      }
+
+      console.timeEnd('[ClipFeed] API calls');
+      console.log('scanMedia items:', mediaRes?.items?.length ?? 'null (failed)');
+      console.log('scanLibrary videos:', libraryRes?.videos?.length ?? 'null (failed)');
+
+      // If BOTH calls failed, show an error instead of silent empty state
+      if (mediaFailed && libraryFailed) {
+        setError("Failed to load media feed — both scan endpoints returned errors.");
+        setItems([]);
+        console.error('[ClipFeed] Both API calls failed');
+        console.groupEnd();
+        return;
+      }
 
       const mediaItems: FeedMediaItem[] = [];
 
@@ -141,18 +200,39 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
         });
       }
 
+      console.log('Total feed items assembled:', mediaItems.length);
+      console.groupEnd();
+
       setItems(shuffleArray(mediaItems));
       setVisibleLimit(INITIAL_BATCH_SIZE);
     } catch (cause) {
+      // Don't overwrite state if this was an abort
+      if ((cause as Error)?.name === 'AbortError') {
+        console.log('[ClipFeed] loadFeedData aborted (project switched)');
+        console.groupEnd();
+        return;
+      }
+      console.error('[ClipFeed] loadFeedData FAILED:', cause);
+      console.groupEnd();
       setError(cause instanceof ApiError ? cause.message : "Failed to load media feed.");
     } finally {
-      setIsLoading(false);
+      // Only clear loading if this controller is still the active one
+      if (abortRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   }, [rootPath]);
 
   useEffect(() => {
     loadFeedData();
   }, [loadFeedData]);
+
+  // Cleanup: abort in-flight request on unmount
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   // All unique tags across items
   const allTags = useMemo(() => {

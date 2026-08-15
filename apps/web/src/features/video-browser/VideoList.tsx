@@ -4,7 +4,6 @@ import {
   LayoutGrid,
   Video,
   User,
-  FileText,
   Film,
   Tag,
   AlertTriangle,
@@ -12,9 +11,11 @@ import {
   Search,
   Rows3,
   Rows4,
-  Square,
   X,
   Pencil,
+  Star,
+  Play,
+  FileText,
 } from "lucide-react";
 import type {
   ScannedVideo,
@@ -24,13 +25,16 @@ import {
   usePrefetchOnHover,
   useDynamicThumbnail,
 } from "./Uselazythumbnail";
-import { showTitleInListKey, showTitleInBoardKey } from "../settings/Settings";
+const showTitleInListKey = "reference-vault.show-title-in-list";
+const showTitleInBoardKey = "reference-vault.show-title-in-board";
 import { VirtualGrid } from "../../components/ui/VirtualGrid";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Dialog } from "../../components/ui/Dialog";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
+import { useToast } from "../../components/ui/ToastProvider";
 import { putVideoMetadata } from "../../lib/api";
+import { getTagColorClass as getTagColorClassFromHash } from "../../components/ui/TagInput";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -47,8 +51,6 @@ export function getVideoDisplayTitle(video: {
   const parts = video.relativePath.split("/");
   return parts[parts.length - 1] || video.relativePath;
 }
-
-import { getTagColorClass as getTagColorClassFromHash } from "../../components/ui/TagInput";
 
 function getTagColorClass(tag: string): string {
   return getTagColorClassFromHash(tag);
@@ -107,7 +109,11 @@ function sortVideos(videos: ScannedVideo[], sortBy: SortOption): ScannedVideo[] 
   }
 }
 
-function filterVideos(videos: ScannedVideo[], query: string, tagFilter: string | null): ScannedVideo[] {
+function filterVideos(
+  videos: ScannedVideo[],
+  query: string,
+  tagFilter: string | null
+): ScannedVideo[] {
   let result = videos;
 
   if (tagFilter) {
@@ -153,7 +159,6 @@ function getGridCols(density: DensityMode, viewMode: "details" | "moodboard"): s
     }
   }
 
-  // details / list mode
   switch (density) {
     case "compact":
       return "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
@@ -164,18 +169,29 @@ function getGridCols(density: DensityMode, viewMode: "details" | "moodboard"): s
   }
 }
 
-// ─── Skeleton Card ────────────────────────────────────────────────────────────
+// ─── Skeleton Card ───────────────────────────────────────────────────────────
 
 function SkeletonCard() {
   return (
-    <li className="rv-video-card" style={{ pointerEvents: "none" }}>
-      <div className="rv-video-card-thumb">
-        <div className="rv-video-card-shimmer" />
-      </div>
-      <div className="rv-video-card-body">
-        <div className="rv-skeleton" style={{ height: 14, width: "60%" }} />
-        <div className="rv-skeleton" style={{ height: 12, width: "40%", marginTop: 4 }} />
-      </div>
+    <li
+      className="rv-skeleton"
+      style={{
+        borderRadius: "var(--radius-card)",
+        border: "1px solid var(--border-subtle)",
+        padding: "var(--space-3)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--space-2)",
+      }}
+    >
+      <div
+        className="rv-skeleton"
+        style={{ aspectRatio: "16/9", width: "100%", borderRadius: "var(--radius-md)" }}
+      />
+      <div
+        className="rv-skeleton"
+        style={{ height: "12px", width: "70%", borderRadius: "var(--radius-xs)" }}
+      />
     </li>
   );
 }
@@ -223,9 +239,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
     const configuredNames = configuredVideoFields.map((f) => f.name);
     return Object.entries(video.metadata).filter(
       ([key]) =>
-        !["tags", "rating", "artist", "notes", ...configuredNames].includes(
-          key,
-        ),
+        !["tags", "rating", "artist", "notes", ...configuredNames].includes(key)
     );
   }, [video.metadata, configuredVideoFields]);
 
@@ -263,18 +277,15 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
 
   const isMoodboard = viewMode === "moodboard";
 
-  const cardClassName = [
-    "rv-video-card rv-card-enter",
-    isOpening ? "rv-video-card-opening" : "",
-    isFocused ? "rv-card-focused" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return (
     <li
-      className={cardClassName}
-      style={{ "--stagger-index": Math.min(cardIndex, 8) } as React.CSSProperties}
+      className={`group rv-video-card flex flex-col justify-between ${
+        isFocused ? "rv-card-focused" : ""
+      } ${isOpening ? "" : ""}`}
+      style={{
+        "--stagger-index": Math.min(cardIndex, 8),
+        opacity: isOpening ? 0.6 : 1,
+      } as React.CSSProperties}
       onMouseEnter={() => !isTouchDevice && setIsHovering(true)}
       onMouseLeave={() => !isTouchDevice && setIsHovering(false)}
     >
@@ -286,208 +297,199 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
         aria-busy={isOpening}
         {...prefetchHandlers}
       >
-        {/* Thumbnail */}
-        <div ref={containerRef} className="rv-video-card-thumb">
-          {poster ? (
-            <img src={poster} alt="" />
-          ) : (
-            <div className="relative flex h-full w-full items-center justify-center bg-white/[0.04]">
-              <div className="rv-video-card-shimmer" />
-              <span
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "var(--text-caption)",
-                  textTransform: "uppercase",
-                  letterSpacing: "var(--tracking-widest)",
-                  color: "var(--text-ghost)",
-                }}
-              >
-                indexing
-              </span>
+        <div>
+          {/* Thumbnail Viewport */}
+          <div ref={containerRef} className="rv-video-card-thumb" style={{ borderRadius: isMoodboard ? "var(--radius-card) var(--radius-card) 0 0" : "var(--radius-card) var(--radius-card) 0 0" }}>
+            {poster ? (
+              <img src={poster} alt="" />
+            ) : (
+              <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: "9px", color: "var(--text-ghost)", textTransform: "uppercase", letterSpacing: "0.14em" }}>indexing</span>
+              </div>
+            )}
+
+            {/* Play Hover Overlay */}
+            <div className="rv-video-card-hover-overlay" style={{ alignItems: "center", justifyContent: "center" }}>
+              <div style={{
+                width: "40px",
+                height: "40px",
+                borderRadius: "var(--radius-full)",
+                background: "var(--gradient-amber)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxShadow: "var(--shadow-glow-md)",
+              }}>
+                <Play style={{ width: "16px", height: "16px", fill: "var(--accent-text)", stroke: "none", marginLeft: "2px" }} />
+              </div>
             </div>
-          )}
 
-          <span className="rv-video-card-gradient" />
-
-          <span className="rv-video-card-clip-badge">
-            <Video />
-            {video.clips.length} clip{video.clips.length !== 1 ? "s" : ""}
-          </span>
-
-          {isOpening && (
-            <div className="rv-video-card-spinner">
-              <span className="rv-video-card-spinner-ring" />
-              <span className="rv-video-card-spinner-text">Opening…</span>
+            {/* Clip Count Badge */}
+            <div className="rv-video-card-clip-badge">
+              <Video style={{ width: "10px", height: "10px", color: "var(--accent)" }} />
+              <span>{video.clips.length} {video.clips.length === 1 ? 'clip' : 'clips'}</span>
+              {video.hasMainVideo === false && (
+                <span className="text-[10px] text-rose-400 font-semibold ml-1">
+                  · Clips Only
+                </span>
+              )}
             </div>
-          )}
 
-          {/* Moodboard hover overlay */}
-          {isMoodboard && (
-            <div className="rv-video-card-hover-overlay">
-              {showTitleInBoard && (
-                <div className="flex items-center justify-between gap-1 group/title">
-                  <p className="rv-video-card-title truncate" style={{ fontSize: "var(--text-body-sm)" }}>
+            {/* Opening Spinner */}
+            {isOpening && (
+              <div className="rv-video-card-spinner">
+                <span className="rv-video-card-spinner-ring" aria-hidden="true" />
+                <span className="rv-video-card-spinner-text">Opening</span>
+              </div>
+            )}
+
+            {/* Moodboard: title + tags overlay */}
+            {isMoodboard && (
+              <div style={{
+                position: "absolute",
+                bottom: 0,
+                left: 0,
+                right: 0,
+                padding: "var(--space-3)",
+                background: "linear-gradient(to top, rgba(9,9,12,0.94) 0%, rgba(9,9,12,0.7) 50%, transparent 100%)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "var(--space-1-5)",
+                zIndex: 10,
+              }}>
+                {showTitleInBoard && (
+                  <p style={{ fontSize: "var(--text-caption)", fontWeight: "var(--weight-semibold)", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {getVideoDisplayTitle(video)}
                   </p>
-                  {onRename && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        onRename(video);
-                      }}
-                      className="opacity-0 group-hover/title:opacity-100 p-1 rounded hover:bg-white/10 text-white/40 hover:text-amber-400 transition"
-                      title="Rename video"
-                    >
-                      <Pencil style={{ width: "12px", height: "12px" }} />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {(artist || rating > 0 || tags.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5" style={{ borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 6, marginTop: 2 }}>
-                  {rating > 0 && (
-                    <div className="rv-video-card-stars">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <span key={i} className={i < rating ? "" : "dim"}>★</span>
-                      ))}
-                    </div>
-                  )}
-                  {artist && (
-                    <span className="rv-video-card-artist">
-                      <User style={{ width: "var(--icon-xs)", height: "var(--icon-xs)" }} />
-                      {artist}
-                    </span>
-                  )}
-                  {tags.slice(0, 1).map((tag, i) => (
-                    <span key={i} className={`rv-video-card-tag ${getTagColorClass(tag)}`}>
-                      <Tag style={{ width: 8, height: 8, opacity: 0.55 }} />
-                      {tag}
-                    </span>
-                  ))}
-                  {(tags.length + customFields.length + configuredVideoFields.filter((f) => video.metadata?.[f.name]).length > 2) && (
-                    <span style={{ fontSize: "var(--text-caption)", color: "var(--text-ghost)" }}>
-                      +{tags.length + customFields.length + configuredVideoFields.filter((f) => video.metadata?.[f.name]).length - 2}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Details mode — card body */}
-        {!isMoodboard && (
-          <div className="rv-video-card-body">
-            {showTitleInList && (
-              <div className="flex items-center justify-between gap-1 group/title">
-                <p className="rv-video-card-title truncate">{getVideoDisplayTitle(video)}</p>
-                {onRename && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      onRename(video);
-                    }}
-                    className="opacity-0 group-hover/title:opacity-100 p-1 rounded hover:bg-white/10 text-white/40 hover:text-amber-400 transition"
-                    title="Rename video"
-                  >
-                    <Pencil style={{ width: "12px", height: "12px" }} />
-                  </button>
                 )}
-              </div>
-            )}
-
-            {/* Tags */}
-            {tags.length > 0 && (
-              <div className="rv-video-card-tags">
-                {tags.slice(0, 4).map((tag, i) => (
-                  <span key={i} className={`rv-video-card-tag ${getTagColorClass(tag)}`}>
-                    <Tag style={{ width: 10, height: 10, opacity: 0.6 }} />
-                    {tag}
-                  </span>
-                ))}
-                {tags.length > 4 && (
-                  <span className="rv-video-card-tag border-white/[0.08] bg-white/[0.03] text-white/40">
-                    +{tags.length - 4}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Configured fields */}
-            {configuredVideoFields.some((field) => video.metadata?.[field.name]) && (
-              <div className="rv-video-card-tags">
-                {configuredVideoFields.map((field) => {
-                  const val = video.metadata?.[field.name];
-                  if (!val) return null;
-                  const displayValue = Array.isArray(val) ? val.join(", ") : String(val);
-                  return (
-                    <span key={field.name} className={`rv-video-card-tag ${getTagColorClass(field.name)}`}>
-                      <span style={{ fontWeight: 600, color: "rgba(245,158,11,0.8)" }}>{field.name}</span>
-                      <span style={{ color: "var(--text-ghost)" }}>·</span>
-                      <span style={{ maxWidth: "8rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayValue}</span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Custom fields */}
-            {customFields.length > 0 && (
-              <div className="rv-video-card-tags">
-                {customFields.map(([key, value]) => {
-                  const displayValue = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
-                  return (
-                    <span key={key} className="rv-video-card-tag border-white/[0.08] bg-white/[0.03] text-white/60">
-                      <span style={{ fontWeight: 600, color: "var(--text-ghost)" }}>{key}</span>
-                      <span style={{ color: "var(--text-ghost)" }}>·</span>
-                      <span style={{ maxWidth: "8rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayValue}</span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Notes */}
-            {notes && (
-              <div className="rv-video-card-notes">
-                <FileText style={{ width: 14, height: 14, flexShrink: 0, marginTop: 1, color: "var(--text-ghost)" }} />
-                <span>{notes}</span>
-              </div>
-            )}
-
-            {/* Artist & Rating footer */}
-            {(artist || rating > 0) && (
-              <div className="rv-video-card-footer">
-                {artist ? (
-                  <span className="rv-video-card-artist">
-                    <User style={{ width: 12, height: 12, color: "var(--text-ghost)" }} />
-                    by <span className="highlight">{artist}</span>
-                  </span>
-                ) : (
-                  <span />
-                )}
-                {rating > 0 && (
-                  <div className="rv-video-card-stars">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <span key={i} className={i < rating ? "" : "dim"}>★</span>
+                {tags.length > 0 && (
+                  <div className="rv-video-card-tags">
+                    {tags.slice(0, 3).map((t) => (
+                      <span key={t} className={`rv-video-card-tag rv-moodboard-overlay-tag ${getTagColorClass(t)}`}>
+                        <span style={{ opacity: 0.7, fontWeight: "700" }}>#</span>
+                        <span>{t}</span>
+                      </span>
                     ))}
+                    {tags.length > 3 && (
+                      <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/10 backdrop-blur-md text-[10px] text-white/80 font-mono">
+                        +{tags.length - 3}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
-        )}
+
+          {/* Details Body (List Mode) */}
+          {!isMoodboard && (
+            <div className="rv-video-card-body">
+              {/* Title & Rename */}
+              {showTitleInList && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)" }}>
+                  <p className="rv-video-card-title group-hover:" style={{ color: "var(--text-primary)" }}>
+                    {getVideoDisplayTitle(video)}
+                  </p>
+                  {onRename && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); onRename(video); }}
+                      className="rv-icon-btn rv-icon-btn-sm"
+                      title="Rename"
+                      style={{ opacity: 0, transition: "opacity var(--duration-fast)", border: "none", background: "transparent", flexShrink: 0 }}
+                      onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
+                      onMouseLeave={(e) => (e.currentTarget.style.opacity = "0")}
+                    >
+                      <Pencil size={11} />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Tag Pills */}
+              {tags.length > 0 && (
+                <div className="rv-video-card-tags">
+                  {tags.map((t) => (
+                    <span key={t} className={`rv-video-card-tag ${getTagColorClass(t)}`}>
+                      <span style={{ opacity: 0.7, fontWeight: "700" }}>#</span>
+                      <span>{t}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Configured fields */}
+              {configuredVideoFields.some((field) => video.metadata?.[field.name]) && (
+                <div className="rv-video-card-tags">
+                  {configuredVideoFields.map((field) => {
+                    const val = video.metadata?.[field.name];
+                    if (!val) return null;
+                    const displayValue = Array.isArray(val) ? val.join(", ") : String(val);
+                    return (
+                      <span
+                        key={field.name}
+                        className="rv-video-card-tag rv-video-card-meta-badge"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />
+                        <span className="meta-label">{field.name}:</span>
+                        <span className="meta-value">{displayValue}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Custom fields */}
+              {customFields.length > 0 && (
+                <div className="rv-video-card-tags">
+                  {customFields.map(([key, value]) => {
+                    const displayValue = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
+                    return (
+                      <span
+                        key={key}
+                        className="rv-video-card-tag rv-video-card-custom-badge"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />
+                        <span className="custom-label">{key}:</span>
+                        <span className="custom-value">{displayValue}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Notes excerpt */}
+              {notes && (
+                <p className="rv-video-card-notes">
+                  <FileText size={10} style={{ color: "var(--text-ghost)", marginRight: "4px", flexShrink: 0, display: "inline" }} />
+                  {notes}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Footer: Artist & Rating */}
+          {!isMoodboard && (artist || rating > 0) && (
+            <div className="rv-video-card-footer" style={{ padding: "var(--space-2) var(--space-3-5)" }}>
+              {artist
+                ? <span className="rv-video-card-artist"><span style={{ opacity: 0.5 }}>by</span> {artist}</span>
+                : <span />}
+              {rating > 0 && (
+                <div className="rv-video-card-stars">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Star key={i} size={10} className={i < rating ? "" : "dim"} style={{ fill: i < rating ? "var(--accent)" : "transparent" }} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </button>
     </li>
   );
 });
 
-// ─── VideoList (Main Export) ──────────────────────────────────────────────────
+// ─── VideoList Component ──────────────────────────────────────────────────────
 
 export interface VideoListProps {
   rootPath: string;
@@ -512,10 +514,10 @@ export function VideoList({
   libraryConfig,
   onRescan,
 }: VideoListProps) {
-  // ── View mode ───────────────────────────────────────────────────────────
+  const { showToast } = useToast();
+
   const [viewMode, setViewMode] = useState<"details" | "moodboard">("details");
 
-  // ── Density ─────────────────────────────────────────────────────────────
   const [density, setDensity] = useState<DensityMode>(() => {
     const stored = localStorage.getItem(DENSITY_STORAGE_KEY);
     if (stored === "compact" || stored === "comfortable" || stored === "spacious") return stored;
@@ -527,7 +529,6 @@ export function VideoList({
     localStorage.setItem(DENSITY_STORAGE_KEY, d);
   }, []);
 
-  // ── Sort ────────────────────────────────────────────────────────────────
   const [sortBy, setSortBy] = useState<SortOption>(() => {
     const stored = localStorage.getItem(SORT_STORAGE_KEY);
     if (stored && stored in SORT_LABELS) return stored as SortOption;
@@ -539,13 +540,12 @@ export function VideoList({
     localStorage.setItem(SORT_STORAGE_KEY, sort);
   }, []);
 
-  // ── Search & Focus state ────────────────────────────────────────────────
+  // Search & Focus
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Debounce search input by 150ms
   useEffect(() => {
     const handler = setTimeout(() => {
       setSearchQuery(searchInput);
@@ -553,7 +553,7 @@ export function VideoList({
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  // ── Title visibility settings ───────────────────────────────────────────
+  // Settings
   const [showTitleInList, setShowTitleInList] = useState(
     () => localStorage.getItem(showTitleInListKey) !== "false",
   );
@@ -574,7 +574,7 @@ export function VideoList({
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // ── Tag Filter state ───────────────────────────────────────────────────
+  // Tag filter
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   const safeVideos = videos || [];
@@ -591,7 +591,6 @@ export function VideoList({
       .map(([tag, count]) => ({ tag, count }));
   }, [safeVideos]);
 
-  // ── Derived data ────────────────────────────────────────────────────────
   const isInitialScan = isLoading && safeVideos.length === 0;
   const totalVideoCount = totalVideos ?? safeVideos.length;
 
@@ -602,12 +601,7 @@ export function VideoList({
 
   const gridCols = getGridCols(density, viewMode);
 
-  // Reset focus on search change
-  useEffect(() => {
-    setFocusedIndex(-1);
-  }, [searchQuery, sortBy]);
-
-  // ── Global & Grid Keyboard Navigation ────────────────────────────────────
+  // Keyboard navigation
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const activeElement = document.activeElement;
@@ -616,27 +610,26 @@ export function VideoList({
         activeElement?.tagName === "TEXTAREA" ||
         activeElement?.getAttribute("contenteditable") === "true";
 
-      // '/' to focus search input
       if (e.key === "/" && !isInputActive && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
 
-      // Escape key
       if (e.key === "Escape") {
         if (isInputActive) {
           (activeElement as HTMLElement).blur();
         } else if (searchInput) {
           setSearchInput("");
           setSearchQuery("");
+        } else if (selectedTag) {
+          setSelectedTag(null);
         } else {
           setFocusedIndex(-1);
         }
         return;
       }
 
-      // Grid navigation keys (only when not editing input)
       if (!isInputActive && processedVideos.length > 0) {
         if (e.key === "ArrowRight") {
           e.preventDefault();
@@ -644,15 +637,6 @@ export function VideoList({
         } else if (e.key === "ArrowLeft") {
           e.preventDefault();
           setFocusedIndex((prev) => (prev > 0 ? prev - 1 : processedVideos.length - 1));
-        } else if (e.key === "ArrowDown") {
-          e.preventDefault();
-          // Move roughly 1 row down based on columns
-          const step = density === "compact" ? 6 : density === "comfortable" ? 4 : 3;
-          setFocusedIndex((prev) => Math.min(processedVideos.length - 1, Math.max(0, prev) + step));
-        } else if (e.key === "ArrowUp") {
-          e.preventDefault();
-          const step = density === "compact" ? 6 : density === "comfortable" ? 4 : 3;
-          setFocusedIndex((prev) => Math.max(0, prev - step));
         } else if ((e.key === "Enter" || e.key === " ") && focusedIndex >= 0 && focusedIndex < processedVideos.length) {
           e.preventDefault();
           const target = processedVideos[focusedIndex];
@@ -665,9 +649,9 @@ export function VideoList({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [processedVideos, focusedIndex, searchInput, density, onSelectVideo]);
+  }, [processedVideos, focusedIndex, searchInput, selectedTag, onSelectVideo]);
 
-  // ── Video Rename state ──────────────────────────────────────────────────
+  // Rename modal
   const [renamingVideo, setRenamingVideo] = useState<ScannedVideo | null>(null);
   const [renameInput, setRenameInput] = useState("");
   const [isSavingRename, setIsSavingRename] = useState(false);
@@ -690,18 +674,25 @@ export function VideoList({
         videoRelativePath: renamingVideo.relativePath,
         metadata: updatedMeta,
       });
+      showToast({
+        type: "success",
+        title: "Title Renamed",
+        message: `Updated title to "${renameInput.trim()}".`,
+      });
       setRenamingVideo(null);
       if (onRescan) {
         onRescan();
       }
     } catch {
-      // Keep open on error
+      showToast({
+        type: "error",
+        title: "Rename Failed",
+        message: "Failed to update video title.",
+      });
     } finally {
       setIsSavingRename(false);
     }
   };
-
-  // ── Render ──────────────────────────────────────────────────────────────
 
   const renderCard = useCallback(
     (index: number) => {
@@ -740,37 +731,80 @@ export function VideoList({
   );
 
   return (
-    <div className="flex flex-col gap-6 animate-[rv-fade-up_0.35s_ease-out_both]">
-      {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 border-b border-white/[0.06]">
-        <div>
-          <span className="rv-mono-tag text-amber-400 font-semibold mb-1 block">
-            Vault Library
+    <div className="rv-view-enter" style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+      {/* ── Page Header ──────────────────────────────────────────────── */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-4)",
+          paddingBottom: "var(--space-4)",
+          borderBottom: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "baseline", gap: "var(--space-3)" }}>
+          <h1 className="rv-page-title">Library</h1>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "var(--text-caption)",
+              color: "var(--text-ghost)",
+            }}
+          >
+            {totalVideoCount} video{totalVideoCount !== 1 ? "s" : ""}
           </span>
-          <h1 className="rv-title-display text-3xl sm:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 tracking-tight">
-            Library
-          </h1>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="rv-badge rv-badge-amber font-mono text-xs px-3 py-1 shadow-[0_0_12px_rgba(245,158,11,0.2)]">
-            {totalVideoCount} {totalVideoCount === 1 ? "video" : "videos"}
-          </span>
-        </div>
+
+        {onRescan && (
+          <button
+            type="button"
+            onClick={onRescan}
+            disabled={isLoading}
+            className="rv-btn rv-btn-secondary rv-btn-sm"
+          >
+            <RefreshCw
+              size={13}
+              style={isLoading ? { animation: "rv-spin 0.8s linear infinite", color: "var(--accent)" } : {}}
+              aria-hidden="true"
+            />
+            <span>{isLoading ? "Scanning…" : "Rescan"}</span>
+          </button>
+        )}
       </div>
 
-      {/* ── Toolbar ─────────────────────────────────────────────────────── */}
-      <div className="rv-glass p-3 rounded-2xl border border-white/[0.08] flex flex-wrap items-center gap-3 shadow-xl backdrop-blur-xl">
-        {/* Search */}
-        <div className="relative flex-1 min-w-[200px] group">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 transition-colors group-focus-within:text-amber-400" />
+      {/* ── Search & Controls Bar ────────────────────────────────────── */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-3)",
+        }}
+      >
+        {/* Search input */}
+        <div style={{ position: "relative", flex: 1, maxWidth: "400px" }}>
+          <Search
+            size={13}
+            style={{
+              position: "absolute",
+              left: "var(--space-3)",
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "var(--text-ghost)",
+              pointerEvents: "none",
+            }}
+            aria-hidden="true"
+          />
           <input
             ref={searchInputRef}
-            type="text"
+            type="search"
             placeholder="Search videos… (/)"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search videos in library"
-            className="w-full pl-10 pr-9 py-2 rounded-xl bg-white/[0.03] border border-white/[0.08] font-mono text-xs text-white placeholder-white/30 transition-all duration-300 focus:outline-none focus:border-amber-400/60 focus:bg-white/[0.06] focus:shadow-[0_0_20px_rgba(245,158,11,0.2)]"
+            aria-label="Search videos"
+            className="rv-input rv-input-sm"
+            style={{ paddingLeft: "calc(var(--space-3) + 13px + var(--space-2))", paddingRight: searchInput ? "var(--space-8)" : undefined }}
           />
           {searchInput && (
             <button
@@ -779,124 +813,122 @@ export function VideoList({
                 setSearchInput("");
                 setSearchQuery("");
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-white/40 hover:text-white transition-colors"
-              title="Clear search"
+              className="rv-icon-btn rv-icon-btn-sm"
+              aria-label="Clear search"
+              style={{
+                position: "absolute",
+                right: "var(--space-1-5)",
+                top: "50%",
+                transform: "translateY(-50%)",
+                border: "none",
+                background: "transparent",
+              }}
             >
-              <X className="h-3.5 w-3.5" />
+              <X size={12} />
             </button>
           )}
         </div>
 
-        {/* Sort */}
-        <select
-          className="rv-sort-select font-mono text-xs bg-white/[0.03] border border-white/[0.08] text-white/80 rounded-xl px-3 py-2 focus:border-amber-400/50 focus:outline-none transition cursor-pointer"
-          value={sortBy}
-          onChange={(e) => handleSortChange(e.target.value as SortOption)}
-          title="Sort order"
-        >
-          {(Object.entries(SORT_LABELS) as [SortOption, string][]).map(([val, label]) => (
-            <option key={val} value={val} className="bg-[#121418] text-white">
-              {label}
-            </option>
-          ))}
-        </select>
+        {/* Controls */}
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexShrink: 0 }}>
+          {/* Sort */}
+          <select
+            value={sortBy}
+            onChange={(e) => handleSortChange(e.target.value as SortOption)}
+            aria-label="Sort order"
+            className="rv-input rv-input-sm rv-sort-select"
+            style={{ width: "auto", cursor: "pointer" }}
+          >
+            {(Object.entries(SORT_LABELS) as [SortOption, string][]).map(([val, label]) => (
+              <option key={val} value={val} style={{ background: "var(--surface-4)", color: "var(--text-primary)" }}>
+                {label}
+              </option>
+            ))}
+          </select>
 
-        <span className="rv-toolbar-sep hidden sm:block" />
+          <div className="rv-toolbar-sep" aria-hidden="true" />
 
-        {/* Density toggle */}
-        <div className="rv-density-toggle hidden sm:flex bg-white/[0.03] p-1 rounded-xl border border-white/[0.08]" title="Grid density">
-          <button
-            type="button"
-            className={`p-1.5 rounded-lg transition-all ${density === "compact" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
-            onClick={() => handleDensityChange("compact")}
-            aria-label="Compact density"
-          >
-            <Rows4 style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-          </button>
-          <button
-            type="button"
-            className={`p-1.5 rounded-lg transition-all ${density === "comfortable" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
-            onClick={() => handleDensityChange("comfortable")}
-            aria-label="Comfortable density"
-          >
-            <Rows3 style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-          </button>
-          <button
-            type="button"
-            className={`p-1.5 rounded-lg transition-all ${density === "spacious" ? "bg-amber-400 text-black shadow-sm" : "text-white/50 hover:text-white"}`}
-            onClick={() => handleDensityChange("spacious")}
-            aria-label="Spacious density"
-          >
-            <Square style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-          </button>
+          {/* Density (desktop only) */}
+          <div className="rv-density-toggle hidden sm:flex" role="group" aria-label="Grid density">
+            {(["compact", "comfortable"] as const).map((d) => {
+              const Icon = d === "compact" ? Rows4 : Rows3;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => handleDensityChange(d)}
+                  className={density === d ? "rv-icon-btn-sm rv-icon-btn-active" : "rv-icon-btn rv-icon-btn-sm"}
+                  title={`${d.charAt(0).toUpperCase() + d.slice(1)} density`}
+                  aria-pressed={density === d}
+                  style={{ border: "none" }}
+                >
+                  <Icon size={13} />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* View mode */}
+          <div className="rv-view-toggle" role="group" aria-label="View mode">
+            {(["details", "moodboard"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                style={{
+                  height: "24px",
+                  padding: "0 var(--space-2-5)",
+                  borderRadius: "var(--radius-sm)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "var(--text-caption)",
+                  fontWeight: viewMode === mode ? "600" : "400",
+                  background: viewMode === mode ? "var(--accent)" : "transparent",
+                  color: viewMode === mode ? "var(--accent-text)" : "var(--text-tertiary)",
+                  border: "none",
+                  cursor: "pointer",
+                  transition: "background var(--duration-fast), color var(--duration-fast)",
+                }}
+              >
+                {mode === "details" ? "List" : "Board"}
+              </button>
+            ))}
+          </div>
         </div>
-
-        {/* View mode toggle */}
-        <div className="rv-view-toggle flex bg-white/[0.03] p-1 rounded-xl border border-white/[0.08]">
-          <button
-            type="button"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${viewMode === "details" ? "bg-amber-400 text-black font-semibold shadow-sm" : "text-white/60 hover:text-white"}`}
-            onClick={() => setViewMode("details")}
-          >
-            <List style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-            <span className="hidden sm:inline">List</span>
-          </button>
-          <button
-            type="button"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${viewMode === "moodboard" ? "bg-amber-400 text-black font-semibold shadow-sm" : "text-white/60 hover:text-white"}`}
-            onClick={() => setViewMode("moodboard")}
-          >
-            <LayoutGrid style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-            <span className="hidden sm:inline">Board</span>
-          </button>
-        </div>
-
-        <span className="rv-toolbar-sep hidden sm:block" />
-
-        {/* Rescan */}
-        {onRescan && (
-          <button
-            type="button"
-            onClick={onRescan}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-xs font-mono text-white/80 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition-all active:scale-95"
-            title="Rescan video library and refresh clips cache"
-          >
-            <RefreshCw
-              style={{
-                width: "var(--icon-xs)",
-                height: "var(--icon-xs)",
-                ...(isLoading ? { animation: "rv-spin 0.7s linear infinite" } : {}),
-              }}
-            />
-            <span className="hidden sm:inline">
-              {isLoading ? "Scanning…" : "Rescan"}
-            </span>
-          </button>
-        )}
       </div>
 
-      {/* ── Quick Tag Filter Bar ────────────────────────────────────────── */}
+      {/* ── Tag Filter Strip ─────────────────────────────────────────── */}
       {topTags.length > 0 && (
-        <div className="rv-glass p-2 rounded-2xl border border-white/[0.06] flex items-center gap-2 overflow-x-auto max-w-full scrollbar-none shadow-lg">
-          <span className="text-[11px] font-mono text-white/40 uppercase tracking-widest px-2 font-semibold flex items-center gap-1.5 shrink-0">
-            <Tag className="h-3 w-3 text-amber-400" />
-            Tags
-          </span>
-          <div className="h-4 w-[1px] bg-white/10 shrink-0 mx-0.5" />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "var(--space-1-5)",
+            overflowX: "auto",
+            paddingBottom: "2px",
+          }}
+          role="group"
+          aria-label="Filter by tag"
+        >
           <button
             type="button"
             onClick={() => setSelectedTag(null)}
-            className={`px-3 py-1 rounded-xl text-xs font-mono transition-all shrink-0 flex items-center gap-1.5 ${
-              selectedTag === null
-                ? "bg-amber-400 text-black font-semibold shadow-[0_0_12px_rgba(245,158,11,0.3)]"
-                : "bg-white/[0.03] text-white/70 hover:text-white hover:bg-white/[0.06] border border-white/[0.06]"
-            }`}
+            aria-pressed={selectedTag === null}
+            style={{
+              padding: "2px var(--space-2-5)",
+              borderRadius: "var(--radius-full)",
+              fontFamily: "var(--font-mono)",
+              fontSize: "var(--text-caption)",
+              fontWeight: selectedTag === null ? "600" : "400",
+              background: selectedTag === null ? "var(--surface-4)" : "transparent",
+              color: selectedTag === null ? "var(--text-primary)" : "var(--text-ghost)",
+              border: selectedTag === null ? "1px solid var(--border-hover)" : "1px solid transparent",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              transition: "all var(--duration-fast)",
+            }}
           >
             All
-            <span className={`px-1.5 py-0.2 rounded-md text-[10px] ${selectedTag === null ? "bg-black/20 text-black font-bold" : "bg-white/10 text-white/40"}`}>
-              {videos.length}
-            </span>
           </button>
           {topTags.slice(0, 12).map(({ tag, count }) => {
             const isSelected = selectedTag === tag;
@@ -905,48 +937,48 @@ export function VideoList({
                 key={tag}
                 type="button"
                 onClick={() => setSelectedTag(isSelected ? null : tag)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono transition-all shrink-0 ${
-                  isSelected
-                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_12px_rgba(245,158,11,0.3)]"
-                    : "bg-white/[0.03] text-white/70 hover:text-white hover:bg-white/[0.06] border border-white/[0.06]"
-                }`}
+                aria-pressed={isSelected}
+                style={{
+                  padding: "2px var(--space-2-5)",
+                  borderRadius: "var(--radius-full)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "var(--text-caption)",
+                  fontWeight: isSelected ? "600" : "400",
+                  background: isSelected ? "var(--accent)" : "transparent",
+                  color: isSelected ? "var(--accent-text)" : "var(--text-tertiary)",
+                  border: isSelected ? "1px solid transparent" : "1px solid transparent",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  transition: "all var(--duration-fast)",
+                }}
               >
-                <span className={isSelected ? "text-black/70 font-bold" : "text-amber-400/70"}>#</span>
-                <span>{tag}</span>
-                <span className={`px-1.5 py-0.2 rounded-md text-[10px] ${isSelected ? "bg-black/20 text-black font-bold" : "bg-white/10 text-white/40"}`}>
+                #{tag}{" "}
+                <span
+                  style={{
+                    fontSize: "var(--text-micro)",
+                    opacity: 0.55,
+                  }}
+                >
                   {count}
                 </span>
               </button>
             );
           })}
-          {(selectedTag || searchQuery) && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedTag(null);
-                setSearchInput("");
-                setSearchQuery("");
-              }}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono text-amber-400 hover:text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 transition-all shrink-0 ml-auto"
-            >
-              <X className="h-3 w-3" />
-              Reset Filters
-            </button>
-          )}
         </div>
       )}
 
-      {/* ── Error ───────────────────────────────────────────────────────── */}
+      {/* ── Error Banner ────────────────────────────────────────────────── */}
       {error && (
-        <p role="alert" className="rv-error-banner mb-4">
-          <AlertTriangle style={{ width: "var(--icon-md)", height: "var(--icon-md)", flexShrink: 0 }} />
-          {error}
+        <p role="alert" className="rv-error-banner">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </p>
       )}
 
-      {/* ── Grid ────────────────────────────────────────────────────────── */}
+      {/* ── Video Grid ──────────────────────────────────────────────────── */}
       {isInitialScan ? (
-        <ul className={`grid gap-3 sm:gap-4 ${gridCols}`} aria-busy="true">
+        <ul className={`grid gap-3 sm:gap-4 ${gridCols}`}>
           {Array.from({ length: 12 }).map((_, i) => (
             <SkeletonCard key={i} />
           ))}
@@ -957,8 +989,8 @@ export function VideoList({
           title={searchQuery ? "No matching videos" : "No videos found"}
           description={
             searchQuery
-              ? `No videos matching "${searchQuery}" were found in this library.`
-              : "No videos were found in this library directory. Import videos or rescan to add content."
+              ? `No videos matching "${searchQuery}" found.`
+              : "No videos found in this library directory."
           }
         />
       ) : (
@@ -968,22 +1000,6 @@ export function VideoList({
           className={`grid gap-3 sm:gap-4 ${gridCols} transition-all duration-300`}
           renderItem={renderCard}
         />
-      )}
-
-      {/* ── Search result count ─────────────────────────────────────────── */}
-      {searchQuery && processedVideos.length > 0 && (
-        <p
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "var(--text-caption)",
-            color: "var(--text-tertiary)",
-            textAlign: "center",
-            paddingTop: "var(--space-4)",
-            letterSpacing: "var(--tracking-wide)",
-          }}
-        >
-          Showing {processedVideos.length} of {totalVideoCount} videos
-        </p>
       )}
 
       {/* ── Rename Video Modal ──────────────────────────────────────────── */}

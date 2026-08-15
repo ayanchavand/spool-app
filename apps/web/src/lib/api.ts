@@ -33,6 +33,8 @@ import type {
   UpdateMediaTagsResponse,
   GetProjectsResponse,
   CreateProjectResponse,
+  RenameProjectRequest,
+  RenameProjectResponse,
   ProjectInfo,
   GetLibraryStatsRequest,
   GetLibraryStatsResponse,
@@ -63,11 +65,12 @@ export async function validateLibraryRoot(
   return payload as ValidateLibraryRootResponse;
 }
 
-export async function scanLibrary(rootPath: string): Promise<ScanLibraryResponse> {
+export async function scanLibrary(rootPath: string, signal?: AbortSignal): Promise<ScanLibraryResponse> {
   const response = await fetch("/api/library/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ rootPath }),
+    signal,
   });
   const payload: unknown = await response.json();
 
@@ -151,11 +154,12 @@ export async function saveSplitPlan(
   return payload as SaveSplitPlanResponse;
 }
 
-export async function scanMedia(rootPath: string): Promise<ScanMediaResponse> {
+export async function scanMedia(rootPath: string, signal?: AbortSignal): Promise<ScanMediaResponse> {
   const response = await fetch("/api/media/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ rootPath }),
+    signal,
   });
   const payload: unknown = await response.json();
 
@@ -479,6 +483,24 @@ export async function createProject(name: string): Promise<CreateProjectResponse
   return payload as CreateProjectResponse;
 }
 
+export async function renameProject(
+  request: RenameProjectRequest
+): Promise<RenameProjectResponse> {
+  const response = await fetch("/api/projects/rename", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to rename project.");
+  }
+
+  return payload as RenameProjectResponse;
+}
+
 export async function getLibraryStats(
   rootPath: string,
 ): Promise<GetLibraryStatsResponse> {
@@ -495,6 +517,25 @@ export async function getLibraryStats(
   }
 
   return payload as GetLibraryStatsResponse;
+}
+
+export async function regenerateThumbnails(
+  rootPath: string,
+  videoRelativePath?: string
+): Promise<{ success: boolean; count: number }> {
+  const response = await fetch("/api/videos/regenerate-thumbnails", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rootPath, videoRelativePath }),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to regenerate thumbnails.");
+  }
+
+  return payload as { success: boolean; count: number };
 }
 
 

@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bufio"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -298,6 +299,9 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 	r.Use(middleware.Recoverer)
 
 	r.Route("/api", func(r chi.Router) {
+		// Compress JSON API responses (scoped to /api to avoid interfering with http.ServeFile media streaming)
+		r.Use(middleware.Compress(5, "application/json"))
+
 
 		// ─── /api/projects ─────────────────────────────────────────────────
 		r.Route("/projects", func(r chi.Router) {
@@ -332,6 +336,75 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, models.CreateProjectResponse{
 					Success: true,
 					Project: proj,
+				})
+			})
+
+			// POST /api/projects/rename
+			r.Post("/rename", func(w http.ResponseWriter, r *http.Request) {
+				var req models.RenameProjectRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Invalid request body.", "")
+					return
+				}
+
+				cleanName := strings.TrimSpace(req.NewName)
+				if cleanName == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Project name must not be empty.", "")
+					return
+				}
+
+				oldPath := strings.TrimSpace(req.ProjectPath)
+				if oldPath == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "projectPath must not be empty.", "")
+					return
+				}
+
+				canonicalOldPath, apiErr, status := resolveAndValidateLibraryRoot(oldPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, oldPath)
+					return
+				}
+
+				baseDir := getProjectsBaseDir()
+				if !isContained(baseDir, canonicalOldPath) || canonicalOldPath == baseDir {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Only projects inside the projects directory can be renamed.", oldPath)
+					return
+				}
+
+				dirName := sanitizeDirectoryName(cleanName)
+				if dirName == "" {
+					dirName = "project-" + randomShortUUID()
+				}
+
+				targetPath := filepath.Join(baseDir, dirName)
+				if filepath.Clean(canonicalOldPath) != filepath.Clean(targetPath) {
+					if _, err := os.Stat(targetPath); err == nil {
+						counter := 1
+						for {
+							candidate := fmt.Sprintf("%s-%d", targetPath, counter)
+							if _, err := os.Stat(candidate); os.IsNotExist(err) {
+								targetPath = candidate
+								break
+							}
+							counter++
+						}
+					}
+
+					db.CloseVaultDb(canonicalOldPath)
+
+					if err := os.Rename(canonicalOldPath, targetPath); err != nil {
+						sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", fmt.Sprintf("Failed to rename project directory: %v", err), oldPath)
+						return
+					}
+				}
+
+				cleanTargetPath := filepath.ToSlash(filepath.Clean(targetPath))
+				sendJSON(w, http.StatusOK, models.RenameProjectResponse{
+					Success: true,
+					Project: models.ProjectInfo{
+						Name: cleanName,
+						Path: cleanTargetPath,
+					},
 				})
 			})
 		})
@@ -421,7 +494,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				if err := services.SyncVaultCache(canonicalRoot); err != nil {
+				if err := services.SyncVaultCacheIfStale(canonicalRoot); err != nil {
 					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), canonicalRoot)
 					return
 				}
@@ -555,7 +628,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
 					return
 				}
-				if err := services.SyncMediaCache(canonicalRoot); err != nil {
+				if err := services.SyncMediaCacheIfStale(canonicalRoot); err != nil {
 					sendError(w, http.StatusInternalServerError, "MEDIA_SCAN_FAILED", err.Error(), canonicalRoot)
 					return
 				}
@@ -593,8 +666,8 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				ext := strings.ToLower(filepath.Ext(fullPath))
-				if ext != ".mp4" && ext != ".webm" && ext != ".mov" && ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
-					sendError(w, http.StatusBadRequest, "MEDIA_NOT_FOUND", "Only .mp4 and image files can be served as media.", mediaPath)
+				if ext != ".mp4" && ext != ".webm" && ext != ".mov" && ext != ".mkv" && ext != ".avi" && ext != ".m4v" && ext != ".flv" && ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" && ext != ".avif" && ext != ".gif" && ext != ".bmp" && ext != ".svg" && ext != ".tif" && ext != ".tiff" && ext != ".tga" && ext != ".exr" && ext != ".hdr" {
+					sendError(w, http.StatusBadRequest, "MEDIA_NOT_FOUND", "Only video and image files can be served as media.", mediaPath)
 					return
 				}
 
@@ -605,18 +678,17 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				cType := getContentType(fullPath)
-				etag := fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()/1000000)
+				etag := fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano())
 
-				w.Header().Set("Cache-Control", "public, max-age=604800, must-revalidate")
+				if strings.HasPrefix(cType, "image/") {
+					w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+				} else {
+					w.Header().Set("Cache-Control", "public, max-age=604800, must-revalidate")
+				}
 				w.Header().Set("ETag", etag)
 				w.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
 				w.Header().Set("Accept-Ranges", "bytes")
 				w.Header().Set("Content-Type", cType)
-
-				if r.Header.Get("If-None-Match") == etag {
-					w.WriteHeader(http.StatusNotModified)
-					return
-				}
 
 				http.ServeFile(w, r, fullPath)
 			})
@@ -649,7 +721,12 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					thumbPath = filepath.Join(dir, nameNoExt+".jpg")
 				}
 
-				if _, err := os.Stat(thumbPath); os.IsNotExist(err) {
+				force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("refresh") == "true"
+				if force {
+					_ = os.Remove(thumbPath)
+				}
+
+				if _, err := os.Stat(thumbPath); os.IsNotExist(err) || force {
 					if err := services.GenerateThumbnail(videoPath, thumbPath); err != nil {
 						sendError(w, http.StatusBadRequest, "THUMBNAIL_GENERATION_FAILED", err.Error(), mediaPath)
 						return
@@ -664,13 +741,8 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 
 				etag := fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()/1000000)
 				w.Header().Set("Content-Type", "image/jpeg")
-				w.Header().Set("Cache-Control", "public, max-age=604800, must-revalidate")
+				w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 				w.Header().Set("ETag", etag)
-
-				if r.Header.Get("If-None-Match") == etag {
-					w.WriteHeader(http.StatusNotModified)
-					return
-				}
 
 				http.ServeFile(w, r, thumbPath)
 			})
@@ -695,9 +767,9 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				subFolder := ""
 				if ext == ".gif" {
 					subFolder = "gifs"
-				} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
+				} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
 					subFolder = "videos"
-				} else if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" {
+				} else if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" || ext == ".bmp" || ext == ".svg" || ext == ".tif" || ext == ".tiff" || ext == ".tga" || ext == ".exr" || ext == ".hdr" {
 					subFolder = "images"
 				} else {
 					sendError(w, http.StatusBadRequest, "INVALID_MEDIA_TYPE", "Unsupported media file extension.", fileName)
@@ -726,10 +798,17 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 				defer out.Close()
 
-				if _, err := io.Copy(out, r.Body); err != nil {
+				bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
+				if _, err := io.Copy(bufWriter, r.Body); err != nil {
 					sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
 					return
 				}
+				if err := bufWriter.Flush(); err != nil {
+					sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
+					return
+				}
+
+				_ = services.SyncMediaCache(canonicalRoot)
 
 				sendJSON(w, http.StatusOK, map[string]bool{"success": true})
 			})
@@ -1022,27 +1101,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				videos, err := services.GetCachedVideos(canonicalRoot)
+				targetVid, err := services.GetSingleCachedVideo(canonicalRoot, req.VideoRelativePath)
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), req.VideoRelativePath)
 					return
 				}
-
-				findVideo := func(list []models.ScannedVideo) *models.ScannedVideo {
-					for _, v := range list {
-						if v.RelativePath == req.VideoRelativePath {
-							return &v
-						}
-					}
-					return nil
-				}
-
-				targetVid := findVideo(videos)
 				if targetVid == nil {
 					_ = services.SyncVaultCache(canonicalRoot)
-					if syncedVideos, err := services.GetCachedVideos(canonicalRoot); err == nil {
-						targetVid = findVideo(syncedVideos)
-					}
+					targetVid, _ = services.GetSingleCachedVideo(canonicalRoot, req.VideoRelativePath)
 				}
 
 				if targetVid != nil {
@@ -1050,6 +1116,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					detail := models.VideoDetail{
 						RelativePath:      v.RelativePath,
 						MainVideoPath:     v.MainVideoPath,
+						HasMainVideo:      v.HasMainVideo,
 						Metadata:          v.Metadata,
 						ThumbnailPath:     v.ThumbnailPath,
 						ClipsMetadataPath: v.ClipsMetadataPath,
@@ -1328,7 +1395,12 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 				defer out.Close()
 
-				if _, err := io.Copy(out, r.Body); err != nil {
+				bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
+				if _, err := io.Copy(bufWriter, r.Body); err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), videoRel)
+					return
+				}
+				if err := bufWriter.Flush(); err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), videoRel)
 					return
 				}
@@ -1359,6 +1431,22 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				targetDir := filepath.Join(canonicalRoot, videoRel)
 				if targetDir == canonicalRoot || !isContained(canonicalRoot, targetDir) {
 					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Path outside library root", req.VideoRelativePath)
+					return
+				}
+
+				if req.DeleteMainVideoOnly {
+					mainVideoPath := filepath.Join(targetDir, "main.mp4")
+					if _, err := os.Stat(mainVideoPath); err == nil {
+						if err := os.Remove(mainVideoPath); err != nil {
+							sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.VideoRelativePath)
+							return
+						}
+					}
+					_ = services.SyncVaultCache(canonicalRoot)
+					sendJSON(w, http.StatusOK, models.DeleteVideoResponse{
+						Success:              true,
+						DeletedMainVideoOnly: true,
+					})
 					return
 				}
 
@@ -1436,6 +1524,62 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, models.CaptureFrameResponse{
 					Success:   true,
 					SavedPath: filepath.ToSlash(relSaved),
+				})
+			})
+
+			// POST /api/videos/regenerate-thumbnails
+			r.Post("/regenerate-thumbnails", func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					RootPath          string  `json:"rootPath"`
+					VideoRelativePath *string `json:"videoRelativePath"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Invalid request body", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				count := 0
+				if req.VideoRelativePath != nil && strings.TrimSpace(*req.VideoRelativePath) != "" {
+					relPath := strings.TrimSpace(*req.VideoRelativePath)
+					videoDir := filepath.Join(canonicalRoot, relPath)
+					if !isContained(canonicalRoot, videoDir) {
+						sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Path must stay within library root", relPath)
+						return
+					}
+					mainVid := filepath.Join(videoDir, "main.mp4")
+					thumbImg := filepath.Join(videoDir, "thumbnail.jpg")
+					_ = os.Remove(thumbImg)
+					if err := services.GenerateThumbnail(mainVid, thumbImg); err == nil {
+						count++
+					}
+				} else {
+					videos, err := services.GetCachedVideos(canonicalRoot)
+					if err == nil {
+						for _, v := range videos {
+							videoDir := filepath.Join(canonicalRoot, v.RelativePath)
+							mainVid := filepath.Join(videoDir, "main.mp4")
+							thumbImg := filepath.Join(videoDir, "thumbnail.jpg")
+							if _, statErr := os.Stat(mainVid); statErr == nil {
+								_ = os.Remove(thumbImg)
+								if err := services.GenerateThumbnail(mainVid, thumbImg); err == nil {
+									count++
+								}
+							}
+						}
+					}
+				}
+
+				_ = services.SyncVaultCache(canonicalRoot)
+
+				sendJSON(w, http.StatusOK, map[string]interface{}{
+					"success": true,
+					"count":   count,
 				})
 			})
 		})
@@ -1545,9 +1689,19 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 		if info, err := os.Stat(webDistPath); err == nil && info.IsDir() {
 			filePath := filepath.Join(webDistPath, filepath.Clean(r.URL.Path))
 			if fInfo, fErr := os.Stat(filePath); fErr == nil && !fInfo.IsDir() {
+				// Cache JS/CSS/images aggressively, HTML files briefly
+				ext := strings.ToLower(filepath.Ext(filePath))
+				if ext == ".js" || ext == ".css" || ext == ".woff2" || ext == ".woff" || ext == ".ttf" {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if ext == ".png" || ext == ".jpg" || ext == ".svg" || ext == ".ico" {
+					w.Header().Set("Cache-Control", "public, max-age=604800")
+				}
 				http.FileServer(http.Dir(webDistPath)).ServeHTTP(w, r)
 				return
 			}
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
 			http.ServeFile(w, r, filepath.Join(webDistPath, "index.html"))
 			return
 		}
@@ -1569,7 +1723,11 @@ func copyFile(src, dst string) error {
 	}
 	defer out.Close()
 
-	if _, err = io.Copy(out, in); err != nil {
+	bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
+	if _, err = io.Copy(bufWriter, in); err != nil {
+		return err
+	}
+	if err := bufWriter.Flush(); err != nil {
 		return err
 	}
 	return out.Close()

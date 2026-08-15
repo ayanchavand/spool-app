@@ -34,6 +34,7 @@ export interface ScannedClip {
 export interface ScannedVideo {
   relativePath: string;
   mainVideoPath: string;
+  hasMainVideo?: boolean;
   metadataPath?: string;
   metadata?: JsonObject;
   thumbnailPath?: string;
@@ -67,6 +68,7 @@ export interface DetailedClip extends ScannedClip {
 export interface VideoDetail {
   relativePath: string;
   mainVideoPath: string;
+  hasMainVideo?: boolean;
   metadata?: JsonObject;
   thumbnailPath?: string;
   clipsMetadataPath?: string;
@@ -207,10 +209,12 @@ export interface CreateVideoPlaceholderResponse {
 export interface DeleteVideoRequest {
   rootPath: string;
   videoRelativePath: string;
+  deleteMainVideoOnly?: boolean;
 }
 
 export interface DeleteVideoResponse {
   success: boolean;
+  deletedMainVideoOnly?: boolean;
 }
 
 export interface DeleteMediaRequest {
@@ -294,6 +298,16 @@ export interface CreateProjectRequest {
 }
 
 export interface CreateProjectResponse {
+  success: boolean;
+  project: ProjectInfo;
+}
+
+export interface RenameProjectRequest {
+  projectPath: string;
+  newName: string;
+}
+
+export interface RenameProjectResponse {
   success: boolean;
   project: ProjectInfo;
 }

@@ -28,10 +28,10 @@ export function FeedSkeleton({ density, count }: FeedSkeletonProps) {
         return (
           <div
             key={i}
-            className="break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.05] bg-[#121418]"
+            className="break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.05] bg-[var(--surface-2)]"
             style={{ aspectRatio: `${ratio}` }}
           >
-            <div className="relative w-full h-full overflow-hidden bg-[#16181E]">
+            <div className="relative w-full h-full overflow-hidden bg-[var(--surface-3)]">
               {/* Shimmer sweep */}
               <div
                 className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.04] to-transparent -translate-x-full"

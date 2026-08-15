@@ -4,13 +4,10 @@ import {
   Sparkles,
   Tag,
   Upload,
-  Image,
   Settings,
   PieChart,
   PanelLeftClose,
   PanelLeftOpen,
-  FolderOpen,
-  SlidersHorizontal,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../../lib/router";
 
@@ -26,9 +23,7 @@ interface NavItem {
   view: Route["view"];
   icon: typeof Library;
   requiresProject: boolean;
-  group: "STUDIO" | "MEDIA & SETTINGS";
-  accentVar: string;
-  accentBg: string;
+  group: "workspace" | "system";
 }
 
 const navItems: NavItem[] = [
@@ -37,54 +32,42 @@ const navItems: NavItem[] = [
     view: "BROWSE_LIBRARY",
     icon: Library,
     requiresProject: true,
-    group: "STUDIO",
-    accentVar: "var(--accent-amber)",
-    accentBg: "var(--accent-amber-muted)",
+    group: "workspace",
   },
   {
     label: "Clip Feed",
     view: "CLIP_FEED",
     icon: Sparkles,
     requiresProject: true,
-    group: "STUDIO",
-    accentVar: "var(--accent-violet)",
-    accentBg: "var(--accent-violet-muted)",
+    group: "workspace",
   },
   {
     label: "Tags",
     view: "BROWSE_TAGS",
     icon: Tag,
     requiresProject: true,
-    group: "STUDIO",
-    accentVar: "var(--accent-cyan)",
-    accentBg: "var(--accent-cyan-muted)",
+    group: "workspace",
   },
   {
     label: "Import",
     view: "IMPORT_VIDEO",
     icon: Upload,
     requiresProject: true,
-    group: "STUDIO",
-    accentVar: "var(--accent-coral)",
-    accentBg: "var(--accent-coral-muted)",
+    group: "workspace",
   },
   {
     label: "Stats",
     view: "STATS",
     icon: PieChart,
     requiresProject: true,
-    group: "MEDIA & SETTINGS",
-    accentVar: "var(--accent-mint)",
-    accentBg: "var(--accent-mint-muted)",
+    group: "system",
   },
   {
     label: "Settings",
     view: "SETTINGS",
     icon: Settings,
     requiresProject: false,
-    group: "MEDIA & SETTINGS",
-    accentVar: "var(--accent-blue)",
-    accentBg: "var(--accent-blue-muted)",
+    group: "system",
   },
 ];
 
@@ -93,6 +76,41 @@ function isActive(activeView: Route["view"], itemView: Route["view"]): boolean {
     return activeView === "BROWSE_LIBRARY" || activeView === "VIEW_VIDEO";
   }
   return activeView === itemView;
+}
+
+function NavButton({
+  item,
+  active,
+  disabled,
+  isExpanded,
+  onClick,
+}: {
+  item: NavItem;
+  active: boolean;
+  disabled: boolean;
+  isExpanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`rv-sidebar-item ${active ? "rv-sidebar-item-active" : ""}`}
+      title={!isExpanded ? item.label : undefined}
+      aria-current={active ? "page" : undefined}
+    >
+      {/* Amber active indicator */}
+      {active && <span className="rv-sidebar-active-pill" aria-hidden="true" />}
+
+      <item.icon
+        className="rv-sidebar-item-icon"
+        style={{ color: active ? "var(--accent)" : undefined }}
+        aria-hidden="true"
+      />
+      <span className="rv-sidebar-item-label">{item.label}</span>
+    </button>
+  );
 }
 
 export function Sidebar({
@@ -105,8 +123,8 @@ export function Sidebar({
   const [isHovered, setIsHovered] = useState(false);
   const isExpanded = !collapsed || isHovered;
 
-  const studioItems = navItems.filter((i) => i.group === "STUDIO");
-  const otherItems = navItems.filter((i) => i.group === "MEDIA & SETTINGS");
+  const workspaceItems = navItems.filter((i) => i.group === "workspace");
+  const systemItems = navItems.filter((i) => i.group === "system");
 
   return (
     <aside
@@ -114,163 +132,169 @@ export function Sidebar({
       onMouseLeave={() => setIsHovered(false)}
       className={`rv-sidebar ${
         isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
-      } hidden sm:flex transition-all duration-300 ease-out`}
+      } hidden sm:flex`}
+      style={{ transition: "width var(--duration-slow) var(--ease-smooth)" }}
     >
-      {/* Toggle button header */}
-      <div className="p-2.5 flex items-center justify-between border-b border-[var(--border-subtle)]">
+      {/* Collapse toggle */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: isExpanded ? "space-between" : "center",
+          padding: "10px 12px",
+          borderBottom: "1px solid var(--border-subtle)",
+          minHeight: "var(--toolbar-height)",
+          flexShrink: 0,
+        }}
+      >
+        {isExpanded && (
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "9px",
+              fontWeight: "var(--weight-semibold)",
+              textTransform: "uppercase",
+              letterSpacing: "0.14em",
+              color: "var(--text-ghost)",
+            }}
+          >
+            Reference Vault
+          </span>
+        )}
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="rv-icon-btn group w-full flex items-center justify-center p-2 rounded-lg hover:bg-[var(--surface-3)] transition-colors"
+          className="rv-icon-btn rv-icon-btn-sm"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          style={{ flexShrink: 0 }}
         >
           {collapsed && !isHovered ? (
-            <PanelLeftOpen className="w-4 h-4 text-[var(--text-secondary)] group-hover:text-[var(--accent-amber)] transition-colors" />
+            <PanelLeftOpen size={14} />
           ) : (
-            <div className="flex items-center justify-between w-full px-1">
-              <span className="text-[11px] font-mono text-[var(--text-ghost)] uppercase tracking-wider font-semibold">Navigation</span>
-              <PanelLeftClose className="w-4 h-4 text-[var(--text-secondary)] group-hover:text-[var(--accent-amber)] transition-colors" />
-            </div>
+            <PanelLeftClose size={14} />
           )}
         </button>
       </div>
 
-      {/* Navigation items */}
-      <nav className="flex flex-col gap-1 px-2.5 pt-3 flex-1 overflow-y-auto no-scrollbar">
-        {/* Studio Group Header */}
+      {/* Navigation */}
+      <nav
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          overflowY: "auto",
+          overflowX: "hidden",
+          padding: "12px 8px 8px",
+          gap: "1px",
+        }}
+        aria-label="Main navigation"
+      >
+        {/* Workspace group */}
         {isExpanded && (
-          <div className="px-2 pt-1 pb-1.5 text-[10px] font-mono text-[var(--text-ghost)] uppercase tracking-widest flex items-center gap-1.5 opacity-70">
-            <FolderOpen size={11} className="text-[var(--accent-amber)]" />
-            <span>Workspace</span>
+          <div
+            className="rv-sidebar-section"
+            style={{ marginBottom: "4px", paddingLeft: "4px" }}
+          >
+            Workspace
           </div>
         )}
 
-        {studioItems.map((item) => {
-          const disabled = item.requiresProject && !hasActiveProject;
-          const active = isActive(activeRoute.view, item.view);
+        {workspaceItems.map((item) => (
+          <NavButton
+            key={item.label}
+            item={item}
+            active={isActive(activeRoute.view, item.view)}
+            disabled={item.requiresProject && !hasActiveProject}
+            isExpanded={isExpanded}
+            onClick={() => navigate({ view: item.view } as Route)}
+          />
+        ))}
 
-          return (
-            <button
-              key={item.label}
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                navigate({ view: item.view } as Route);
-              }}
-              className={`rv-sidebar-item relative group ${
-                active ? "rv-sidebar-item-active" : ""
-              }`}
-              title={!isExpanded ? item.label : undefined}
-              aria-current={active ? "page" : undefined}
-              style={
-                active
-                  ? {
-                      background: item.accentBg,
-                      borderColor: `color-mix(in srgb, ${item.accentVar} 30%, transparent)`,
-                    }
-                  : undefined
-              }
-            >
-              {/* Active left indicator pill */}
-              {active && (
-                <span
-                  className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full shadow-sm transition-all"
-                  style={{
-                    backgroundColor: item.accentVar,
-                    boxShadow: `0 0 8px ${item.accentVar}`,
-                  }}
-                />
-              )}
+        {/* Divider */}
+        <div
+          style={{
+            height: "1px",
+            background: "var(--border-subtle)",
+            margin: "8px 4px",
+          }}
+          role="separator"
+        />
 
-              <item.icon
-                className="rv-sidebar-item-icon transition-transform duration-200 group-hover:scale-110"
-                style={{
-                  color: active ? item.accentVar : "var(--text-secondary)",
-                }}
-              />
-              <span
-                className="rv-sidebar-item-label font-medium"
-                style={{
-                  color: active ? "var(--text-primary)" : undefined,
-                }}
-              >
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Group Separator */}
-        <div className="my-2.5 mx-2 border-t border-[var(--border-subtle)]" />
-
-        {/* System & Media Group Header */}
+        {/* System group */}
         {isExpanded && (
-          <div className="px-2 pt-1 pb-1.5 text-[10px] font-mono text-[var(--text-ghost)] uppercase tracking-widest flex items-center gap-1.5 opacity-70">
-            <SlidersHorizontal size={11} className="text-[var(--accent-mint)]" />
-            <span>Tools & Media</span>
+          <div
+            className="rv-sidebar-section"
+            style={{ marginBottom: "4px", paddingLeft: "4px" }}
+          >
+            Tools
           </div>
         )}
 
-        {otherItems.map((item) => {
-          const disabled = item.requiresProject && !hasActiveProject;
-          const active = isActive(activeRoute.view, item.view);
-
-          return (
-            <button
-              key={item.label}
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                navigate({ view: item.view } as Route);
-              }}
-              className={`rv-sidebar-item relative group ${
-                active ? "rv-sidebar-item-active" : ""
-              }`}
-              title={!isExpanded ? item.label : undefined}
-              aria-current={active ? "page" : undefined}
-              style={
-                active
-                  ? {
-                      background: item.accentBg,
-                      borderColor: `color-mix(in srgb, ${item.accentVar} 30%, transparent)`,
-                    }
-                  : undefined
-              }
-            >
-              {/* Active left indicator pill */}
-              {active && (
-                <span
-                  className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full shadow-sm transition-all"
-                  style={{
-                    backgroundColor: item.accentVar,
-                    boxShadow: `0 0 8px ${item.accentVar}`,
-                  }}
-                />
-              )}
-
-              <item.icon
-                className="rv-sidebar-item-icon transition-transform duration-200 group-hover:scale-110"
-                style={{
-                  color: active ? item.accentVar : "var(--text-secondary)",
-                }}
-              />
-              <span
-                className="rv-sidebar-item-label font-medium"
-                style={{
-                  color: active ? "var(--text-primary)" : undefined,
-                }}
-              >
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
+        {systemItems.map((item) => (
+          <NavButton
+            key={item.label}
+            item={item}
+            active={isActive(activeRoute.view, item.view)}
+            disabled={item.requiresProject && !hasActiveProject}
+            isExpanded={isExpanded}
+            onClick={() => navigate({ view: item.view } as Route)}
+          />
+        ))}
       </nav>
 
-      {/* Bottom spacer */}
-      <div style={{ flex: 1 }} />
+      {/* Bottom brand mark (collapsed state) */}
+      <div
+        style={{
+          padding: "12px 8px",
+          borderTop: "1px solid var(--border-subtle)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: isExpanded ? "flex-start" : "center",
+          gap: "8px",
+          flexShrink: 0,
+        }}
+      >
+        <div
+          style={{
+            width: "22px",
+            height: "22px",
+            borderRadius: "var(--radius-sm)",
+            background: "var(--gradient-accent)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+          aria-hidden="true"
+        >
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "9px",
+              fontWeight: "800",
+              color: "var(--accent-text)",
+              letterSpacing: "-0.02em",
+            }}
+          >
+            RV
+          </span>
+        </div>
+        {isExpanded && (
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "9px",
+              color: "var(--text-ghost)",
+              textTransform: "uppercase",
+              letterSpacing: "0.10em",
+              opacity: 0.7,
+            }}
+          >
+            v0.1.0
+          </span>
+        )}
+      </div>
     </aside>
   );
 }
-

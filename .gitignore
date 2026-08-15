@@ -12,6 +12,8 @@ ReferenceLibrary/
 .eslintcache
 *.tar
 *.tar.gz
+*.zip
+__pycache__/
 
 # Go binary and cache output
 apps/server/server

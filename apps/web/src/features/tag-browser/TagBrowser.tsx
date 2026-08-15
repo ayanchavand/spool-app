@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, memo } from "react";
+import { useEffect, useMemo, useRef, useState, useDeferredValue, useTransition, memo } from "react";
+import type { KeyboardEvent } from "react";
 import type {
   JsonObject,
   ScannedVideo,
@@ -9,7 +10,18 @@ import type {
 
 import { getVideoDetail, ApiError } from "../../lib/api";
 import { useLazyThumbnail, usePrefetchOnHover } from "../video-browser/Uselazythumbnail";
-import { Tag, Scissors, X, Film, SlidersHorizontal, ChevronDown, ChevronRight, Search } from "lucide-react";
+import {
+  Tag,
+  Scissors,
+  X,
+  Film,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronRight,
+  Search,
+  ArrowUpDown,
+  Save,
+} from "lucide-react";
 import { EmptyState } from "../../components/ui/EmptyState";
 
 interface TagBrowserProps {
@@ -24,6 +36,44 @@ interface TaggedClip {
   video: VideoDetailType;
   source: "clip" | "video";
 }
+
+type SortOption =
+  | "name-asc"
+  | "name-desc"
+  | "fields-desc"
+  | "fields-asc"
+  | "source-video-first"
+  | "source-clip-first";
+
+type MatchMode = "all" | "any";
+
+interface FilterPreset {
+  id: string;
+  name: string;
+  videoTags: string[];
+  clipTags: string[];
+  categories: Record<string, string[]>;
+  matchMode: MatchMode;
+}
+
+type SearchSuggestion = {
+  category: string;
+  value: string;
+  type: "video-tag" | "clip-tag" | "custom";
+  fieldType?: "video" | "clip";
+};
+
+const PRESETS_STORAGE_KEY = "reference-vault:tag-browser-presets";
+const PAGE_SIZE = 48;
+
+const SORT_LABELS: Record<SortOption, string> = {
+  "name-asc": "Name (A\u2013Z)",
+  "name-desc": "Name (Z\u2013A)",
+  "fields-desc": "Most metadata",
+  "fields-asc": "Least metadata",
+  "source-video-first": "Main videos first",
+  "source-clip-first": "Clips first",
+};
 
 function extractTags(metadata?: JsonObject): string[] {
   if (!metadata) {
@@ -41,6 +91,11 @@ function extractTags(metadata?: JsonObject): string[] {
   }
 
   return tags.filter((item): item is string => typeof item === "string");
+}
+
+function tagsMatch(selected: string[], actual: string[], mode: MatchMode): boolean {
+  if (selected.length === 0) return true;
+  return mode === "all" ? selected.every((t) => actual.includes(t)) : selected.some((t) => actual.includes(t));
 }
 
 function formatTagCount(count: number): string {
@@ -84,6 +139,20 @@ function getTagColorClass(tag: string): string {
   return "border-white/[0.1] bg-white/[0.04] text-white/80 hover:border-amber-400/40";
 }
 
+function highlightMatch(text: string, query: string) {
+  const trimmed = query.trim();
+  if (!trimmed) return text;
+  const idx = text.toLowerCase().indexOf(trimmed.toLowerCase());
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded-sm bg-amber-400/30 text-amber-200">{text.slice(idx, idx + trimmed.length)}</mark>
+      {text.slice(idx + trimmed.length)}
+    </>
+  );
+}
+
 const TagBrowserClipCard = memo(function TagBrowserClipCard({
   rootPath,
   entry,
@@ -125,6 +194,8 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
           <img
             src={poster}
             alt={entry.source === "video" ? "Video thumbnail" : "Clip thumbnail"}
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
@@ -183,13 +254,26 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
   const [selectedVideoTags, setSelectedVideoTags] = useState<string[]>([]);
   const [selectedClipTags, setSelectedClipTags] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<Record<string, string[]>>({});
+  const [matchMode, setMatchMode] = useState<MatchMode>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("name-asc");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
 
   // Search input state
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredQuery = useDeferredValue(searchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const searchRef = useRef<HTMLDivElement>(null);
+
+  // Saved filter presets (persisted locally)
+  const [presets, setPresets] = useState<FilterPreset[]>([]);
+  const [presetNameDraft, setPresetNameDraft] = useState("");
+
+  // Incremental rendering for large result sets
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   // Collapsible categories state
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>(() => {
@@ -199,7 +283,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     };
   });
 
-  function toggleCategory(catName: string) {
+  function toggleCategoryPanel(catName: string) {
     setCollapsedCategories((prev) => ({
       ...prev,
       [catName]: prev[catName] === false ? true : false, // custom fields default to true (collapsed) if undefined
@@ -215,10 +299,26 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     function handleClickOutside(event: MouseEvent) {
       if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
         setIsSearchFocused(false);
+        setActiveSuggestionIndex(-1);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Load saved presets from local storage on mount
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setPresets(parsed as FilterPreset[]);
+        }
+      }
+    } catch {
+      // localStorage unavailable or corrupted — start with no presets
+    }
   }, []);
 
   useEffect(() => {
@@ -236,6 +336,11 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     setSelectedCategories({});
     setIsLoading(false);
   }, [videos]);
+
+  // Reset incremental render window whenever the effective result set changes
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedVideoTags, selectedClipTags, selectedCategories, matchMode, sortBy]);
 
   const { videoTagsList, clipTagsList } = useMemo(() => {
     const vTags = new Set<string>();
@@ -353,7 +458,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     for (const detail of videoDetails) {
       // 1. Check flat video tags
       const vTags = extractTags(detail.metadata);
-      const matchesVideoTags = selectedVideoTags.every((t) => vTags.includes(t));
+      const matchesVideoTags = tagsMatch(selectedVideoTags, vTags, matchMode);
       if (!matchesVideoTags) continue;
 
       // 2. Check video-level dynamic categories
@@ -404,7 +509,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         for (const clip of detail.clips) {
           // 3. Check flat clip tags
           const cTags = extractTags(clip.metadata);
-          const matchesClipTags = selectedClipTags.every((t) => cTags.includes(t));
+          const matchesClipTags = tagsMatch(selectedClipTags, cTags, matchMode);
           if (!matchesClipTags) continue;
 
           // 4. Check clip-level dynamic categories
@@ -441,16 +546,64 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
       }
     }
     return list;
-  }, [videoDetails, selectedVideoTags, selectedClipTags, selectedCategories, libraryConfig]);
+  }, [videoDetails, selectedVideoTags, selectedClipTags, selectedCategories, matchMode, libraryConfig]);
+
+  // Apply the chosen sort without mutating the base matched list
+  const sortedMatchedClips = useMemo(() => {
+    const list = [...matchedClips];
+    const nameOf = (entry: TaggedClip) =>
+      (entry.clip.mediaPath.split("/").pop() || entry.clip.mediaPath).toLowerCase();
+    const fieldsOf = (entry: TaggedClip) => (entry.clip.metadata ? Object.keys(entry.clip.metadata).length : 0);
+
+    switch (sortBy) {
+      case "name-asc":
+        list.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+        break;
+      case "name-desc":
+        list.sort((a, b) => nameOf(b).localeCompare(nameOf(a)));
+        break;
+      case "fields-desc":
+        list.sort((a, b) => fieldsOf(b) - fieldsOf(a));
+        break;
+      case "fields-asc":
+        list.sort((a, b) => fieldsOf(a) - fieldsOf(b));
+        break;
+      case "source-video-first":
+        list.sort((a, b) => (a.source === b.source ? 0 : a.source === "video" ? -1 : 1));
+        break;
+      case "source-clip-first":
+        list.sort((a, b) => (a.source === b.source ? 0 : a.source === "clip" ? -1 : 1));
+        break;
+    }
+    return list;
+  }, [matchedClips, sortBy]);
+
+  // Only render a page's worth of cards at a time; grow the window as the user scrolls
+  const visibleClips = useMemo(
+    () => sortedMatchedClips.slice(0, visibleCount),
+    [sortedMatchedClips, visibleCount],
+  );
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    if (visibleCount >= sortedMatchedClips.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, sortedMatchedClips.length));
+        }
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [sortedMatchedClips.length, visibleCount]);
 
   // All Search Suggestions
   const searchSuggestions = useMemo(() => {
-    const list: {
-      category: string;
-      value: string;
-      type: "video-tag" | "clip-tag" | "custom";
-      fieldType?: "video" | "clip";
-    }[] = [];
+    const list: SearchSuggestion[] = [];
 
     videoTagsList.forEach((tag) => {
       list.push({ category: "Video Tags", value: tag, type: "video-tag" });
@@ -474,9 +627,9 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     return list;
   }, [videoTagsList, clipTagsList, libraryConfig]);
 
-  // Filtered Search Suggestions
+  // Filtered Search Suggestions (deferred so typing stays snappy on huge tag lists)
   const filteredSuggestions = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = deferredQuery.trim().toLowerCase();
     if (!query) return searchSuggestions;
 
     return searchSuggestions.filter(
@@ -484,7 +637,15 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         item.value.toLowerCase().includes(query) ||
         item.category.toLowerCase().includes(query),
     );
-  }, [searchSuggestions, searchQuery]);
+  }, [searchSuggestions, deferredQuery]);
+
+  const suggestionIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredSuggestions.forEach((item, idx) => {
+      map.set(`${item.category}:::${item.value}`, idx);
+    });
+    return map;
+  }, [filteredSuggestions]);
 
   // Grouped suggestions
   const groupedSuggestions = useMemo(() => {
@@ -502,6 +663,102 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     selectedVideoTags.length > 0 ||
     selectedClipTags.length > 0 ||
     Object.values(selectedCategories).some((vals) => vals.length > 0);
+
+  function toggleVideoTag(tag: string) {
+    startTransition(() => {
+      setSelectedVideoTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+    });
+  }
+
+  function toggleClipTag(tag: string) {
+    startTransition(() => {
+      setSelectedClipTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+    });
+  }
+
+  function toggleCategoryValue(fieldName: string, value: string) {
+    startTransition(() => {
+      setSelectedCategories((prev) => {
+        const current = prev[fieldName] || [];
+        const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+        return { ...prev, [fieldName]: next };
+      });
+    });
+  }
+
+  function toggleSuggestion(item: SearchSuggestion) {
+    if (item.type === "video-tag") {
+      toggleVideoTag(item.value);
+    } else if (item.type === "clip-tag") {
+      toggleClipTag(item.value);
+    } else {
+      toggleCategoryValue(item.category, item.value);
+    }
+  }
+
+  function clearAllFilters() {
+    startTransition(() => {
+      setSelectedVideoTags([]);
+      setSelectedClipTags([]);
+      setSelectedCategories({});
+    });
+  }
+
+  function persistPresets(next: FilterPreset[]) {
+    setPresets(next);
+    try {
+      window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // storage may be unavailable (private browsing, quota) — the UI still works this session
+    }
+  }
+
+  function saveCurrentAsPreset() {
+    const name = presetNameDraft.trim();
+    if (!name) return;
+    const preset: FilterPreset = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      videoTags: selectedVideoTags,
+      clipTags: selectedClipTags,
+      categories: selectedCategories,
+      matchMode,
+    };
+    persistPresets([...presets, preset]);
+    setPresetNameDraft("");
+  }
+
+  function applyPreset(preset: FilterPreset) {
+    startTransition(() => {
+      setSelectedVideoTags(preset.videoTags);
+      setSelectedClipTags(preset.clipTags);
+      setSelectedCategories(preset.categories);
+      setMatchMode(preset.matchMode);
+    });
+  }
+
+  function deletePreset(id: string) {
+    persistPresets(presets.filter((p) => p.id !== id));
+  }
+
+  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!isSearchFocused || filteredSuggestions.length === 0) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSuggestionIndex((prev) => Math.min(prev + 1, filteredSuggestions.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestionIndex((prev) => Math.max(prev - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const item = filteredSuggestions[activeSuggestionIndex] ?? filteredSuggestions[0];
+      if (item) toggleSuggestion(item);
+    } else if (event.key === "Escape") {
+      setIsSearchFocused(false);
+      setActiveSuggestionIndex(-1);
+    }
+  }
 
   return (
     <div className="flex min-h-[calc(100vh-7rem)] flex-col gap-5 bg-[#0A0B0D] text-white">
@@ -523,7 +780,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
       )}
 
       <section className="rounded-2xl border border-white/[0.06] bg-[#111316] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.04] pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.04] pb-4">
           <div>
             <p className="font-mono text-[0.65rem] uppercase tracking-[0.3em] text-amber-300/80">
               Filter Library
@@ -532,10 +789,54 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               Search or expand categories below to filter matching reference clips and main videos.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-1 text-xs font-medium text-white/50">
-            <SlidersHorizontal className="h-3 w-3" />
-            {matchedClips.length} matched
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Match mode toggle */}
+            <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-white/[0.02] p-0.5 text-[0.62rem] font-semibold">
+              <button
+                type="button"
+                onClick={() => startTransition(() => setMatchMode("all"))}
+                title="Every selected tag must be present"
+                className={`rounded-md px-2 py-1 transition ${
+                  matchMode === "all" ? "bg-amber-400/15 text-amber-300" : "text-white/50 hover:text-white/80"
+                }`}
+              >
+                Match All
+              </button>
+              <button
+                type="button"
+                onClick={() => startTransition(() => setMatchMode("any"))}
+                title="Any selected tag may be present"
+                className={`rounded-md px-2 py-1 transition ${
+                  matchMode === "any" ? "bg-amber-400/15 text-amber-300" : "text-white/50 hover:text-white/80"
+                }`}
+              >
+                Match Any
+              </button>
+            </div>
+
+            {/* Sort control */}
+            <div className="relative">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="appearance-none rounded-lg border border-white/[0.08] bg-white/[0.02] py-1.5 pl-2.5 pr-7 text-[0.65rem] font-medium text-white/70 hover:text-white focus:border-amber-400/50 focus:outline-none"
+              >
+                {(Object.keys(SORT_LABELS) as SortOption[]).map((key) => (
+                  <option key={key} value={key} className="bg-[#14171B] text-white">
+                    {SORT_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+              <ArrowUpDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-white/40" />
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-1 text-xs font-medium text-white/50">
+              <SlidersHorizontal className="h-3 w-3" />
+              {matchedClips.length} matched
+              {isPending && <span className="ml-0.5 animate-pulse text-amber-300">…</span>}
+            </span>
+          </div>
         </div>
 
         {/* Input box with suggestions dropdown */}
@@ -551,14 +852,23 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setIsSearchFocused(true);
+                setActiveSuggestionIndex(-1);
               }}
               onFocus={() => setIsSearchFocused(true)}
+              onKeyDown={handleSearchKeyDown}
+              role="combobox"
+              aria-expanded={isSearchFocused}
+              aria-controls="tag-search-listbox"
+              autoComplete="off"
               className="w-full rounded-xl border border-white/[0.08] bg-[#14171B] py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-white/30 focus:border-amber-400/50 focus:outline-none focus:ring-1 focus:ring-amber-400/50"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  setActiveSuggestionIndex(-1);
+                }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70"
               >
                 <X className="h-4 w-4" />
@@ -568,7 +878,11 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
 
           {/* Search Dropdown overlay */}
           {isSearchFocused && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-80 overflow-y-auto rounded-xl border border-white/[0.08] bg-[#14171B]/95 p-2 shadow-2xl backdrop-blur-md animate-[rv-fade-up_0.15s_ease-out]">
+            <div
+              id="tag-search-listbox"
+              role="listbox"
+              className="absolute left-0 right-0 top-full z-50 mt-1 max-h-80 overflow-y-auto rounded-xl border border-white/[0.08] bg-[#14171B]/95 p-2 shadow-2xl backdrop-blur-md animate-[rv-fade-up_0.15s_ease-out]"
+            >
               {Object.keys(groupedSuggestions).length === 0 ? (
                 <div className="px-4 py-3 text-center text-xs text-white/40">
                   No matching tags or categories found.
@@ -589,38 +903,26 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                         } else {
                           isSelected = (selectedCategories[item.category] || []).includes(item.value);
                         }
+                        const flatIdx = suggestionIndexMap.get(`${item.category}:::${item.value}`);
+                        const isActive = flatIdx === activeSuggestionIndex;
 
                         return (
                           <button
                             key={item.value}
                             type="button"
-                            onClick={() => {
-                              if (item.type === "video-tag") {
-                                setSelectedVideoTags((prev) =>
-                                  isSelected ? prev.filter((t) => t !== item.value) : [...prev, item.value],
-                                );
-                              } else if (item.type === "clip-tag") {
-                                setSelectedClipTags((prev) =>
-                                  isSelected ? prev.filter((t) => t !== item.value) : [...prev, item.value],
-                                );
-                              } else {
-                                const current = selectedCategories[item.category] || [];
-                                const next = isSelected
-                                  ? current.filter((v) => v !== item.value)
-                                  : [...current, item.value];
-                                setSelectedCategories((prev) => ({
-                                  ...prev,
-                                  [item.category]: next,
-                                }));
-                              }
-                            }}
+                            role="option"
+                            aria-selected={isSelected}
+                            onMouseEnter={() => setActiveSuggestionIndex(flatIdx ?? -1)}
+                            onClick={() => toggleSuggestion(item)}
                             className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs transition ${
                               isSelected
                                 ? "bg-amber-400/10 text-amber-300 font-semibold"
-                                : "text-white/80 hover:bg-white/[0.04]"
+                                : isActive
+                                  ? "bg-white/[0.08] text-white"
+                                  : "text-white/80 hover:bg-white/[0.04]"
                             }`}
                           >
-                            <span>{item.value}</span>
+                            <span>{highlightMatch(item.value, deferredQuery)}</span>
                             {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
                           </button>
                         );
@@ -637,7 +939,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         {isFilterActive && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.04] bg-[#14171B]/30 p-2.5">
             <span className="font-mono text-[0.55rem] uppercase tracking-wider text-white/30 mr-1.5">
-              Active filters:
+              Active filters ({matchMode === "all" ? "match all" : "match any"}):
             </span>
             {selectedVideoTags.map((tag) => (
               <span
@@ -647,7 +949,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                 <span>{tag}</span>
                 <button
                   type="button"
-                  onClick={() => setSelectedVideoTags((prev) => prev.filter((t) => t !== tag))}
+                  onClick={() => toggleVideoTag(tag)}
                   className="rounded-full p-0.5 hover:bg-amber-400/25 text-amber-400/70 hover:text-amber-300 transition"
                 >
                   <X className="h-2.5 w-2.5" />
@@ -662,7 +964,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                 <span>{tag}</span>
                 <button
                   type="button"
-                  onClick={() => setSelectedClipTags((prev) => prev.filter((t) => t !== tag))}
+                  onClick={() => toggleClipTag(tag)}
                   className="rounded-full p-0.5 hover:bg-sky-400/25 text-sky-400/70 hover:text-sky-300 transition"
                 >
                   <X className="h-2.5 w-2.5" />
@@ -679,11 +981,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                   <span className="font-semibold">{val}</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      const current = selectedCategories[category] || [];
-                      const next = current.filter((v) => v !== val);
-                      setSelectedCategories((prev) => ({ ...prev, [category]: next }));
-                    }}
+                    onClick={() => toggleCategoryValue(category, val)}
                     className="rounded-full p-0.5 hover:bg-purple-400/25 text-purple-400/70 hover:text-purple-300 transition"
                   >
                     <X className="h-2.5 w-2.5" />
@@ -693,15 +991,63 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             )}
             <button
               type="button"
-              onClick={() => {
-                setSelectedVideoTags([]);
-                setSelectedClipTags([]);
-                setSelectedCategories({});
-              }}
+              onClick={clearAllFilters}
               className="ml-auto text-[0.58rem] font-semibold text-rose-400 hover:text-rose-300 uppercase tracking-wider px-2 py-0.5 transition"
             >
               Clear all
             </button>
+          </div>
+        )}
+
+        {/* Saved filter presets */}
+        {(presets.length > 0 || isFilterActive) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.04] bg-[#14171B]/30 p-2.5">
+            <span className="font-mono text-[0.55rem] uppercase tracking-wider text-white/30 shrink-0">
+              Presets:
+            </span>
+            {presets.length === 0 && (
+              <span className="text-[0.65rem] text-white/30 italic">No saved presets yet</span>
+            )}
+            {presets.map((preset) => (
+              <span
+                key={preset.id}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/[0.06] pl-2.5 pr-1 py-0.5 text-[0.62rem] text-emerald-300 font-medium"
+              >
+                <button type="button" onClick={() => applyPreset(preset)} className="hover:underline">
+                  {preset.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deletePreset(preset.id)}
+                  aria-label={`Delete preset ${preset.name}`}
+                  className="rounded-full p-0.5 hover:bg-emerald-400/25 text-emerald-400/70 hover:text-emerald-300 transition"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            ))}
+            {isFilterActive && (
+              <div className="ml-auto flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={presetNameDraft}
+                  onChange={(e) => setPresetNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveCurrentAsPreset();
+                  }}
+                  placeholder="Preset name…"
+                  className="w-32 rounded-lg border border-white/[0.08] bg-[#14171B] px-2 py-1 text-[0.65rem] text-white placeholder:text-white/30 focus:border-emerald-400/50 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={saveCurrentAsPreset}
+                  disabled={!presetNameDraft.trim()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[0.62rem] font-semibold text-emerald-300 hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40 transition"
+                >
+                  <Save className="h-3 w-3" /> Save
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -711,7 +1057,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           <div className="flex flex-col rounded-xl border border-white/[0.06] bg-[#14171B]/40 overflow-hidden">
             <button
               type="button"
-              onClick={() => toggleCategory("Video Tags")}
+              onClick={() => toggleCategoryPanel("Video Tags")}
               className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04] transition"
             >
               <div className="flex items-center gap-2">
@@ -743,11 +1089,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                       <button
                         key={tag}
                         type="button"
-                        onClick={() => {
-                          setSelectedVideoTags((prev) =>
-                            isSelected ? prev.filter((t) => t !== tag) : [...prev, tag],
-                          );
-                        }}
+                        onClick={() => toggleVideoTag(tag)}
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.68rem] transition ${
                           isSelected
                             ? "border-amber-400 bg-amber-400/10 text-amber-300 font-semibold"
@@ -770,7 +1112,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           <div className="flex flex-col rounded-xl border border-white/[0.06] bg-[#14171B]/40 overflow-hidden">
             <button
               type="button"
-              onClick={() => toggleCategory("Clip Tags")}
+              onClick={() => toggleCategoryPanel("Clip Tags")}
               className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04] transition"
             >
               <div className="flex items-center gap-2">
@@ -802,11 +1144,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                       <button
                         key={tag}
                         type="button"
-                        onClick={() => {
-                          setSelectedClipTags((prev) =>
-                            isSelected ? prev.filter((t) => t !== tag) : [...prev, tag],
-                          );
-                        }}
+                        onClick={() => toggleClipTag(tag)}
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.68rem] transition ${
                           isSelected
                             ? "border-sky-400 bg-sky-400/10 text-sky-300 font-semibold"
@@ -836,7 +1174,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               >
                 <button
                   type="button"
-                  onClick={() => toggleCategory(field.name)}
+                  onClick={() => toggleCategoryPanel(field.name)}
                   className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04] transition"
                 >
                   <div className="flex items-center gap-2">
@@ -866,16 +1204,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                         <button
                           key={val}
                           type="button"
-                          onClick={() => {
-                            const current = selectedCategories[field.name] || [];
-                            const next = isSelected
-                              ? current.filter((v) => v !== val)
-                              : [...current, val];
-                            setSelectedCategories((prev) => ({
-                              ...prev,
-                              [field.name]: next,
-                            }));
-                          }}
+                          onClick={() => toggleCategoryValue(field.name, val)}
                           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.68rem] transition ${
                             isSelected
                               ? "border-purple-400 bg-purple-400/10 text-purple-300 font-semibold"
@@ -908,23 +1237,42 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             <EmptyState
               icon={<Film />}
               title="No Matching Videos or Clips"
-              description="No media content matches the active combination of selected filters."
+              description={
+                matchMode === "all"
+                  ? "No media matches every selected filter. Try switching to “Match Any” for broader results."
+                  : "No media content matches the active combination of selected filters."
+              }
             />
           ) : (
-            <div className="grid grid-cols-1 min-[450px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {matchedClips.map((entry) => {
-                const scannedVideo = videoMap.get(entry.video.relativePath);
-                return (
-                  <TagBrowserClipCard
-                    key={`${entry.video.relativePath}:${entry.clip.mediaPath}`}
-                    rootPath={rootPath}
-                    entry={entry}
-                    video={scannedVideo}
-                    onSelect={onSelectVideo}
-                  />
-                );
-              })}
-            </div>
+            <>
+              <div
+                className="grid grid-cols-1 min-[450px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 transition-opacity duration-200"
+                style={isPending ? { opacity: 0.6 } : undefined}
+              >
+                {visibleClips.map((entry) => {
+                  const scannedVideo = videoMap.get(entry.video.relativePath);
+                  return (
+                    <TagBrowserClipCard
+                      key={`${entry.video.relativePath}:${entry.clip.mediaPath}`}
+                      rootPath={rootPath}
+                      entry={entry}
+                      video={scannedVideo}
+                      onSelect={onSelectVideo}
+                    />
+                  );
+                })}
+              </div>
+
+              {visibleCount < sortedMatchedClips.length && (
+                <div ref={sentinelRef} className="flex items-center justify-center py-6 text-xs text-white/30">
+                  Loading more…
+                </div>
+              )}
+
+              <p className="pt-3 text-center text-[0.65rem] text-white/30">
+                Showing {visibleClips.length} of {sortedMatchedClips.length}
+              </p>
+            </>
           )}
         </div>
       </section>

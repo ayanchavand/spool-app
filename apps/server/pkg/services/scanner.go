@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"reference-vault/server/pkg/db"
@@ -24,15 +25,38 @@ func toForwardSlash(p string) string {
 	return filepath.ToSlash(p)
 }
 
+var lastSyncTimes sync.Map // map[string]time.Time
+
+func IsCacheFresh(libraryRoot string, maxAge time.Duration) bool {
+	if t, ok := lastSyncTimes.Load(libraryRoot); ok {
+		return time.Since(t.(time.Time)) < maxAge
+	}
+	return false
+}
+
+func SyncVaultCacheIfStale(libraryRoot string) error {
+	if IsCacheFresh(libraryRoot, 30*time.Second) {
+		return nil
+	}
+	return SyncVaultCache(libraryRoot)
+}
+
+func SyncMediaCacheIfStale(libraryRoot string) error {
+	if IsCacheFresh(libraryRoot, 30*time.Second) {
+		return nil
+	}
+	return SyncMediaCache(libraryRoot)
+}
+
 func inferMediaType(filename string) string {
 	ext := strings.ToLower(filepath.Ext(filename))
 	if ext == ".gif" {
 		return "gif"
 	}
-	if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
+	if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
 		return "video"
 	}
-	if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" {
+	if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" || ext == ".bmp" || ext == ".svg" || ext == ".tif" || ext == ".tiff" || ext == ".tga" || ext == ".exr" || ext == ".hdr" {
 		return "image"
 	}
 	return ""
@@ -126,7 +150,7 @@ func findVideoDirs(rootPath, currentPath string) ([]discoveredVideo, error) {
 		}
 	}
 
-	if hasMainMP4 && hasClipsDir {
+	if hasMainMP4 || hasClipsDir {
 		relPath, _ := filepath.Rel(rootPath, currentPath)
 		results = append(results, discoveredVideo{
 			dirPath:      currentPath,
@@ -278,7 +302,11 @@ func SyncVaultCache(libraryRoot string) error {
 		}
 	}
 
-	return tx.Commit()
+	err = tx.Commit()
+	if err == nil {
+		lastSyncTimes.Store(libraryRoot, time.Now())
+	}
+	return err
 }
 
 func scanClipsForVideo(tx *sql.Tx, libraryRoot, videoDirPath, videoRelPath string) {
@@ -514,6 +542,12 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 			v.Clips = []models.ScannedClip{}
 		}
 
+		if _, err := os.Stat(filepath.Join(libraryRoot, v.MainVideoPath)); err == nil {
+			v.HasMainVideo = true
+		} else {
+			v.HasMainVideo = false
+		}
+
 		result = append(result, v)
 	}
 
@@ -557,6 +591,18 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 	}
 
+	existingMtimes := make(map[string]int64)
+	if rows, err := tx.Query("SELECT relative_path, mtime_ms FROM media_items"); err == nil {
+		for rows.Next() {
+			var rel string
+			var mtime int64
+			if err := rows.Scan(&rel, &mtime); err == nil {
+				existingMtimes[rel] = mtime
+			}
+		}
+		rows.Close()
+	}
+
 	foundPaths := make(map[string]bool)
 
 	err = filepath.WalkDir(mediaRootDir, func(path string, d os.DirEntry, err error) error {
@@ -583,6 +629,11 @@ func SyncMediaCache(libraryRoot string) error {
 
 		info, err := d.Info()
 		if err != nil {
+			return nil
+		}
+
+		mtime := info.ModTime().UnixMilli()
+		if existingMtime, ok := existingMtimes[forwardRel]; ok && existingMtime == mtime {
 			return nil
 		}
 
@@ -640,7 +691,11 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 	}
 
-	return tx.Commit()
+	err = tx.Commit()
+	if err == nil {
+		lastSyncTimes.Store(libraryRoot, time.Now())
+	}
+	return err
 }
 
 // GetCachedMediaItems returns scanned media items shuffled for Tinder-style browser.
@@ -688,4 +743,85 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 	})
 
 	return items, nil
+}
+
+// GetSingleCachedVideo fetches a single scanned video and its clips from SQLite cache
+func GetSingleCachedVideo(libraryRoot, videoRelPath string) (*models.ScannedVideo, error) {
+	database, err := db.GetVaultDb(libraryRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	var v models.ScannedVideo
+	var thumb, metaP, metaJ, clipsP sql.NullString
+
+	err = database.QueryRow(`
+		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path 
+		FROM videos 
+		WHERE relative_path = ?
+	`, videoRelPath).Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP)
+	
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	if thumb.Valid {
+		v.ThumbnailPath = thumb.String
+	}
+	if metaP.Valid {
+		v.MetadataPath = metaP.String
+	}
+	if metaJ.Valid {
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(metaJ.String), &m); err == nil {
+			v.Metadata = m
+		}
+	}
+	if clipsP.Valid {
+		v.ClipsMetadataPath = clipsP.String
+	}
+
+	clipRows, err := database.Query(`
+		SELECT media_path, metadata_json 
+		FROM clips 
+		WHERE video_relative_path = ? 
+		AND (LOWER(media_path) LIKE '%.mp4' OR LOWER(media_path) LIKE '%.webm' OR LOWER(media_path) LIKE '%.mov' OR LOWER(media_path) LIKE '%.gif') 
+		ORDER BY media_path ASC
+	`, videoRelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer clipRows.Close()
+
+	var clips []models.ScannedClip
+	for clipRows.Next() {
+		var c models.ScannedClip
+		var cMetaJ sql.NullString
+
+		if err := clipRows.Scan(&c.MediaPath, &cMetaJ); err == nil {
+			if cMetaJ.Valid {
+				var cm map[string]interface{}
+				if err := json.Unmarshal([]byte(cMetaJ.String), &cm); err == nil {
+					c.Metadata = cm
+				}
+			}
+			clips = append(clips, c)
+		}
+	}
+
+	if clips == nil {
+		clips = []models.ScannedClip{}
+	}
+	v.Clips = clips
+
+	if _, err := os.Stat(filepath.Join(libraryRoot, v.MainVideoPath)); err == nil {
+		v.HasMainVideo = true
+	} else {
+		v.HasMainVideo = false
+	}
+
+	return &v, nil
 }

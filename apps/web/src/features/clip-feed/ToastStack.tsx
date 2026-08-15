@@ -32,7 +32,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`pointer-events-auto flex items-center gap-2.5 rounded-full border bg-[#121418]/95 px-5 py-2.5 font-mono text-xs text-white shadow-2xl backdrop-blur-xl animate-[rv-fade-up_0.2s_ease-out] ${
+          className={`pointer-events-auto flex items-center gap-2.5 rounded-full border bg-[var(--surface-2)]/95 px-5 py-2.5 font-mono text-xs text-white shadow-2xl backdrop-blur-xl animate-[rv-fade-up_0.2s_ease-out] ${
             BORDER_COLORS[toast.type ?? "success"]
           }`}
         >

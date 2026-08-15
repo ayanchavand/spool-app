@@ -35,6 +35,7 @@ type ScannedClip struct {
 type ScannedVideo struct {
 	RelativePath      string                 `json:"relativePath"`
 	MainVideoPath     string                 `json:"mainVideoPath"`
+	HasMainVideo      bool                   `json:"hasMainVideo"`
 	MetadataPath      string                 `json:"metadataPath,omitempty"`
 	Metadata          map[string]interface{} `json:"metadata,omitempty"`
 	ThumbnailPath     string                 `json:"thumbnailPath,omitempty"`
@@ -58,6 +59,7 @@ type GetVideoDetailRequest struct {
 type VideoDetail struct {
 	RelativePath      string                 `json:"relativePath"`
 	MainVideoPath     string                 `json:"mainVideoPath"`
+	HasMainVideo      bool                   `json:"hasMainVideo"`
 	Metadata          map[string]interface{} `json:"metadata,omitempty"`
 	ThumbnailPath     string                 `json:"thumbnailPath,omitempty"`
 	ClipsMetadataPath string                 `json:"clipsMetadataPath,omitempty"`
@@ -164,12 +166,14 @@ type CreateVideoPlaceholderResponse struct {
 }
 
 type DeleteVideoRequest struct {
-	RootPath          string `json:"rootPath"`
-	VideoRelativePath string `json:"videoRelativePath"`
+	RootPath             string `json:"rootPath"`
+	VideoRelativePath    string `json:"videoRelativePath"`
+	DeleteMainVideoOnly  bool   `json:"deleteMainVideoOnly,omitempty"`
 }
 
 type DeleteVideoResponse struct {
-	Success bool `json:"success"`
+	Success              bool `json:"success"`
+	DeletedMainVideoOnly bool `json:"deletedMainVideoOnly,omitempty"`
 }
 
 type DeleteMediaRequest struct {
@@ -259,6 +263,16 @@ type CreateProjectRequest struct {
 }
 
 type CreateProjectResponse struct {
+	Success bool        `json:"success"`
+	Project ProjectInfo `json:"project"`
+}
+
+type RenameProjectRequest struct {
+	ProjectPath string `json:"projectPath"`
+	NewName     string `json:"newName"`
+}
+
+type RenameProjectResponse struct {
 	Success bool        `json:"success"`
 	Project ProjectInfo `json:"project"`
 }

@@ -36,11 +36,17 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to open sqlite db at %s: %w", dbPath, err)
 	}
 
-	// Enable WAL mode & optimizations
-	if _, err := db.Exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"); err != nil {
+	db.SetMaxOpenConns(10) // WAL mode supports concurrent readers
+	db.SetMaxIdleConns(5)
+
+	// Enable WAL mode, busy timeout & optimizations
+	if _, err := db.Exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to set sqlite pragmas: %w", err)
 	}
+	db.Exec("PRAGMA cache_size = -64000") // 64MB cache
+	db.Exec("PRAGMA mmap_size = 268435456") // 256MB mmap
+	db.Exec("PRAGMA temp_store = memory")
 
 	// Schema setup
 	schema := `
@@ -97,4 +103,16 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 
 	dbCache[cleanRoot] = db
 	return db, nil
+}
+
+// CloseVaultDb closes and removes the cached *sql.DB connection pool for a library root.
+func CloseVaultDb(libraryRootPath string) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	cleanRoot := filepath.ToSlash(filepath.Clean(libraryRootPath))
+	if database, ok := dbCache[cleanRoot]; ok {
+		_ = database.Close()
+		delete(dbCache, cleanRoot)
+	}
 }

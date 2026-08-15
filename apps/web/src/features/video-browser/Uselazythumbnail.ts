@@ -105,14 +105,31 @@ export function useLazyThumbnail({
   const [poster, setPoster] = useState<string | undefined>(undefined);
   const [isCached, setIsCached] = useState(false);
 
-  // Set initial poster if posterUrl is provided
+  // Reset state when mediaUrl or posterUrl changes
   useEffect(() => {
+    setIsVisible(false);
+    setIsCached(false);
     if (posterUrl) {
       setPoster(posterUrl);
+    } else {
+      setPoster(undefined);
     }
+  }, [mediaUrl, posterUrl]);
+
+  // Listen for thumbnail regeneration events to force cache invalidation
+  useEffect(() => {
+    function handleRefresh() {
+      setIsCached(false);
+      if (posterUrl) {
+        const sep = posterUrl.includes("?") ? "&" : "?";
+        setPoster(`${posterUrl}${sep}_t=${Date.now()}`);
+      }
+    }
+    window.addEventListener("rv-thumbnails-regenerated", handleRefresh);
+    return () => window.removeEventListener("rv-thumbnails-regenerated", handleRefresh);
   }, [posterUrl]);
 
-  // Watch for the card entering (or nearing) the viewport, then stop watching.
+  // Watch for the card entering (or nearing) the viewport
   useEffect(() => {
     const node = containerRef.current;
     if (!node || posterUrl) {
@@ -131,7 +148,7 @@ export function useLazyThumbnail({
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [posterUrl, rootMargin]);
+  }, [mediaUrl, posterUrl, rootMargin]);
 
   // Try loading from client-side Cache Storage
   useEffect(() => {
@@ -154,11 +171,7 @@ export function useLazyThumbnail({
 
   // Client-side extraction fallback
   useEffect(() => {
-    if (posterUrl) {
-      return;
-    }
-
-    if (!isVisible || isCached) {
+    if (posterUrl || !isVisible || isCached) {
       return;
     }
 
@@ -166,8 +179,15 @@ export function useLazyThumbnail({
     const videoElement = document.createElement("video");
     const canvas = document.createElement("canvas");
 
+    const cleanupVideo = () => {
+      videoElement.pause();
+      videoElement.removeAttribute("src");
+      videoElement.load();
+    };
+
     acquireSlotWithLimit(MAX_CONCURRENT_THUMBNAILS).then((release) => {
       if (cancelled) {
+        cleanupVideo();
         release();
         return;
       }
@@ -181,6 +201,7 @@ export function useLazyThumbnail({
 
       const onSeeked = () => {
         if (cancelled) {
+          cleanupVideo();
           release();
           return;
         }
@@ -190,6 +211,7 @@ export function useLazyThumbnail({
         const ctx = canvas.getContext("2d");
 
         if (!ctx) {
+          cleanupVideo();
           release();
           return;
         }
@@ -201,27 +223,34 @@ export function useLazyThumbnail({
           setIsCached(true);
           saveToClientCache(mediaUrl, [dataUrl]);
         } catch (e) {
-          // Cross-origin video without proper CORS headers taints the canvas
           if (!cancelled) {
             setPoster(undefined);
           }
         } finally {
+          cleanupVideo();
           release();
         }
       };
 
       const onLoadedMetadata = () => {
         if (cancelled) {
+          cleanupVideo();
           release();
           return;
         }
-        videoElement.currentTime = 0.1;
+        const duration = videoElement.duration;
+        let targetTime = 1.0;
+        if (duration && duration > 0) {
+          targetTime = Math.min(Math.max(duration * 0.20, 1.0), Math.max(duration - 0.5, 0.1));
+        }
+        videoElement.currentTime = targetTime;
       };
 
       const onError = () => {
         if (!cancelled) {
           setPoster(undefined);
         }
+        cleanupVideo();
         release();
       };
 
@@ -234,7 +263,7 @@ export function useLazyThumbnail({
 
     return () => {
       cancelled = true;
-      videoElement.src = "";
+      cleanupVideo();
     };
   }, [mediaUrl, posterUrl, isVisible, isCached]);
 
@@ -282,8 +311,6 @@ export function useDynamicThumbnail({
       return;
     }
 
-
-
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -296,7 +323,7 @@ export function useDynamicThumbnail({
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [posterUrl, rootMargin, isMobile]);
+  }, [mediaUrl, posterUrl, rootMargin, isMobile]);
 
   // Reset state and set initial poster when mediaUrl or posterUrl changes
   useEffect(() => {
@@ -311,6 +338,21 @@ export function useDynamicThumbnail({
       setPoster(undefined);
     }
   }, [mediaUrl, posterUrl]);
+
+  // Listen for thumbnail regeneration events to force cache invalidation
+  useEffect(() => {
+    function handleRefresh() {
+      setFrames([]);
+      firstFrameRef.current = undefined;
+      currentFrameIndexRef.current = 0;
+      if (posterUrl) {
+        const sep = posterUrl.includes("?") ? "&" : "?";
+        setPoster(`${posterUrl}${sep}_t=${Date.now()}`);
+      }
+    }
+    window.addEventListener("rv-thumbnails-regenerated", handleRefresh);
+    return () => window.removeEventListener("rv-thumbnails-regenerated", handleRefresh);
+  }, [posterUrl]);
 
   // Load from client-side Cache Storage if available
   useEffect(() => {
@@ -437,9 +479,12 @@ export function useDynamicThumbnail({
 
         const advance = () => {
           if (framesExtracted < actualFrameCount) {
-            const seekTime = framesExtracted === 0 
-              ? 0.1 
-              : (duration / actualFrameCount) * framesExtracted;
+            const startRatio = 0.15;
+            const endRatio = 0.85;
+            const stepRatio = actualFrameCount > 1 ? (endRatio - startRatio) / (actualFrameCount - 1) : 0;
+            const seekRatio = actualFrameCount > 1 ? startRatio + stepRatio * framesExtracted : 0.25;
+            const seekTime = Math.min(Math.max(duration * seekRatio, 0.5), Math.max(duration - 0.5, 0.1));
+
             videoElement.currentTime = seekTime;
             framesExtracted += 1;
           } else {
@@ -541,7 +586,7 @@ const prefetchedUrls = new Set<string>();
  */
 export function usePrefetchOnHover(mediaUrl: string) {
   function prefetch() {
-    if (prefetchedUrls.has(mediaUrl)) {
+    if (!mediaUrl || prefetchedUrls.has(mediaUrl)) {
       return;
     }
     prefetchedUrls.add(mediaUrl);
@@ -551,7 +596,12 @@ export function usePrefetchOnHover(mediaUrl: string) {
       warmupVideo.preload = "metadata";
       warmupVideo.muted = true;
 
-      const cleanup = () => release();
+      const cleanup = () => {
+        warmupVideo.pause();
+        warmupVideo.removeAttribute("src");
+        warmupVideo.load();
+        release();
+      };
       warmupVideo.addEventListener("loadedmetadata", cleanup, { once: true });
       warmupVideo.addEventListener("error", cleanup, { once: true });
 

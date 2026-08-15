@@ -5,8 +5,27 @@ import { MetadataPanel } from './components/MetadataPanel';
 import { ClipTimeline } from './components/ClipTimeline';
 import { ClipCard } from './components/ClipCard';
 import { SplitPlanEditor } from './components/SplitPlanEditor';
-import { Scissors, Film, PlayCircle, ArrowLeft, Pencil, Check, X } from 'lucide-react';
-import { getVideoDetail, putVideoMetadata } from '../../lib/api';
+import {
+  Scissors,
+  Film,
+  PlayCircle,
+  ArrowLeft,
+  Pencil,
+  Check,
+  X,
+  Loader2,
+  Sparkles,
+  Layers,
+  Monitor,
+  Clock,
+  Search,
+  Copy,
+  CheckCircle2,
+  SlidersHorizontal,
+  RefreshCw,
+  VideoOff,
+} from 'lucide-react';
+import { getVideoDetail, putVideoMetadata, regenerateThumbnails } from '../../lib/api';
 
 interface VideoDetailProps {
   rootPath: string;
@@ -16,6 +35,13 @@ interface VideoDetailProps {
   onDeleteVideo(): void;
   libraryConfig?: LibraryConfig;
   onBack?: () => void;
+}
+
+function formatDuration(seconds: number): string {
+  if (!seconds || isNaN(seconds)) return '00:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export function VideoDetail({
@@ -36,15 +62,32 @@ export function VideoDetail({
 
   const [selectedMediaPath, setSelectedMediaPath] = useState(video.mainVideoPath);
   const [isEditingSegments, setIsEditingSegments] = useState(false);
+  const [clipSearchQuery, setClipSearchQuery] = useState('');
+  const [copiedPath, setCopiedPath] = useState(false);
 
   // Inline Title Editing state
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [isSavingTitle, setIsSavingTitle] = useState(false);
+  const [isRefreshingThumb, setIsRefreshingThumb] = useState(false);
+
+  async function handleRefreshThumbnail() {
+    setIsRefreshingThumb(true);
+    try {
+      await regenerateThumbnails(rootPath, video.relativePath);
+      window.dispatchEvent(new CustomEvent("rv-thumbnails-regenerated"));
+      onUpdateVideoDetail({ ...video });
+    } catch {
+      // Ignore
+    } finally {
+      setIsRefreshingThumb(false);
+    }
+  }
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [bufferedRanges, setBufferedRanges] = useState<Array<{ start: number; end: number }>>([]);
 
   useEffect(() => {
     setSelectedMediaPath(video.mainVideoPath);
@@ -104,123 +147,313 @@ export function VideoDetail({
 
   const isMainPlaying = selectedMediaPath === video.mainVideoPath;
 
+  const activeClipIndex = useMemo(() => {
+    if (isMainPlaying) return -1;
+    return filteredClips.findIndex((c) => c.mediaPath === selectedMediaPath);
+  }, [filteredClips, selectedMediaPath, isMainPlaying]);
+
+  const firstClip = filteredClips[0];
+
+  const handleCopyPath = () => {
+    navigator.clipboard.writeText(video.relativePath);
+    setCopiedPath(true);
+    setTimeout(() => setCopiedPath(false), 2000);
+  };
+
+  const searchedClips = useMemo(() => {
+    if (!clipSearchQuery.trim()) return filteredClips;
+    const query = clipSearchQuery.toLowerCase();
+    return filteredClips.filter((c) => {
+      const title = (c.metadata?.title as string) || '';
+      const notes = (c.metadata?.notes as string) || '';
+      const path = c.mediaPath || '';
+      return (
+        title.toLowerCase().includes(query) ||
+        notes.toLowerCase().includes(query) ||
+        path.toLowerCase().includes(query)
+      );
+    });
+  }, [filteredClips, clipSearchQuery]);
+
   const handleSeek = (seconds: number) => {
     if (videoRef.current) {
-      videoRef.current.currentTime = seconds;
-      setCurrentTime(seconds);
+      const vid = videoRef.current;
+      const maxDur = vid.duration || duration || 0;
+      const targetTime = Math.max(0, Math.min(maxDur, seconds));
+      if ('fastSeek' in vid && typeof (vid as any).fastSeek === 'function') {
+        try {
+          (vid as any).fastSeek(targetTime);
+        } catch {
+          vid.currentTime = targetTime;
+        }
+      } else {
+        vid.currentTime = targetTime;
+      }
+      setCurrentTime(targetTime);
     }
   };
 
   return (
-    <div className="flex flex-col gap-5 p-4 lg:p-6 min-h-[calc(100vh-5rem)] bg-[var(--surface-0)] text-[var(--color-text-primary)] animate-[rv-fade-up_0.35s_ease-out_both]">
-      {/* Top Breadcrumb & Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-        <div className="flex items-center gap-3 min-w-0">
-          {onBack && (
+    <div className="flex flex-col gap-6 min-h-[calc(100vh-5rem)] pb-8 animate-[rv-fade-up_0.35s_ease-out_both]">
+      {/* ── Top Header Card — Breadcrumb, Title & Quick Spec Badges ────────────── */}
+      <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.4)] flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {/* Left: Back button + Title */}
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="rv-icon-btn shrink-0 hover:bg-white/10 hover:text-amber-400 transition-colors"
+                title="Back to library"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+
+            {isEditingTitle ? (
+              <div className="flex items-center gap-2 flex-1 min-w-0 max-w-xl">
+                <input
+                  type="text"
+                  value={editedTitle}
+                  onChange={(e) => setEditedTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveRename();
+                    if (e.key === 'Escape') setIsEditingTitle(false);
+                  }}
+                  className="rv-input rv-input-sm flex-1 min-w-0 font-medium text-sm text-slate-100 bg-black/40 focus:border-amber-500/60"
+                  placeholder="Enter video title..."
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveRename}
+                  disabled={isSavingTitle}
+                  className="rv-btn rv-btn-primary rv-btn-sm shrink-0"
+                  title="Save title (Enter)"
+                >
+                  {isSavingTitle ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  <span>Save</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingTitle(false)}
+                  className="rv-btn rv-btn-ghost rv-btn-sm shrink-0"
+                  title="Cancel (Esc)"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2.5 min-w-0 group">
+                <h1 className="text-xl font-bold tracking-tight text-white truncate font-sans">
+                  {videoDisplayTitle}
+                </h1>
+                <button
+                  type="button"
+                  onClick={handleStartRename}
+                  className="opacity-60 group-hover:opacity-100 p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-amber-400 transition-all shrink-0"
+                  title="Rename Video"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Quick Action Controls */}
+          <div className="flex items-center gap-2 shrink-0">
+            {!isMainPlaying && video.hasMainVideo !== false && (
+              <button
+                type="button"
+                onClick={() => setSelectedMediaPath(video.mainVideoPath)}
+                className="rv-btn rv-btn-primary rv-btn-sm shadow-md shadow-amber-500/20 animate-pulse"
+              >
+                <PlayCircle className="h-4 w-4" />
+                <span>Play Main Source</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onBack}
-              className="p-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-white/70 hover:text-white hover:border-amber-400/40 transition-all"
-              title="Back to library"
+              onClick={handleCopyPath}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-300 transition-all"
+              title="Copy relative path"
             >
-              <ArrowLeft className="h-4 w-4" />
+              {copiedPath ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-400 font-mono">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="font-mono text-[11px] truncate max-w-[160px]">
+                    {video.relativePath}
+                  </span>
+                </>
+              )}
             </button>
-          )}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.8)] animate-pulse" />
-            <div className="min-w-0 flex items-center gap-2">
-              <div>
-                <span className="font-mono text-[0.62rem] uppercase tracking-widest text-amber-400 font-semibold">
-                  Library / Video Detail
-                </span>
-                {isEditingTitle ? (
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <input
-                      type="text"
-                      value={editedTitle}
-                      onChange={(e) => setEditedTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSaveRename();
-                        if (e.key === 'Escape') setIsEditingTitle(false);
-                      }}
-                      className="bg-white/[0.08] border border-amber-400/50 rounded-lg px-2 py-0.5 text-sm font-semibold text-white focus:outline-none focus:ring-1 focus:ring-amber-400"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveRename}
-                      disabled={isSavingTitle}
-                      className="p-1 rounded-lg bg-amber-400 text-black hover:bg-amber-300 transition"
-                      title="Save name"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingTitle(false)}
-                      className="p-1 rounded-lg bg-white/10 text-white/70 hover:text-white transition"
-                      title="Cancel"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-lg font-bold text-white truncate max-w-xl">
-                      {videoDisplayTitle}
-                    </h1>
-                    <button
-                      type="button"
-                      onClick={handleStartRename}
-                      className="p-1 rounded-md text-white/40 hover:text-amber-400 hover:bg-white/[0.06] transition"
-                      title="Rename Video"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+
+            <button
+              type="button"
+              disabled={isRefreshingThumb}
+              onClick={handleRefreshThumbnail}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/20 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-300 transition-all"
+              title="Generate new cover thumbnail at a random timestamp"
+            >
+              {isRefreshingThumb ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+              )}
+              <span className="font-mono text-[11px]">New Cover Image</span>
+            </button>
           </div>
         </div>
 
-        {!isMainPlaying && (
-          <button
-            type="button"
-            onClick={() => setSelectedMediaPath(video.mainVideoPath)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-xs font-bold text-[#0A0B0D] hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all"
+        {/* Video Spec Badges Strip */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]">
+          {/* Active View Badge */}
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide border ${
+              isMainPlaying
+                ? video.hasMainVideo === false
+                  ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30'
+            }`}
           >
-            <PlayCircle className="h-4 w-4" />
-            <span>Play Main Video</span>
-          </button>
-        )}
+            {isMainPlaying && video.hasMainVideo === false ? (
+              <>
+                <VideoOff className="h-3 w-3 text-rose-400" />
+                <span>Main Video Unavailable</span>
+              </>
+            ) : (
+              <>
+                <Film className="h-3 w-3" />
+                <span>
+                  {isMainPlaying
+                    ? 'Main Source Video'
+                    : `Clip ${activeClipIndex >= 0 ? activeClipIndex + 1 : ''} Selected`}
+                </span>
+              </>
+            )}
+          </span>
+
+          {/* Resolution Badge */}
+          {video.width && video.height && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
+              <Monitor className="h-3 w-3 text-slate-400" />
+              {video.width}×{video.height}
+            </span>
+          )}
+
+          {/* Framerate Badge */}
+          {video.framerate && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
+              <SlidersHorizontal className="h-3 w-3 text-slate-400" />
+              {parseFloat(video.framerate) ? `${parseFloat(video.framerate).toFixed(1)} fps` : video.framerate}
+            </span>
+          )}
+
+          {/* Duration Badge */}
+          {duration > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
+              <Clock className="h-3 w-3 text-slate-400" />
+              {formatDuration(duration)}
+            </span>
+          )}
+
+          {/* Clips Counter Badge */}
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-purple-500/10 text-purple-300 border border-purple-500/30">
+            <Layers className="h-3 w-3" />
+            {filteredClips.length} {filteredClips.length === 1 ? 'Clip' : 'Clips'}
+          </span>
+        </div>
       </div>
 
-      {/* 60% Left / 40% Right Side-by-Side Layout Grid */}
+      {/* ── Main 60% Left / 40% Right Side-by-Side Grid ──────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column (60% width = 7 columns out of 12) */}
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          {/* Video Player Surround with Ambient Glow */}
-          <div className="relative rounded-2xl overflow-hidden p-1 bg-gradient-to-b from-white/[0.08] to-white/[0.02] border border-white/[0.1] shadow-[0_20px_60px_rgba(0,0,0,0.8)]">
-            <div className="absolute -inset-4 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-cyan-500/10 blur-2xl opacity-50 pointer-events-none" />
-            <div className="relative rounded-xl overflow-hidden bg-black">
-              <VideoPlayer
-                rootPath={rootPath}
-                selectedMediaPath={selectedMediaPath}
-                posterUrl={posterUrl}
-                mediaUrl={mediaUrl}
-                videoWidth={video.width}
-                videoHeight={video.height}
-                framerate={video.framerate}
-                onTimeUpdate={setCurrentTime}
-                onDurationChange={setDuration}
-                videoRef={videoRef}
-              />
+        <div className="lg:col-span-7 flex flex-col gap-5">
+          {/* Enhanced Video Player Wrapper with Atmospheric Ambient Glow */}
+          <div className="relative rounded-2xl p-1 bg-gradient-to-b from-white/[0.12] via-white/[0.04] to-white/[0.01] border border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85)] group">
+            {/* Soft backdrop lighting effect */}
+            <div className="absolute -inset-3 bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-cyan-500/15 blur-3xl opacity-60 pointer-events-none rounded-3xl group-hover:opacity-80 transition-opacity duration-500" />
+
+            {/* Top Bar Indicator above player */}
+            <div className="relative z-10 flex items-center justify-between px-3 py-2 bg-black/60 backdrop-blur-md rounded-t-xl border-b border-white/[0.06] text-xs font-mono text-slate-300">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="font-semibold tracking-wider text-[11px] uppercase text-slate-200">
+                  {isMainPlaying ? 'Player — Main Source' : `Player — Clip ${activeClipIndex + 1}`}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                {selectedMediaPath.split('/').pop()}
+              </span>
+            </div>
+
+            {/* Video Player Display */}
+            <div className="relative z-10 rounded-b-xl overflow-hidden bg-black">
+              {isMainPlaying && video.hasMainVideo === false ? (
+                <div className="p-8 flex flex-col items-center justify-center text-center gap-4 min-h-[340px] bg-slate-950/90 border border-rose-500/20">
+                  <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400">
+                    <VideoOff className="h-10 w-10" />
+                  </div>
+                  <div className="space-y-1.5 max-w-md">
+                    <h3 className="text-base font-bold text-white font-sans">Main Video Source Unavailable</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed font-sans">
+                      The full-length video was deleted to free up disk space. All extracted clips remain fully functional and saved.
+                    </p>
+                  </div>
+                  {firstClip && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMediaPath(firstClip.mediaPath)}
+                      className="rv-btn rv-btn-primary rv-btn-sm mt-2 shadow-md shadow-amber-500/20"
+                    >
+                      <PlayCircle className="h-4 w-4" />
+                      <span>Play First Clip ({filteredClips.length} {filteredClips.length === 1 ? 'clip' : 'clips'} available)</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <VideoPlayer
+                  rootPath={rootPath}
+                  selectedMediaPath={selectedMediaPath}
+                  posterUrl={posterUrl}
+                  mediaUrl={mediaUrl}
+                  videoWidth={video.width}
+                  videoHeight={video.height}
+                  framerate={video.framerate}
+                  onTimeUpdate={setCurrentTime}
+                  onDurationChange={setDuration}
+                  onBufferedUpdate={setBufferedRanges}
+                  videoRef={videoRef}
+                />
+              )}
             </div>
           </div>
 
           {/* Clip Scrubbing Timeline below player */}
-          <div className="rv-glass p-3 rounded-2xl border border-white/[0.08]">
+          <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-lg flex flex-col gap-3">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-amber-400" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  Clip Timeline & Range Markers
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono">
+                Click markers to jump to clip segment
+              </span>
+            </div>
             <ClipTimeline
               duration={duration}
               currentTime={currentTime}
@@ -229,41 +462,57 @@ export function VideoDetail({
               onSelectClip={setSelectedMediaPath}
               onSeek={handleSeek}
               onOpenSplitEditor={() => setIsEditingSegments(true)}
+              bufferedRanges={bufferedRanges}
             />
           </div>
         </div>
 
         {/* Right Column (40% width = 5 columns out of 12) */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
+        <div className="lg:col-span-5 flex flex-col gap-5">
           {/* Auto-saving Metadata Panel */}
-          <MetadataPanel
-            rootPath={rootPath}
-            video={video}
-            selectedMediaPath={selectedMediaPath}
-            globalTags={globalTags}
-            onUpdateVideoDetail={onUpdateVideoDetail}
-            onDeleteVideo={onDeleteVideo}
-            onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
-            libraryConfig={libraryConfig}
-          />
+          <div className="rv-glass rounded-2xl border border-white/[0.08] shadow-lg overflow-hidden">
+            <MetadataPanel
+              rootPath={rootPath}
+              video={video}
+              selectedMediaPath={selectedMediaPath}
+              globalTags={globalTags}
+              onUpdateVideoDetail={onUpdateVideoDetail}
+              onDeleteVideo={onDeleteVideo}
+              onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
+              libraryConfig={libraryConfig}
+            />
+          </div>
 
-          {/* Clip Rail / Segment Editor */}
-          <div className="flex flex-col gap-3 p-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-3">
-              <div>
-                <span className="font-mono text-[0.62rem] uppercase tracking-widest text-[var(--color-accent)] font-semibold">
-                  {isEditingSegments ? 'Segment Log' : 'Clips Index'}
-                </span>
-                <p className="text-xs text-[var(--color-text-tertiary)]">
-                  {isEditingSegments ? 'Mark start/end points to split.' : 'Select a clip to play.'}
-                </p>
+          {/* Polished Clip Rail / Segment Editor */}
+          <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-lg flex flex-col gap-4">
+            {/* Header & Mode Switcher */}
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 gap-2">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                  <Scissors className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-sans text-sm font-bold text-slate-100">
+                      {isEditingSegments ? 'Segment Split Log' : 'Clips Index'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/[0.08] text-slate-300">
+                      {filteredClips.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {isEditingSegments
+                      ? 'Mark start and end points to cut segments.'
+                      : 'Browse and replay extracted reference clips.'}
+                  </p>
+                </div>
               </div>
 
               {!isEditingSegments ? (
                 <button
                   type="button"
                   onClick={() => setIsEditingSegments(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-xs font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] transition"
+                  className="rv-btn rv-btn-primary rv-btn-sm shrink-0 shadow-sm"
                 >
                   <Scissors className="h-3.5 w-3.5" />
                   <span>Create Clips</span>
@@ -272,13 +521,29 @@ export function VideoDetail({
                 <button
                   type="button"
                   onClick={() => setIsEditingSegments(false)}
-                  className="text-xs font-mono text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+                  className="rv-btn rv-btn-ghost rv-btn-sm text-xs shrink-0"
                 >
-                  Close Split Editor
+                  <X className="h-3.5 w-3.5" />
+                  <span>Close Editor</span>
                 </button>
               )}
             </div>
 
+            {/* Search filter input if clips > 3 */}
+            {!isEditingSegments && filteredClips.length > 3 && (
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={clipSearchQuery}
+                  onChange={(e) => setClipSearchQuery(e.target.value)}
+                  placeholder="Filter clips by title or notes..."
+                  className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-black/40 border border-white/10 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+            )}
+
+            {/* Content area: Split Editor vs Clips List vs Empty State */}
             {isEditingSegments ? (
               <SplitPlanEditor
                 rootPath={rootPath}
@@ -301,18 +566,34 @@ export function VideoDetail({
                 onCancel={() => setIsEditingSegments(false)}
               />
             ) : filteredClips.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-default)] px-4 py-8 text-center">
-                <Film className="h-8 w-8 text-[var(--color-text-ghost)] mb-1" />
-                <span className="font-mono text-[0.65rem] uppercase tracking-widest text-[var(--color-text-tertiary)]">
-                  No Clips Extracted
-                </span>
-                <p className="text-xs text-[var(--color-text-ghost)]">
-                  Use "Create Clips" above to split this video into reusable reference segments.
-                </p>
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center">
+                <div className="p-3 rounded-full bg-white/[0.05] text-slate-400 border border-white/10">
+                  <Film className="h-6 w-6 text-amber-400" />
+                </div>
+                <div className="space-y-1">
+                  <span className="font-semibold text-xs text-slate-200">
+                    No Reference Clips Extracted
+                  </span>
+                  <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
+                    Split this video into shorter motion loops or action timestamps to build your reference clip index.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingSegments(true)}
+                  className="rv-btn rv-btn-primary rv-btn-sm mt-1"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                  <span>Create First Clip</span>
+                </button>
+              </div>
+            ) : searchedClips.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                No clips matched "{clipSearchQuery}"
               </div>
             ) : (
-              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-                {filteredClips.map((clip, index) => (
+              <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+                {searchedClips.map((clip, index) => (
                   <ClipCard
                     key={clip.mediaPath}
                     rootPath={rootPath}

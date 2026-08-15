@@ -1,8 +1,34 @@
-import { FormEvent, useState } from "react";
-import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders, Play, EyeOff } from "lucide-react";
-import { ApiError, putLibraryConfig } from "../../lib/api";
-import { Button, Input, Badge, Card, IconButton } from "../../components/ui";
-import type { LibraryConfig, LibraryConfigField } from "@reference-vault/shared";
+import { FormEvent, useState, useMemo } from "react";
+import {
+  Settings as SettingsIcon,
+  AlertCircle,
+  Plus,
+  Trash2,
+  Edit,
+  X,
+  Sliders,
+  Play,
+  EyeOff,
+  Eye,
+  Folder,
+  Film,
+  CheckSquare,
+  Layers,
+  LayoutList,
+  Kanban,
+  Sparkles,
+  Check,
+  Info,
+  Zap,
+  RefreshCw,
+  SlidersHorizontal,
+  Palette,
+  Loader2,
+} from "lucide-react";
+import { ApiError, putLibraryConfig, renameProject, regenerateThumbnails } from "../../lib/api";
+import { Button, Input, Badge, Card, IconButton, useToast } from "../../components/ui";
+import { ThemeSelector } from "../../components/ui/ThemeSelector";
+import type { LibraryConfig, LibraryConfigField, ProjectInfo } from "@reference-vault/shared";
 import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
@@ -11,21 +37,176 @@ export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 
 interface SettingsProps {
   videoLibraryPath: string;
+  activeProject?: ProjectInfo | null;
   libraryConfig: LibraryConfig;
   onUpdateLibraryConfig(newConfig: LibraryConfig): void;
+  onProjectRenamed?: (newProject: ProjectInfo) => void;
 }
+
+type TabType = "all" | "project" | "metadata" | "display" | "media-wall";
+
+interface PresetSchema {
+  name: string;
+  type: "video" | "clip";
+  isMulti: boolean;
+  values: string[];
+  description: string;
+}
+
+const PRESET_SCHEMAS: PresetSchema[] = [
+  {
+    name: "Lighting Setup",
+    type: "video",
+    isMulti: true,
+    values: ["Daylight", "Golden Hour", "Neon / Cyberpunk", "Moody Low-Key", "High-Key Studio", "Practical Lights"],
+    description: "Atmospheric and illumination styles across full videos",
+  },
+  {
+    name: "Camera Motion",
+    type: "clip",
+    isMulti: false,
+    values: ["Static / Fixed", "Pan / Tilt", "Tracking / Dolly", "Handheld", "FPV Drone", "Zoom"],
+    description: "Camera movement and dynamic framing for clips",
+  },
+  {
+    name: "Shot Type",
+    type: "clip",
+    isMulti: false,
+    values: ["Wide / Extreme Wide", "Medium Shot", "Close-Up (CU)", "Extreme Close-Up (ECU)", "Over the Shoulder (OTS)"],
+    description: "Framing distance and composition classification",
+  },
+  {
+    name: "Color Palette & Tone",
+    type: "video",
+    isMulti: true,
+    values: ["Teal & Orange", "Monochrome / B&W", "Warm Film Grain", "Desaturated Noir", "Vibrant Cyber", "Pastel Soft"],
+    description: "Color grade, mood, and aesthetic signatures",
+  },
+];
 
 export function Settings({
   videoLibraryPath,
+  activeProject,
   libraryConfig,
   onUpdateLibraryConfig,
+  onProjectRenamed,
 }: SettingsProps) {
+  const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState<TabType>("all");
+
+  const [projectNameInput, setProjectNameInput] = useState(
+    () => activeProject?.name || videoLibraryPath.split("/").pop() || ""
+  );
+  const [isRenamingProject, setIsRenamingProject] = useState(false);
+  const [isRegeneratingThumbnails, setIsRegeneratingThumbnails] = useState(false);
+
   const [editingField, setEditingField] = useState<LibraryConfigField | null>(null);
   const [editingOriginalName, setEditingOriginalName] = useState<string | null>(null);
   const [newValueInput, setNewValueInput] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [isSavingField, setIsSavingField] = useState(false);
+  const [isSeedingPresets, setIsSeedingPresets] = useState(false);
 
+  // Preference states
+  const [showTitleInList, setShowTitleInList] = useState(
+    () => localStorage.getItem(showTitleInListKey) !== "false"
+  );
+  const [showTitleInBoard, setShowTitleInBoard] = useState(
+    () => localStorage.getItem(showTitleInBoardKey) !== "false"
+  );
+  const [focusBlurEnabled, setFocusBlurEnabled] = useState(
+    () => localStorage.getItem(focusBlurEnabledKey) === "true"
+  );
+  const [hoverDelayMs, setHoverDelayMs] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem(HOVER_DELAY_STORAGE_KEY);
+      if (stored) {
+        const parsed = parseInt(stored, 10);
+        if (!isNaN(parsed) && parsed >= 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_HOVER_DELAY_MS;
+  });
+
+  // Demo state for hover delay preview zone
+  const [hoverPreviewing, setHoverPreviewing] = useState(false);
+  const [hoverStreamStarted, setHoverStreamStarted] = useState(false);
+
+  // Counts
+  const videoCategoriesCount = useMemo(
+    () => libraryConfig.fields.filter((f) => f.type === "video").length,
+    [libraryConfig.fields]
+  );
+  const clipCategoriesCount = useMemo(
+    () => libraryConfig.fields.filter((f) => f.type === "clip").length,
+    [libraryConfig.fields]
+  );
+  const activeDisplayTweaksCount = useMemo(() => {
+    let c = 0;
+    if (showTitleInList) c++;
+    if (showTitleInBoard) c++;
+    if (focusBlurEnabled) c++;
+    return c;
+  }, [showTitleInList, showTitleInBoard, focusBlurEnabled]);
+
+  async function handleRenameProjectSubmit(e: FormEvent<HTMLFormElement>): Promise<void> {
+    e.preventDefault();
+    const cleanName = projectNameInput.trim();
+    if (!videoLibraryPath || !cleanName) return;
+    setIsRenamingProject(true);
+    try {
+      const res = await renameProject({
+        projectPath: videoLibraryPath,
+        newName: cleanName,
+      });
+      showToast({
+        type: "success",
+        title: "🎉 Project Renamed",
+        message: `Successfully renamed project to "${res.project.name}".`,
+      });
+      if (onProjectRenamed) {
+        onProjectRenamed(res.project);
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Rename Failed",
+        message: err instanceof ApiError ? err.message : "Failed to rename project.",
+      });
+    } finally {
+      setIsRenamingProject(false);
+    }
+  }
+
+  async function handleRegenerateAllThumbnails(): Promise<void> {
+    if (!videoLibraryPath) return;
+    setIsRegeneratingThumbnails(true);
+    try {
+      try {
+        await caches.delete("thumbnail-extraction-cache-v2");
+      } catch {
+        // Ignore cache storage errors
+      }
+      const res = await regenerateThumbnails(videoLibraryPath);
+      showToast({
+        type: "success",
+        title: "🎲 Thumbnails Regenerated!",
+        message: `Successfully generated new representative cover thumbnails for ${res.count} video(s).`,
+      });
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("rv-thumbnails-regenerated"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Regeneration Failed",
+        message: err instanceof ApiError ? err.message : "Failed to regenerate thumbnails.",
+      });
+    } finally {
+      setIsRegeneratingThumbnails(false);
+    }
+  }
+
+  // Handlers for Metadata Fields
   function handleStartAdd(): void {
     setEditingOriginalName(null);
     setEditingField({ name: "", type: "video", isMulti: false, values: [] });
@@ -44,7 +225,7 @@ export function Settings({
     if (!newValueInput.trim()) return;
     const val = newValueInput.trim();
     if (editingField!.values.includes(val)) {
-      setFieldError("Value already exists in this field.");
+      setFieldError("Value already exists in this category.");
       return;
     }
     setEditingField({
@@ -79,7 +260,7 @@ export function Settings({
       (f) => f.name !== editingOriginalName
     );
     if (otherFields.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
-      setFieldError("A field category with this name already exists.");
+      setFieldError("A category with this name already exists.");
       return;
     }
 
@@ -107,12 +288,20 @@ export function Settings({
       onUpdateLibraryConfig(res.config);
       setEditingField(null);
       setEditingOriginalName(null);
+      showToast({
+        type: "success",
+        title: editingOriginalName ? "Category Updated" : "Category Created",
+        message: `Successfully saved category "${name}".`,
+      });
     } catch (cause) {
-      setFieldError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Failed to save field configuration."
-      );
+      const msg =
+        cause instanceof ApiError ? cause.message : "Failed to save field configuration.";
+      setFieldError(msg);
+      showToast({
+        type: "error",
+        title: "Save Failed",
+        message: msg,
+      });
     } finally {
       setIsSavingField(false);
     }
@@ -136,39 +325,90 @@ export function Settings({
     try {
       const res = await putLibraryConfig({ rootPath: videoLibraryPath, config: updatedConfig });
       onUpdateLibraryConfig(res.config);
+      showToast({
+        type: "info",
+        title: "Category Deleted",
+        message: `Removed category "${fieldName}".`,
+      });
     } catch (cause) {
-      setFieldError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Failed to delete field category."
-      );
+      const msg =
+        cause instanceof ApiError ? cause.message : "Failed to delete field category.";
+      setFieldError(msg);
+      showToast({
+        type: "error",
+        title: "Delete Failed",
+        message: msg,
+      });
     } finally {
       setIsSavingField(false);
     }
   }
 
-  const [showTitleInList, setShowTitleInList] = useState(
-    () => localStorage.getItem(showTitleInListKey) !== "false"
-  );
-  const [showTitleInBoard, setShowTitleInBoard] = useState(
-    () => localStorage.getItem(showTitleInBoardKey) !== "false"
-  );
+  // 1-Click Preset Schema Loader
+  async function handleAddPreset(preset: PresetSchema): Promise<void> {
+    if (!videoLibraryPath) return;
 
+    if (libraryConfig.fields.some((f) => f.name.toLowerCase() === preset.name.toLowerCase())) {
+      showToast({
+        type: "warning",
+        title: "Preset Exists",
+        message: `Category "${preset.name}" is already defined.`,
+      });
+      return;
+    }
+
+    setIsSeedingPresets(true);
+    const newField: LibraryConfigField = {
+      name: preset.name,
+      type: preset.type,
+      isMulti: preset.isMulti,
+      values: preset.values,
+    };
+    const updatedConfig: LibraryConfig = {
+      fields: [...libraryConfig.fields, newField],
+    };
+
+    try {
+      const res = await putLibraryConfig({ rootPath: videoLibraryPath, config: updatedConfig });
+      onUpdateLibraryConfig(res.config);
+      showToast({
+        type: "success",
+        title: "Preset Category Added",
+        message: `Added preset category "${preset.name}" with ${preset.values.length} predefined options.`,
+      });
+    } catch (cause) {
+      showToast({
+        type: "error",
+        title: "Failed to Add Preset",
+        message: cause instanceof ApiError ? cause.message : "Could not add preset category.",
+      });
+    } finally {
+      setIsSeedingPresets(false);
+    }
+  }
+
+  // Visual Toggles
   function handleToggleTitleInList(): void {
     const next = !showTitleInList;
     setShowTitleInList(next);
     localStorage.setItem(showTitleInListKey, String(next));
+    showToast({
+      type: "info",
+      title: "List View Preference Updated",
+      message: next ? "Folder titles enabled in List view." : "Folder titles hidden in List view.",
+    });
   }
 
   function handleToggleTitleInBoard(): void {
     const next = !showTitleInBoard;
     setShowTitleInBoard(next);
     localStorage.setItem(showTitleInBoardKey, String(next));
+    showToast({
+      type: "info",
+      title: "Board View Preference Updated",
+      message: next ? "Hover overlay titles enabled in Board view." : "Overlay titles hidden in Board view.",
+    });
   }
-
-  const [focusBlurEnabled, setFocusBlurEnabled] = useState(
-    () => localStorage.getItem(focusBlurEnabledKey) === "true"
-  );
 
   function handleToggleFocusBlur(): void {
     const next = !focusBlurEnabled;
@@ -176,24 +416,22 @@ export function Settings({
     localStorage.setItem(focusBlurEnabledKey, String(next));
     window.dispatchEvent(new Event("storage"));
     window.dispatchEvent(new CustomEvent("focus-blur-changed", { detail: next }));
+    showToast({
+      type: "info",
+      title: "Focus Mode Updated",
+      message: next ? "Media thumbnail blur activated." : "Media thumbnail blur disabled.",
+    });
   }
-
-  // ── Hover delay preference ──────────────────────────────────────────
-  const [hoverDelayMs, setHoverDelayMs] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem(HOVER_DELAY_STORAGE_KEY);
-      if (stored) {
-        const parsed = parseInt(stored, 10);
-        if (!isNaN(parsed) && parsed >= 0) return parsed;
-      }
-    } catch {}
-    return DEFAULT_HOVER_DELAY_MS;
-  });
 
   function handleHoverDelayChange(newMs: number): void {
     setHoverDelayMs(newMs);
     try {
       localStorage.setItem(HOVER_DELAY_STORAGE_KEY, String(newMs));
+      showToast({
+        type: "info",
+        title: "Hover Delay Updated",
+        message: `Video preview hover delay set to ${newMs === 0 ? "Instant (0s)" : `${newMs / 1000}s`}.`,
+      });
     } catch {}
   }
 
@@ -207,365 +445,894 @@ export function Settings({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
-      {/* Header */}
-      <div className="flex flex-col gap-2 border-b border-white/10 pb-6">
-        <span className="rv-mono-tag text-amber-400 font-bold block mb-1">
-          Studio Preferences
-        </span>
-        <h2 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 flex items-center gap-3 tracking-tight">
-          <SettingsIcon className="h-7 w-7 text-amber-400" />
-          Settings
-        </h2>
-        <p className="max-w-xl text-xs font-mono text-white/50">
-          Configure structured metadata categories and visual preferences for your active project.
-        </p>
-      </div>
+    <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
+      {/* Ambient Lumina Hero Header */}
+      <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-surface-1 p-6 md:p-8 shadow-2xl backdrop-blur-2xl">
+        <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gradient-to-br from-amber-500/20 via-purple-500/10 to-transparent blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-gradient-to-tr from-cyan-500/10 via-amber-500/10 to-transparent blur-3xl pointer-events-none" />
 
-      {/* Structured Metadata Fields Section */}
-      <div className="rv-glass p-6 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-4">
-          <div className="space-y-1">
-            <h3 className="text-md font-bold text-white flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-amber-400" />
-              Structured Metadata Fields
-            </h3>
-            <p className="text-xs font-mono text-white/40">
-              Define custom dropdown categories for videos and clips (e.g. Lighting, Camera Angle, Motion).
-            </p>
-          </div>
-          {videoLibraryPath && !editingField && (
-            <Button variant="primary" size="sm" onClick={handleStartAdd}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Add Category
-            </Button>
-          )}
-        </div>
+        <div className="relative z-10 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.15)] text-amber-400">
+                <SettingsIcon className="h-7 w-7" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-white">Settings & Preferences</h1>
+                  <Badge variant="accent" className="font-mono text-[10px] uppercase tracking-wider">
+                    Lumina v2.0
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-lg">
+                  Configure structured metadata taxonomy for video tagging, customize display modes, and tweak media playback delay.
+                </p>
+              </div>
+            </div>
 
-        {!videoLibraryPath ? (
-          <div className="py-6 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-xl">
-            Please select an active project to manage metadata fields.
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {libraryConfig.fields.length === 0 && !editingField ? (
-              <div className="py-8 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-xl space-y-3">
-                <p>No structured metadata fields defined yet.</p>
-                <Button variant="secondary" size="sm" onClick={handleStartAdd}>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create your first category
-                </Button>
+            {/* Active Project Path Status Card */}
+            {videoLibraryPath ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 backdrop-blur-md">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <Folder className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
+                      Active Library
+                    </span>
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  </div>
+                  <p className="font-mono text-xs text-white truncate max-w-[200px]" title={videoLibraryPath}>
+                    {videoLibraryPath}
+                  </p>
+                </div>
               </div>
             ) : (
-              <>
-                {!editingField && (
-                  <div className="grid gap-6 md:grid-cols-2">
-                    {/* Video Level Fields */}
-                    <div className="space-y-3">
-                      <span className="block font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
-                        Video-level Categories
-                      </span>
-                      {libraryConfig.fields.filter(f => f.type === "video").length === 0 ? (
-                        <p className="text-xs text-white/30 italic py-2 font-mono">None defined</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {libraryConfig.fields.filter(f => f.type === "video").map(field => (
-                            <FieldCategoryRow key={field.name} field={field} onEdit={handleStartEdit} onDelete={handleDeleteField} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Clip Level Fields */}
-                    <div className="space-y-3">
-                      <span className="block font-mono text-xs uppercase tracking-wider text-purple-400 font-bold">
-                        Clip-level Categories
-                      </span>
-                      {libraryConfig.fields.filter(f => f.type === "clip").length === 0 ? (
-                        <p className="text-xs text-white/30 italic py-2 font-mono">None defined</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {libraryConfig.fields.filter(f => f.type === "clip").map(field => (
-                            <FieldCategoryRow key={field.name} field={field} onEdit={handleStartEdit} onDelete={handleDeleteField} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {editingField && (
-                  <form onSubmit={handleSaveField} className="rounded-xl border border-white/10 bg-surface-2 p-5 space-y-4">
-                    <h4 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
-                      {editingOriginalName ? `Edit Category: ${editingOriginalName}` : "Add New Field Category"}
-                    </h4>
-
-                    <div className="space-y-4">
-                      {/* Name Input */}
-                      <div className="space-y-1.5">
-                        <label className="font-mono text-xs uppercase tracking-wider text-white/50">
-                          Category Name
-                        </label>
-                        <Input
-                          value={editingField.name}
-                          onChange={(e) => setEditingField({ ...editingField, name: e.target.value })}
-                          placeholder="e.g. Lighting, Camera Angle"
-                          disabled={isSavingField}
-                        />
-                      </div>
-
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        {/* Level Selection */}
-                        <div className="space-y-1.5">
-                          <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                            Metadata Level
-                          </span>
-                          <div className="flex gap-2">
-                            {[
-                              { value: "video" as const, label: "Video-level" },
-                              { value: "clip" as const, label: "Clip-level" }
-                            ].map(opt => (
-                              <Button
-                                key={opt.value}
-                                type="button"
-                                variant={editingField.type === opt.value ? "primary" : "secondary"}
-                                size="sm"
-                                disabled={isSavingField}
-                                onClick={() => setEditingField({ ...editingField, type: opt.value })}
-                                className="flex-1 justify-center font-mono text-xs"
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Selection Mode Selection */}
-                        <div className="space-y-1.5">
-                          <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                            Selection Mode
-                          </span>
-                          <div className="flex gap-2">
-                            {[
-                              { value: false, label: "Single-select" },
-                              { value: true, label: "Multi-select" }
-                            ].map(opt => (
-                              <Button
-                                key={String(opt.value)}
-                                type="button"
-                                variant={editingField.isMulti === opt.value ? "primary" : "secondary"}
-                                size="sm"
-                                disabled={isSavingField}
-                                onClick={() => setEditingField({ ...editingField, isMulti: opt.value })}
-                                className="flex-1 justify-center font-mono text-xs"
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Predefined Values */}
-                      <div className="space-y-2">
-                        <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                          Predefined Values (At least one required)
-                        </span>
-                        <div className="flex gap-2">
-                          <Input
-                            value={newValueInput}
-                            onChange={(e) => setNewValueInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handleAddValue();
-                              }
-                            }}
-                            placeholder="Type a value and press Enter"
-                            disabled={isSavingField}
-                            className="flex-1 font-mono text-xs"
-                          />
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={handleAddValue}
-                            disabled={isSavingField || newValueInput.trim().length === 0}
-                          >
-                            Add Value
-                          </Button>
-                        </div>
-
-                        {/* Display values */}
-                        <div className="flex flex-wrap gap-1.5 min-h-[3rem] p-3 rounded-lg bg-surface-1 border border-white/10">
-                          {editingField.values.length === 0 ? (
-                            <span className="text-xs font-mono text-white/20 italic self-center">No values added yet.</span>
-                          ) : (
-                            editingField.values.map(val => (
-                              <Badge key={val} variant="accent" className="font-mono text-xs flex items-center gap-1.5">
-                                <span>{val}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveValue(val)}
-                                  disabled={isSavingField}
-                                  className="hover:text-red-400 transition"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </Badge>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {fieldError && (
-                      <div className="flex items-center gap-2 rounded-lg bg-red-500/10 p-3 text-xs font-mono text-red-300 border border-red-500/30">
-                        <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
-                        <span>{fieldError}</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-3 border-t border-white/10 pt-4">
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSavingField}
-                      >
-                        {isSavingField ? "Saving..." : "Save Category"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingField(null);
-                          setEditingOriginalName(null);
-                        }}
-                        disabled={isSavingField}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </>
+              <div className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-300">
+                <AlertCircle className="h-5 w-5 shrink-0" />
+                <span className="text-xs font-mono">No active video project selected.</span>
+              </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Library Display Section */}
-      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="border-b border-white/10 pb-4">
-          <h3 className="text-md font-bold text-white flex items-center gap-2">
-            <SettingsIcon className="h-5 w-5 text-amber-400" />
-            Library Display Preferences
-          </h3>
-          <p className="mt-1 text-xs font-mono text-white/40">
-            Control which elements are visible on video library cards.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Show title in List view</p>
-              <p className="text-xs font-mono text-white/40">Display the video folder name beneath the thumbnail in the List layout.</p>
+          {/* Quick Stat Counter Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-amber-500/30">
+              <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)]">Total Categories</span>
+              <span className="font-mono text-xl font-bold text-white">{libraryConfig.fields.length}</span>
             </div>
-            <Button
-              type="button"
-              variant={showTitleInList ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleToggleTitleInList}
-              className="font-mono text-xs"
-            >
-              {showTitleInList ? "Enabled" : "Disabled"}
-            </Button>
-          </div>
-
-          <div className="border-t border-white/10" />
-
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Show title in Board view</p>
-              <p className="text-xs font-mono text-white/40">Display the video folder name in the hover overlay of Board cards.</p>
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-amber-500/30">
+              <span className="block font-mono text-[10px] uppercase text-amber-400">Video Categories</span>
+              <span className="font-mono text-xl font-bold text-amber-300">{videoCategoriesCount}</span>
             </div>
-            <Button
-              type="button"
-              variant={showTitleInBoard ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleToggleTitleInBoard}
-              className="font-mono text-xs"
-            >
-              {showTitleInBoard ? "Enabled" : "Disabled"}
-            </Button>
-          </div>
-
-          <div className="border-t border-white/10" />
-
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white flex items-center gap-2">
-                <EyeOff className="h-4 w-4 text-amber-400" />
-                Focus Mode (Blur media thumbnails)
-              </p>
-              <p className="text-xs font-mono text-white/40">
-                Blur video and clip thumbnails across the entire app until hovered to reduce visual stimulation.
-              </p>
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-purple-500/30">
+              <span className="block font-mono text-[10px] uppercase text-purple-400">Clip Categories</span>
+              <span className="font-mono text-xl font-bold text-purple-300">{clipCategoriesCount}</span>
             </div>
-            <Button
-              type="button"
-              variant={focusBlurEnabled ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleToggleFocusBlur}
-              className="font-mono text-xs"
-            >
-              {focusBlurEnabled ? "Enabled" : "Disabled"}
-            </Button>
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-cyan-500/30">
+              <span className="block font-mono text-[10px] uppercase text-cyan-400">Active Toggles</span>
+              <span className="font-mono text-xl font-bold text-cyan-300">{activeDisplayTweaksCount} / 3</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Media Wall Preferences */}
-      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="border-b border-white/10 pb-4">
-          <h3 className="text-md font-bold text-white flex items-center gap-2">
-            <Play className="h-5 w-5 text-amber-400" />
-            Media Wall Preferences
-          </h3>
-          <p className="mt-1 text-xs font-mono text-white/40">
-            Configure behaviour of the Pinterest grid and immersive feed viewer.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Video hover-preview delay</p>
-              <p className="text-xs font-mono text-white/40">
-                How long to hover over a grid card before the video preview begins streaming.
-                A longer delay reduces bandwidth usage.
-              </p>
-            </div>
-            <div className="shrink-0 flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 gap-1 flex-wrap">
-              {hoverDelayOptions.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleHoverDelayChange(opt.value)}
-                  aria-pressed={hoverDelayMs === opt.value}
-                  className={`rounded-lg px-3 py-1.5 font-mono text-[0.7rem] transition-all ${
-                    hoverDelayMs === opt.value
-                      ? "bg-amber-400 text-black font-semibold"
-                      : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+      {/* Navigation Tab Bar */}
+      <div className="flex items-center gap-1 rounded-2xl border border-white/[0.08] bg-surface-1 p-1.5 shadow-lg backdrop-blur-xl overflow-x-auto scrollbar-none">
+        {[
+          { id: "all" as const, label: "All Settings", icon: SlidersHorizontal },
+          { id: "project" as const, label: "Project & Name", icon: Folder },
+          { id: "metadata" as const, label: "Metadata Schema", icon: Sliders, badge: libraryConfig.fields.length },
+          { id: "display" as const, label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount },
+          { id: "media-wall" as const, label: "Media Wall", icon: Play },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all shrink-0 ${
+                isActive
+                  ? "bg-amber-400 text-black font-semibold shadow-md shadow-amber-400/10"
+                  : "text-white/70 hover:text-white hover:bg-white/[0.06]"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{tab.label}</span>
+              {tab.badge !== undefined && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-mono ${
+                    isActive ? "bg-black/20 text-black" : "bg-white/10 text-white/70"
                   }`}
                 >
-                  {opt.label}
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────────
+          SECTION 0: Project Details & Rename
+          ───────────────────────────────────────────────────────────────── */}
+      {(activeTab === "all" || activeTab === "project") && (
+        <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <Folder className="h-5 w-5 text-amber-400" />
+                Project Details & Rename
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                Rename active reference project and view current library folder directory location.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleRenameProjectSubmit} className="space-y-4 max-w-xl">
+            <div className="space-y-2">
+              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                Project Name
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <Input
+                  value={projectNameInput}
+                  onChange={(e) => setProjectNameInput(e.target.value)}
+                  placeholder="Enter new project name..."
+                  disabled={isRenamingProject || !videoLibraryPath}
+                  className="bg-black/30 border-white/15 focus:border-amber-400 font-medium"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    isRenamingProject ||
+                    !videoLibraryPath ||
+                    !projectNameInput.trim() ||
+                    projectNameInput.trim() === (activeProject?.name || "")
+                  }
+                  className="shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10 px-5"
+                >
+                  {isRenamingProject ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-black" />
+                      <span>Renaming...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4 text-black" />
+                      <span>Save Name</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+              <p className="text-[11px] font-mono text-white/40">
+                Renaming updates the project folder on disk and syncs your active Reference Vault session.
+              </p>
+            </div>
+          </form>
+
+          <div className="border-t border-white/10 pt-5 space-y-3">
+            <div className="space-y-1">
+              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                Regenerate Video Cover Thumbnails
+              </label>
+              <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                Force-regenerate video cover thumbnails across your project using randomized frame timestamps. Overwrites existing <code className="text-amber-400">thumbnail.jpg</code> files in your video folders.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isRegeneratingThumbnails || !videoLibraryPath}
+              onClick={handleRegenerateAllThumbnails}
+              className="flex items-center gap-2"
+            >
+              {isRegeneratingThumbnails ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                  <span>Regenerating Thumbnails...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4 text-amber-400" />
+                  <span>Regenerate All Video Thumbnails (Random Timestamps)</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────
+          SECTION 1: Structured Metadata Fields
+          ───────────────────────────────────────────────────────────────── */}
+      {(activeTab === "all" || activeTab === "metadata") && (
+        <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <Sliders className="h-5 w-5 text-amber-400" />
+                Structured Metadata Fields
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                Define custom categorizations for videos & clips. Stored directly in project settings for consistent team tagging.
+              </p>
+            </div>
+            {videoLibraryPath && !editingField && (
+              <Button variant="primary" size="sm" onClick={handleStartAdd} className="shadow-lg shadow-amber-500/10">
+                <Plus className="h-4 w-4 mr-1.5" />
+                Add Category
+              </Button>
+            )}
+          </div>
+
+          {!videoLibraryPath ? (
+            <div className="py-10 text-center space-y-3 border border-dashed border-white/10 rounded-2xl bg-white/[0.01]">
+              <AlertCircle className="h-8 w-8 text-amber-400/60 mx-auto" />
+              <p className="text-xs font-mono text-white/50">
+                Please select an active project root path to manage metadata categories.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Preset Quick-Start Launcher Banner */}
+              {!editingField && (
+                <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-purple-500/5 to-transparent p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-amber-400 animate-pulse" />
+                      <span className="text-xs font-bold text-white">Recommended Production Presets</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-amber-300/70 uppercase">1-Click Seed</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
+                    {PRESET_SCHEMAS.map((preset) => {
+                      const exists = libraryConfig.fields.some(
+                        (f) => f.name.toLowerCase() === preset.name.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          disabled={exists || isSeedingPresets}
+                          onClick={() => handleAddPreset(preset)}
+                          className={`flex flex-col justify-between p-3 rounded-xl border text-left transition-all ${
+                            exists
+                              ? "border-white/5 bg-white/[0.02] opacity-50 cursor-not-allowed"
+                              : "border-white/10 bg-white/[0.04] hover:border-amber-400/50 hover:bg-white/[0.08]"
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-white truncate">{preset.name}</span>
+                              {exists ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                              ) : (
+                                <Plus className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[10px] text-white/50 line-clamp-2">{preset.description}</p>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-1.5">
+                            <Badge
+                              variant={preset.type === "video" ? "accent" : "info"}
+                              className="text-[9px] font-mono py-0"
+                            >
+                              {preset.type}
+                            </Badge>
+                            <span className="text-[9px] font-mono text-white/40">
+                              {preset.values.length} values
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {libraryConfig.fields.length === 0 && !editingField ? (
+                <div className="py-12 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-2xl space-y-4">
+                  <Sliders className="h-10 w-10 text-white/20 mx-auto" />
+                  <p>No structured metadata fields defined yet for this project.</p>
+                  <Button variant="secondary" size="sm" onClick={handleStartAdd}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Create your first category
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {!editingField && (
+                    <div className="grid gap-6 md:grid-cols-2">
+                      {/* Video Level Fields */}
+                      <div className="space-y-3.5">
+                        <div className="flex items-center justify-between border-b border-amber-500/20 pb-2">
+                          <span className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold flex items-center gap-2">
+                            <Folder className="h-4 w-4" />
+                            Video-Level Categories
+                          </span>
+                          <span className="text-xs font-mono text-white/40">{videoCategoriesCount}</span>
+                        </div>
+                        {videoCategoriesCount === 0 ? (
+                          <p className="text-xs text-white/30 italic py-4 text-center border border-dashed border-white/5 rounded-xl font-mono">
+                            No video-level categories defined
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {libraryConfig.fields
+                              .filter((f) => f.type === "video")
+                              .map((field) => (
+                                <FieldCategoryRow
+                                  key={field.name}
+                                  field={field}
+                                  onEdit={handleStartEdit}
+                                  onDelete={handleDeleteField}
+                                />
+                              ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Clip Level Fields */}
+                      <div className="space-y-3.5">
+                        <div className="flex items-center justify-between border-b border-purple-500/20 pb-2">
+                          <span className="font-mono text-xs uppercase tracking-wider text-purple-400 font-bold flex items-center gap-2">
+                            <Film className="h-4 w-4" />
+                            Clip-Level Categories
+                          </span>
+                          <span className="text-xs font-mono text-white/40">{clipCategoriesCount}</span>
+                        </div>
+                        {clipCategoriesCount === 0 ? (
+                          <p className="text-xs text-white/30 italic py-4 text-center border border-dashed border-white/5 rounded-xl font-mono">
+                            No clip-level categories defined
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {libraryConfig.fields
+                              .filter((f) => f.type === "clip")
+                              .map((field) => (
+                                <FieldCategoryRow
+                                  key={field.name}
+                                  field={field}
+                                  onEdit={handleStartEdit}
+                                  onDelete={handleDeleteField}
+                                />
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Field Add / Edit Form */}
+                  {editingField && (
+                    <form
+                      onSubmit={handleSaveField}
+                      className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-surface-2 to-surface-1 p-6 space-y-6 shadow-2xl"
+                    >
+                      <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                        <h4 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold flex items-center gap-2">
+                          <Edit className="h-4 w-4" />
+                          {editingOriginalName
+                            ? `Editing Category: "${editingOriginalName}"`
+                            : "Create New Field Category"}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingField(null);
+                            setEditingOriginalName(null);
+                          }}
+                          className="text-white/40 hover:text-white transition"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-5">
+                        {/* Name Input */}
+                        <div className="space-y-1.5">
+                          <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+                            Category Name
+                          </label>
+                          <Input
+                            value={editingField.name}
+                            onChange={(e) => setEditingField({ ...editingField, name: e.target.value })}
+                            placeholder="e.g. Lighting, Camera Motion, Mood"
+                            disabled={isSavingField}
+                            className="bg-black/30 border-white/15 focus:border-amber-400"
+                          />
+                        </div>
+
+                        <div className="grid gap-5 sm:grid-cols-2">
+                          {/* Level Selection */}
+                          <div className="space-y-2">
+                            <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                              Metadata Target Level
+                            </span>
+                            <div className="grid grid-cols-2 gap-2">
+                              {[
+                                { value: "video" as const, label: "Video-level", icon: Folder },
+                                { value: "clip" as const, label: "Clip-level", icon: Film },
+                              ].map((opt) => {
+                                const Icon = opt.icon;
+                                const isSelected = editingField.type === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    disabled={isSavingField}
+                                    onClick={() => setEditingField({ ...editingField, type: opt.value })}
+                                    className={`flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-mono border transition-all ${
+                                      isSelected
+                                        ? "border-amber-400 bg-amber-400/10 text-amber-300 font-bold shadow-sm shadow-amber-400/10"
+                                        : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                    }`}
+                                  >
+                                    <Icon className="h-4 w-4" />
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Selection Mode Selection */}
+                          <div className="space-y-2">
+                            <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                              Selection Mode
+                            </span>
+                            <div className="grid grid-cols-2 gap-2">
+                              {[
+                                { value: false, label: "Single-select", icon: CheckSquare },
+                                { value: true, label: "Multi-select", icon: Layers },
+                              ].map((opt) => {
+                                const Icon = opt.icon;
+                                const isSelected = editingField.isMulti === opt.value;
+                                return (
+                                  <button
+                                    key={String(opt.value)}
+                                    type="button"
+                                    disabled={isSavingField}
+                                    onClick={() => setEditingField({ ...editingField, isMulti: opt.value })}
+                                    className={`flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-mono border transition-all ${
+                                      isSelected
+                                        ? "border-purple-400 bg-purple-400/10 text-purple-300 font-bold shadow-sm shadow-purple-400/10"
+                                        : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                    }`}
+                                  >
+                                    <Icon className="h-4 w-4" />
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Predefined Values Tag Builder */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+                              Predefined Options (At least one required)
+                            </span>
+                            <span className="text-[10px] font-mono text-white/40">
+                              Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 text-white">Enter ↵</kbd> to add
+                            </span>
+                          </div>
+                          <div className="flex gap-2">
+                            <Input
+                              value={newValueInput}
+                              onChange={(e) => setNewValueInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleAddValue();
+                                }
+                              }}
+                              placeholder="Type option name (e.g. Daylight) and press Enter"
+                              disabled={isSavingField}
+                              className="flex-1 font-mono text-xs bg-black/30 border-white/15"
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={handleAddValue}
+                              disabled={isSavingField || newValueInput.trim().length === 0}
+                            >
+                              Add Option
+                            </Button>
+                          </div>
+
+                          {/* Display value chips */}
+                          <div className="flex flex-wrap gap-2 min-h-[3.5rem] p-3.5 rounded-xl bg-black/30 border border-white/10 items-center">
+                            {editingField.values.length === 0 ? (
+                              <span className="text-xs font-mono text-white/30 italic">No options added yet.</span>
+                            ) : (
+                              editingField.values.map((val) => (
+                                <Badge
+                                  key={val}
+                                  variant="accent"
+                                  className="font-mono text-xs py-1 px-3 flex items-center gap-2 bg-amber-400/10 text-amber-300 border-amber-400/30"
+                                >
+                                  <span>{val}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveValue(val)}
+                                    disabled={isSavingField}
+                                    className="hover:text-red-400 transition"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </Badge>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {fieldError && (
+                        <div className="flex items-center gap-2.5 rounded-xl bg-red-500/10 p-3.5 text-xs font-mono text-red-300 border border-red-500/30">
+                          <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+                          <span>{fieldError}</span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-3 border-t border-white/10 pt-4">
+                        <Button type="submit" variant="primary" disabled={isSavingField} className="shadow-lg shadow-amber-500/10">
+                          {isSavingField ? (
+                            <>
+                              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                              Saving Category...
+                            </>
+                          ) : (
+                            "Save Category"
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingField(null);
+                            setEditingOriginalName(null);
+                          }}
+                          disabled={isSavingField}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────
+          SECTION 2: Display & Visual Preferences
+          ───────────────────────────────────────────────────────────────── */}
+      {(activeTab === "all" || activeTab === "display") && (
+        <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+          <div className="border-b border-white/10 pb-5">
+            <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+              <Eye className="h-5 w-5 text-[var(--accent)]" />
+              Library Display & Visual Preferences
+            </h3>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
+              Customize visual density, theme color presets, thumbnail blur modes, and metadata overlays across library views.
+            </p>
+          </div>
+
+          {/* Visual Theme Presets Section */}
+          <div className="space-y-3 pb-6 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <Palette className="h-4 w-4 text-[var(--accent)]" />
+              <h4 className="text-sm font-bold text-white">Visual Theme & Color Preset</h4>
+            </div>
+            <p className="text-xs text-[var(--text-tertiary)]">
+              Choose your studio aesthetic theme. Presets dynamically adjust primary accents, surface contrast, glass layers, and tag colors.
+            </p>
+            <ThemeSelector variant="full" />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-5">
+            {/* Setting Switches Controls */}
+            <div className="lg:col-span-3 space-y-4">
+              {/* Setting 1: List View Titles */}
+              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <LayoutList className="h-4 w-4 text-amber-400" />
+                    <p className="text-xs font-bold text-white">Show Title in List View</p>
+                  </div>
+                  <p className="text-xs text-[var(--text-tertiary)]">
+                    Display video folder title directly underneath thumbnail in the compact list view.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleTitleInList}
+                  aria-pressed={showTitleInList}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    showTitleInList ? "bg-amber-400" : "bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      showTitleInList ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
                 </button>
-              ))}
+              </div>
+
+              {/* Setting 2: Board View Titles */}
+              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Kanban className="h-4 w-4 text-amber-400" />
+                    <p className="text-xs font-bold text-white">Show Title in Board View</p>
+                  </div>
+                  <p className="text-xs text-[var(--text-tertiary)]">
+                    Display video folder title in hover overlay cards on Kanban & Board grids.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleTitleInBoard}
+                  aria-pressed={showTitleInBoard}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    showTitleInBoard ? "bg-amber-400" : "bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      showTitleInBoard ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Setting 3: Focus Mode (Blur) */}
+              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <EyeOff className="h-4 w-4 text-purple-400" />
+                    <p className="text-xs font-bold text-white">Focus Mode (Blur Media Thumbnails)</p>
+                  </div>
+                  <p className="text-xs text-[var(--text-tertiary)]">
+                    Blurs all video & clip thumbnails across the application until hovered to minimize visual distraction during tagging.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleFocusBlur}
+                  aria-pressed={focusBlurEnabled}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    focusBlurEnabled ? "bg-purple-400" : "bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      focusBlurEnabled ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Live Interactive Preview Card Mockup */}
+            <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-black/40 p-4 space-y-3 flex flex-col justify-between">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+                  <Zap className="h-3.5 w-3.5" />
+                  Live Preview Mockup
+                </span>
+                <Badge variant="default" className="text-[9px] font-mono">
+                  Real-time
+                </Badge>
+              </div>
+
+              {/* Simulated Card Component */}
+              <div className="group relative overflow-hidden rounded-xl border border-white/15 bg-surface-2 p-3 space-y-2">
+                {/* Media Container with Focus Mode Effect */}
+                <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gradient-to-br from-amber-500/20 via-purple-900/40 to-slate-900 flex items-center justify-center">
+                  <div
+                    className={`absolute inset-0 bg-cover bg-center transition-all duration-300 ${
+                      focusBlurEnabled ? "blur-md scale-105 opacity-60 group-hover:blur-none group-hover:scale-100 group-hover:opacity-100" : ""
+                    }`}
+                    style={{
+                      backgroundImage: `radial-gradient(circle at 30% 30%, rgba(245,158,11,0.4), transparent 60%), radial-gradient(circle at 70% 70%, rgba(139,92,246,0.5), transparent 60%)`,
+                    }}
+                  />
+                  {focusBlurEnabled && (
+                    <div className="relative z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-mono text-purple-300 backdrop-blur-md group-hover:opacity-0 transition-opacity">
+                      <EyeOff className="h-3 w-3" />
+                      <span>Focus Blur Active</span>
+                    </div>
+                  )}
+                  {showTitleInBoard && (
+                    <div className="absolute bottom-2 left-2 right-2 rounded-md bg-black/80 p-1.5 backdrop-blur-md border border-white/10 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <p className="text-[10px] font-bold text-white truncate">Board View Hover Title</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Title Label (List Mode) */}
+                {showTitleInList ? (
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-white truncate">Cyberpunk Street Walk</span>
+                    <Badge variant="accent" className="text-[9px] font-mono">
+                      4K
+                    </Badge>
+                  </div>
+                ) : (
+                  <div className="py-1 text-center border border-dashed border-white/10 rounded text-[10px] font-mono text-white/30 italic">
+                    Title hidden in List view
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[10px] text-white/40 text-center font-mono">
+                Hover over the mockup above to test Focus Blur & Board overlay behavior!
+              </p>
             </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────
+          SECTION 3: Media Wall & Playback Preferences
+          ───────────────────────────────────────────────────────────────── */}
+      {(activeTab === "all" || activeTab === "media-wall") && (
+        <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+          <div className="border-b border-white/10 pb-5">
+            <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+              <Play className="h-5 w-5 text-amber-400" />
+              Media Wall & Playback Preferences
+            </h3>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
+              Adjust hover stream delays and interactive preview behaviors for the Pinterest grid & media feed.
+            </p>
+          </div>
+
+          <div className="space-y-6">
+            {/* Hover Delay Setting */}
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-white flex items-center gap-2">
+                    Video Hover-Preview Delay
+                    <Badge variant="accent" className="font-mono text-[9px]">
+                      {hoverDelayMs === 0 ? "Instant (0s)" : `${hoverDelayMs / 1000} second${hoverDelayMs > 1000 ? "s" : ""}`}
+                    </Badge>
+                  </p>
+                  <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                    Controls how long you must hover over a media grid card before the video stream initializes.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option Selector Buttons */}
+              <div className="flex items-center rounded-2xl border border-white/[0.08] bg-white/[0.02] p-1.5 gap-1.5 flex-wrap">
+                {hoverDelayOptions.map((opt) => {
+                  const isSelected = hoverDelayMs === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleHoverDelayChange(opt.value)}
+                      aria-pressed={isSelected}
+                      className={`flex-1 min-w-[100px] rounded-xl px-3 py-2 font-mono text-xs transition-all ${
+                        isSelected
+                          ? "bg-amber-400 text-black font-semibold shadow-md shadow-amber-400/10"
+                          : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Interactive Hover Test Zone */}
+            <div className="rounded-2xl border border-white/10 bg-black/40 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+                  <Info className="h-3.5 w-3.5" />
+                  Interactive Hover Test Box
+                </span>
+                <span className="text-[10px] font-mono text-white/40">
+                  Delay: <strong className="text-amber-300">{hoverDelayMs}ms</strong>
+                </span>
+              </div>
+
+              <div
+                onMouseEnter={() => {
+                  setHoverPreviewing(true);
+                  setHoverStreamStarted(false);
+                  if (hoverDelayMs === 0) {
+                    setHoverStreamStarted(true);
+                  } else {
+                    const timer = setTimeout(() => {
+                      setHoverStreamStarted(true);
+                    }, hoverDelayMs);
+                    (window as any).__testHoverTimer = timer;
+                  }
+                }}
+                onMouseLeave={() => {
+                  setHoverPreviewing(false);
+                  setHoverStreamStarted(false);
+                  if ((window as any).__testHoverTimer) {
+                    clearTimeout((window as any).__testHoverTimer);
+                  }
+                }}
+                className="relative h-24 w-full rounded-xl border border-dashed border-white/20 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-all hover:border-amber-400"
+              >
+                {hoverStreamStarted ? (
+                  <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs animate-pulse">
+                    <Play className="h-4 w-4 fill-emerald-400" />
+                    <span>Stream Activated! (Video playing)</span>
+                  </div>
+                ) : hoverPreviewing ? (
+                  <div className="space-y-1 text-center">
+                    <span className="text-xs font-mono text-amber-300">Waiting {hoverDelayMs / 1000}s hover threshold...</span>
+                    <div className="w-36 h-1.5 rounded-full bg-white/10 mx-auto overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 transition-all ease-linear"
+                        style={{
+                          width: hoverPreviewing ? "100%" : "0%",
+                          transitionDuration: `${hoverDelayMs}ms`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-xs font-mono text-white/40">Hover over this box to test hover preview response</span>
+                )}
+              </div>
+            </div>
+
+            {/* Regenerate Thumbnails Section */}
+            <div className="border-t border-white/10 pt-5 space-y-3">
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                  Regenerate Video Cover Thumbnails
+                </label>
+                <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                  Force-generate representative cover thumbnails across your project using mid-stream video frames. Overwrites existing <code className="text-amber-400">thumbnail.jpg</code> files and clears browser thumbnail caches.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isRegeneratingThumbnails || !videoLibraryPath}
+                onClick={handleRegenerateAllThumbnails}
+                className="flex items-center gap-2"
+              >
+                {isRegeneratingThumbnails ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                    <span>Regenerating Cover Thumbnails...</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="h-4 w-4 text-amber-400" />
+                    <span>Regenerate All Cover Thumbnails</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -579,16 +1346,36 @@ function FieldCategoryRow({
   onEdit: (f: LibraryConfigField) => void;
   onDelete: (name: string) => void;
 }) {
+  const isVideo = field.type === "video";
+
   return (
-    <Card className="p-4 flex flex-col justify-between gap-3 group border-white/10 bg-surface-2">
+    <Card className="p-4.5 flex flex-col justify-between gap-3 group border-white/10 bg-surface-2/90 hover:border-white/20 transition-all shadow-md">
       <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1 min-w-0">
-          <p className="font-bold text-xs text-white truncate">{field.name}</p>
-          <Badge variant={field.isMulti ? "info" : "accent"} className="text-[10px] font-mono">
-            {field.isMulti ? "Multi-select" : "Single-select"}
-          </Badge>
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="font-bold text-sm text-white truncate">{field.name}</p>
+            <Badge
+              variant={isVideo ? "accent" : "info"}
+              className={`text-[9px] font-mono py-0.5 ${
+                isVideo
+                  ? "bg-amber-400/10 text-amber-300 border-amber-400/20"
+                  : "bg-purple-400/10 text-purple-300 border-purple-400/20"
+              }`}
+            >
+              {isVideo ? "Video-level" : "Clip-level"}
+            </Badge>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="default" className="text-[10px] font-mono text-white/60">
+              {field.isMulti ? "Multi-select" : "Single-select"}
+            </Badge>
+            <span className="text-[10px] font-mono text-white/40">
+              {field.values.length} predefined option{field.values.length === 1 ? "" : "s"}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-1">
+
+        <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
           <IconButton
             icon={<Edit size={14} />}
             label="Edit category"
@@ -598,13 +1385,14 @@ function FieldCategoryRow({
             icon={<Trash2 size={14} />}
             label="Delete category"
             onClick={() => onDelete(field.name)}
-            className="text-red-400 hover:text-red-300"
+            className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
           />
         </div>
       </div>
-      <div className="flex flex-wrap gap-1">
-        {field.values.map(val => (
-          <Badge key={val} variant="default" className="text-[10px] font-mono">
+
+      <div className="flex flex-wrap gap-1.5 pt-1">
+        {field.values.map((val) => (
+          <Badge key={val} variant="default" className="text-[10px] font-mono bg-white/[0.04] text-white/80 border-white/10">
             {val}
           </Badge>
         ))}

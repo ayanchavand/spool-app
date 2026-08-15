@@ -9,11 +9,19 @@ interface VideoImportProps {
   onImportSuccess(): void;
   onBack(): void;
   libraryConfig?: LibraryConfig;
+  initialFiles?: File[];
+  initialImportType?: "video" | "media";
 }
 
-export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }: VideoImportProps) {
-  const [importType, setImportType] = useState<"video" | "media">("video");
-  const mediaRoot = useMemo(() => window.localStorage.getItem("reference-vault.media-root") || "", []);
+export function VideoImport({
+  rootPath,
+  onImportSuccess,
+  onBack,
+  libraryConfig,
+  initialFiles,
+  initialImportType = "video",
+}: VideoImportProps) {
+  const [importType, setImportType] = useState<"video" | "media">(initialImportType);
 
   const [files, setFiles] = useState<File[]>([]);
   const [uploadingFileName, setUploadingFileName] = useState("");
@@ -54,10 +62,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
     };
   }, [videoPreviewUrl]);
 
-  const handleFilesChange = async (selectedFiles: File[]) => {
+  const processFilesForType = useCallback((selectedFiles: File[], type: "video" | "media") => {
     setErrorMessage(null);
 
-    if (importType === "video") {
+    if (type === "video") {
       const selectedFile = selectedFiles[0];
       if (!selectedFile) return;
 
@@ -75,10 +83,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           : selectedFile.name;
       setTitle(suggestedTitle);
 
-      if (videoPreviewUrl) {
-        URL.revokeObjectURL(videoPreviewUrl);
-      }
-      setVideoPreviewUrl(URL.createObjectURL(selectedFile));
+      setVideoPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(selectedFile);
+      });
     } else {
       const validFiles: File[] = [];
       const invalidNames: string[] = [];
@@ -108,17 +116,29 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           const newFiles = validFiles.filter((x) => !existingNames.has(x.name));
           const updated = [...prev, ...newFiles];
 
-          if (updated.length === 1) {
-            if (videoPreviewUrl) {
-              URL.revokeObjectURL(videoPreviewUrl);
-            }
-            setVideoPreviewUrl(URL.createObjectURL(updated[0]!));
+          if (updated.length === 1 && validFiles[0]) {
+            setVideoPreviewUrl((prevUrl) => {
+              if (prevUrl) URL.revokeObjectURL(prevUrl);
+              return URL.createObjectURL(validFiles[0]!);
+            });
           }
           return updated;
         });
       }
     }
-  };
+  }, []);
+
+  const handleFilesChange = useCallback((selectedFiles: File[]) => {
+    processFilesForType(selectedFiles, importType);
+  }, [importType, processFilesForType]);
+
+  const hasInitializedFiles = useRef(false);
+  useEffect(() => {
+    if (initialFiles && initialFiles.length > 0 && !hasInitializedFiles.current) {
+      hasInitializedFiles.current = true;
+      processFilesForType(initialFiles, initialImportType);
+    }
+  }, [initialFiles, initialImportType, processFilesForType]);
 
   const handleRemoveFileAtIndex = (indexToRemove: number) => {
     setFiles((prev) => {
@@ -207,9 +227,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
         }
 
         setImportStep("done");
+        setUploadPercent(100);
         setTimeout(() => {
           onImportSuccess();
-        }, 500);
+        }, 1200);
       } catch (err) {
         setImportStep("idle");
         setIsImporting(false);
@@ -289,9 +310,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
       );
 
       setImportStep("done");
+      setUploadPercent(100);
       setTimeout(() => {
         onImportSuccess();
-      }, 500);
+      }, 1200);
     } catch (err) {
       setImportStep("idle");
       setIsImporting(false);
@@ -385,13 +407,13 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             accept={importType === "video" ? "video/*" : "image/*,video/*,.gif"}
             className="hidden"
             multiple={importType === "media"}
-            disabled={isImporting || (importType === "media" && !mediaRoot)}
+            disabled={isImporting}
           />
           <div
             onDragOver={onDragOverHandler}
             onDragLeave={onDragLeaveHandler}
             onDrop={onDropHandler}
-            onClick={files.length === 0 && !isImporting && (importType === "video" || mediaRoot) ? handleAreaClick : undefined}
+            onClick={files.length === 0 && !isImporting ? handleAreaClick : undefined}
             className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-3xl border-2 transition-all duration-300 backdrop-blur-xl ${
               files.length > 0 
                 ? "border-white/10 bg-white/[0.02]" 
@@ -640,7 +662,7 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           <Button
             type="submit"
             variant="primary"
-            disabled={files.length === 0 || isImporting || !mediaRoot}
+            disabled={files.length === 0 || isImporting}
             className="w-full justify-center py-3 text-sm font-bold mt-4 flex items-center gap-2"
           >
             {isImporting ? (
@@ -657,22 +679,32 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
 
       {/* ── Import Progress Modal Overlay ────────────────────────────────── */}
       {isImporting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[rv-fade-in_0.2s_ease-out_both]">
-          <div className="w-full max-w-md p-6 rounded-3xl border border-amber-400/30 bg-[#12141a] shadow-[0_0_60px_rgba(245,158,11,0.25)] flex flex-col gap-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-[rv-fade-in_0.2s_ease-out_both]">
+          <div className="w-full max-w-md p-6 rounded-3xl border border-amber-400/40 bg-[#12141a] shadow-[0_0_60px_rgba(245,158,11,0.3)] flex flex-col gap-5">
             <div className="flex items-center gap-3.5">
-              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                <Loader2 className="w-6 h-6 animate-spin" />
+              <div className={`p-3 rounded-2xl border transition-all ${
+                importStep === "done"
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                  : "bg-amber-500/10 border-amber-500/30 text-amber-400"
+              }`}>
+                {importStep === "done" ? (
+                  <CheckCircle className="w-6 h-6 text-emerald-400 animate-in zoom-in-75" />
+                ) : (
+                  <Loader2 className="w-6 h-6 animate-spin" />
+                )}
               </div>
               <div className="flex-1 min-w-0">
                 <h3 className="text-sm font-bold text-white truncate">
-                  {importType === "video"
+                  {importStep === "done"
+                    ? "🎉 Successfully Added!"
+                    : importType === "video"
                     ? `Importing "${title}"`
                     : `Uploading ${files.length > 1 ? `File ${uploadingFileIndex + 1}/${files.length}` : files[0]?.name}`}
                 </h3>
-                <p className="text-xs font-mono text-white/50 truncate mt-0.5">
+                <p className="text-xs font-mono text-white/60 truncate mt-0.5">
                   {importStep === "creating_folders" && "Creating vault folder & metadata..."}
                   {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)...`)}
-                  {importStep === "done" && "Import finished! Updating library..."}
+                  {importStep === "done" && `${importType === "video" ? `Video "${title}"` : "Media files"} added to your vault library!`}
                 </p>
               </div>
             </div>
@@ -681,15 +713,19 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-white/60">
-                  {importStep === "creating_folders" ? "Preparing..." : importStep === "done" ? "Complete" : "Uploading"}
+                  {importStep === "creating_folders" ? "Preparing..." : importStep === "done" ? "Added to Library ✓" : "Uploading"}
                 </span>
-                <span className="text-amber-400 font-bold text-sm">
+                <span className={`font-bold text-sm ${importStep === "done" ? "text-emerald-400" : "text-amber-400"}`}>
                   {uploadPercent}%
                 </span>
               </div>
               <div className="w-full h-3 rounded-full bg-white/[0.08] overflow-hidden p-0.5 border border-white/10">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.8)] transition-all duration-300"
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    importStep === "done"
+                      ? "bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_12px_rgba(16,185,129,0.8)]"
+                      : "bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.8)]"
+                  }`}
                   style={{ width: `${Math.max(uploadPercent, importStep === "creating_folders" ? 12 : 5)}%` }}
                 />
               </div>

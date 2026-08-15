@@ -71,7 +71,7 @@ export function ProjectSelector({
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[#0E1015]/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
+        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[var(--surface-1)]/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
           <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.06] mb-1">
             <span className="font-mono text-[0.62rem] uppercase tracking-wider text-white/40">
               Projects ({projects.length})
@@ -134,7 +134,7 @@ export function ProjectSelector({
       {/* Create Project Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-[rv-fade-up_0.2s_ease-out]">
-          <div className="w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#0E1015] p-6 shadow-2xl space-y-5">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.12] bg-[var(--surface-1)] p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/10 text-amber-400">

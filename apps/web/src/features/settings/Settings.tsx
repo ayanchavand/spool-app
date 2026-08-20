@@ -165,7 +165,6 @@ export function Settings({
   );
   const [censorStatus, setCensorStatus] = useState<CensorStatusResponse | null>(null);
   const [isCheckingCensorStatus, setIsCheckingCensorStatus] = useState(false);
-  const [batchCensorStyle, setBatchCensorStyle] = useState<CensorStyle>("blur");
 
   const [censorStyleOptions, setCensorStyleOptions] = useState<Record<CensorStyle, CensorStyleOptions>>(() => {
     try {
@@ -175,10 +174,6 @@ export function Settings({
       }
     } catch {}
     return DEFAULT_STYLE_OPTIONS;
-  });
-
-  const [activeCustomizerStyle, setActiveCustomizerStyle] = useState<CensorStyle>(() => {
-    return (localStorage.getItem(defaultCensorStyleKey) as CensorStyle) || "blur";
   });
 
   const handleUpdateStyleOptions = (style: CensorStyle, newOpts: CensorStyleOptions) => {
@@ -347,9 +342,9 @@ export function Settings({
           const res = await batchCensorMedia({
             rootPath: videoLibraryPath,
             mediaRelativePaths: chunk.map((item) => item.relativePath),
-            style: batchCensorStyle,
+            style: defaultCensorStyle,
             targets: ["all"],
-            styleOptions: censorStyleOptions[batchCensorStyle],
+            styleOptions: censorStyleOptions[defaultCensorStyle],
           });
 
           processed += res.processedCount;
@@ -1742,22 +1737,23 @@ export function Settings({
               </button>
             </div>
 
-            {/* Default Censoring Style Selector */}
-            <div className="space-y-3">
+            {/* Unified Censoring Style Studio */}
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-white flex items-center gap-2">
-                    Default Censoring Style
+                    Censoring Style & Presets Studio
                     <Badge variant="accent" className="font-mono text-[9px] capitalize">
                       {defaultCensorStyle.replace("_", " ")}
                     </Badge>
                   </p>
                   <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-                    Pre-selected style applied when quick-censoring images from Lightbox or Feed.
+                    Select your active censoring style and fine-tune its parameters below. All adjustments are saved and automatically applied across single-image operations and project batch runs.
                   </p>
                 </div>
               </div>
 
+              {/* Single Master Style Selector Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                 {CENSOR_STYLES.map((st) => {
                   const isSelected = defaultCensorStyle === st.id;
@@ -1765,13 +1761,10 @@ export function Settings({
                     <button
                       key={st.id}
                       type="button"
-                      onClick={() => {
-                        handleDefaultCensorStyleChange(st.id);
-                        setActiveCustomizerStyle(st.id);
-                      }}
+                      onClick={() => handleDefaultCensorStyleChange(st.id)}
                       className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
                         isSelected
-                          ? "bg-cyan-500/20 border-cyan-500/70 text-cyan-200 shadow-md shadow-cyan-500/10"
+                          ? "bg-cyan-500/20 border-cyan-500/70 text-cyan-200 shadow-md shadow-cyan-500/10 scale-[1.01]"
                           : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
                       }`}
                     >
@@ -1784,51 +1777,12 @@ export function Settings({
                   );
                 })}
               </div>
-            </div>
 
-            {/* Fine-Tune Style Defaults & Presets */}
-            <div className="border-t border-white/10 pt-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-white flex items-center gap-2">
-                    Style Fine-Tuning & Presets
-                    <Badge variant="accent" className="font-mono text-[9px] capitalize">
-                      {activeCustomizerStyle.replace("_", " ")}
-                    </Badge>
-                  </p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-                    Customize colors, pixel sizes, blur radius, stamp text, and visual effects per style. Saved parameters are stored and used across both single-image and batch processing.
-                  </p>
-                </div>
-              </div>
-
-              {/* Style selector pills */}
-              <div className="flex flex-wrap gap-1.5 pb-1">
-                {CENSOR_STYLES.map((st) => {
-                  const isSelected = activeCustomizerStyle === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setActiveCustomizerStyle(st.id)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
-                        isSelected
-                          ? "bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-sm"
-                          : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
-                      }`}
-                    >
-                      <span>{st.icon}</span>
-                      <span>{st.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Live Customizer Component */}
+              {/* Live Fine-Tuning Controls for Active Style */}
               <CensorStyleCustomizer
-                style={activeCustomizerStyle}
-                options={censorStyleOptions[activeCustomizerStyle] || DEFAULT_STYLE_OPTIONS[activeCustomizerStyle]}
-                onChange={(opts) => handleUpdateStyleOptions(activeCustomizerStyle, opts)}
+                style={defaultCensorStyle}
+                options={censorStyleOptions[defaultCensorStyle] || DEFAULT_STYLE_OPTIONS[defaultCensorStyle]}
+                onChange={(opts) => handleUpdateStyleOptions(defaultCensorStyle, opts)}
               />
             </div>
 
@@ -1846,37 +1800,21 @@ export function Settings({
                   )}
                 </div>
                 <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-                  Run AI detection on all images in this project and generate protected censored copies (<code className="text-cyan-400">*_censored.ext</code>), leaving your raw reference untouched.
+                  Run AI detection on all images in this project and generate protected copies (<code className="text-cyan-400">*_censored.ext</code>) using the active <strong className="text-cyan-300 capitalize">{defaultCensorStyle.replace("_", " ")}</strong> style. Existing censored copies are updated in place.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-white/60 font-mono">Style:</span>
-                  <select
-                    value={batchCensorStyle}
-                    disabled={isBatchCensoring}
-                    onChange={(e) => setBatchCensorStyle(e.target.value as CensorStyle)}
-                    className="rounded-xl border border-white/10 bg-surface-2 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500/50 disabled:opacity-50"
-                  >
-                    {CENSOR_STYLES.map((st) => (
-                      <option key={st.id} value={st.id} className="bg-zinc-900 text-white">
-                        {st.icon} {st.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 {!isBatchCensoring ? (
                   <Button
                     type="button"
                     variant="primary"
                     disabled={!videoLibraryPath}
                     onClick={handleRunBatchCensorProject}
-                    className="bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-2"
+                    className="bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-2 cursor-pointer"
                   >
                     <Shield className="h-4 w-4" />
-                    <span>Run Batch Censor on All Images</span>
+                    <span>Run Batch Censor with {defaultCensorStyle.replace("_", " ")}</span>
                   </Button>
                 ) : (
                   <Button
@@ -1884,7 +1822,7 @@ export function Settings({
                     variant="danger"
                     size="sm"
                     onClick={handleCancelBatchCensor}
-                    className="flex items-center gap-1.5"
+                    className="flex items-center gap-1.5 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                     <span>Cancel Batch</span>
@@ -1927,7 +1865,7 @@ export function Settings({
                     </div>
                     <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
                       <span className="text-white/40 block text-[10px] uppercase">Style Applied</span>
-                      <span className="text-amber-300 font-semibold capitalize">{batchCensorStyle.replace("_", " ")}</span>
+                      <span className="text-amber-300 font-semibold capitalize">{defaultCensorStyle.replace("_", " ")}</span>
                     </div>
                     <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
                       <span className="text-white/40 block text-[10px] uppercase">Current Image</span>

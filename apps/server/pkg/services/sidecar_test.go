@@ -75,3 +75,54 @@ func TestSidecarReadWrite(t *testing.T) {
 		t.Errorf("Expected error reading removed sidecar")
 	}
 }
+
+func TestCensoredFileSidecarInheritance(t *testing.T) {
+	tempDir := t.TempDir()
+	origFile := filepath.Join(tempDir, "photo.jpg")
+	censoredFile := filepath.Join(tempDir, "photo_censored.jpg")
+
+	_ = os.WriteFile(origFile, []byte("original image"), 0644)
+	_ = os.WriteFile(censoredFile, []byte("censored image"), 0644)
+
+	// Write sidecar on original
+	tags := []string{"anime", "art", "safe"}
+	if err := WriteSidecar(origFile, &SidecarMetadata{Tags: tags}); err != nil {
+		t.Fatalf("WriteSidecar failed: %v", err)
+	}
+
+	// Censored file must resolve to original sidecar
+	censoredMeta, err := ReadSidecar(censoredFile)
+	if err != nil {
+		t.Fatalf("ReadSidecar on censored file failed: %v", err)
+	}
+	if !reflect.DeepEqual(censoredMeta.Tags, tags) {
+		t.Errorf("Expected censored image to inherit tags %v, got %v", tags, censoredMeta.Tags)
+	}
+
+	// Writing sidecar on censored file updates the original sidecar
+	newTags := []string{"anime", "art", "safe", "verified"}
+	if err := WriteSidecar(censoredFile, &SidecarMetadata{Tags: newTags}); err != nil {
+		t.Fatalf("WriteSidecar on censored file failed: %v", err)
+	}
+
+	origMeta, err := ReadSidecar(origFile)
+	if err != nil || !reflect.DeepEqual(origMeta.Tags, newTags) {
+		t.Errorf("Expected original image to have updated tags %v, got %v (err: %v)", newTags, origMeta.Tags, err)
+	}
+
+	// Legacy sidecar cleanup
+	legacyCensoredSidecar := filepath.Join(tempDir, ".photo_censored.jpg.json")
+	_ = os.WriteFile(legacyCensoredSidecar, []byte("{}"), 0644)
+	PurgeCensoredSidecar(censoredFile)
+	if _, err := os.Stat(legacyCensoredSidecar); !os.IsNotExist(err) {
+		t.Errorf("Expected legacy censored sidecar to be purged")
+	}
+
+	// RemoveSidecar on censored file must NOT delete original sidecar
+	if err := RemoveSidecar(censoredFile); err != nil {
+		t.Fatalf("RemoveSidecar on censored file failed: %v", err)
+	}
+	if _, err := os.Stat(GetSidecarPath(origFile)); err != nil {
+		t.Errorf("Original sidecar was accidentally deleted when removing censored file")
+	}
+}

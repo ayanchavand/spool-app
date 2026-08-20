@@ -1160,14 +1160,17 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				// Update SQLite cache
+				// Update SQLite cache for both original and censored companion items
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					tagsBytes, _ := json.Marshal(meta.Tags)
+					origRel := services.GetOriginalMediaPath(req.MediaRelativePath)
+					censoredRel := services.GetCensoredOutputPath(origRel)
+
 					database.Exec(`
 						UPDATE media_items 
 						SET tags_json = ?
-						WHERE relative_path = ?
-					`, string(tagsBytes), filepath.ToSlash(req.MediaRelativePath))
+						WHERE relative_path = ? OR relative_path = ?
+					`, string(tagsBytes), filepath.ToSlash(origRel), filepath.ToSlash(censoredRel))
 				}
 
 				sendJSON(w, http.StatusOK, models.UpdateMediaTagsResponse{

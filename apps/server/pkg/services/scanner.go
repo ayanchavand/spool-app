@@ -638,14 +638,28 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 
 		var tags []string
-		sidecarMeta, err := ReadSidecar(path)
-		if err == nil && sidecarMeta != nil {
-			tags = sidecarMeta.Tags
+		if IsCensoredFile(path) {
+			// Auto-purge any legacy redundant sidecar for this censored copy
+			PurgeCensoredSidecar(path)
+
+			// Inherit tags from parent original sidecar or folder structure
+			sidecarMeta, err := ReadSidecar(path)
+			if err == nil && sidecarMeta != nil {
+				tags = sidecarMeta.Tags
+			} else {
+				tags = ExtractTagsFromPath(forwardRel)
+			}
+			// NEVER call WriteSidecar for censored copies
 		} else {
-			tags = ExtractTagsFromPath(forwardRel)
-			_ = WriteSidecar(path, &SidecarMetadata{
-				Tags: tags,
-			})
+			sidecarMeta, err := ReadSidecar(path)
+			if err == nil && sidecarMeta != nil {
+				tags = sidecarMeta.Tags
+			} else {
+				tags = ExtractTagsFromPath(forwardRel)
+				_ = WriteSidecar(path, &SidecarMetadata{
+					Tags: tags,
+				})
+			}
 		}
 		tagsBytes, _ := json.Marshal(tags)
 

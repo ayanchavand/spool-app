@@ -226,7 +226,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         feedViewMode={feed.feedViewMode}
         onChangeFeedViewMode={feed.handleFeedViewModeChange}
         onShuffle={feed.handleShuffle}
-        onRefresh={feed.loadFeedData}
+        onRefresh={feed.handleRefresh}
         isLoading={feed.isLoading}
       />
 
@@ -275,8 +275,8 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           <p className="font-mono text-xs uppercase tracking-wider font-semibold">Error Loading Feed</p>
           <p className="mt-2 text-sm text-white/70">{feed.error}</p>
           <button
-            onClick={feed.loadFeedData}
-            className="mt-4 rounded-lg bg-rose-500/20 border border-rose-500/40 px-4 py-2 font-mono text-xs text-white hover:bg-rose-500/30"
+            onClick={() => feed.loadFeedData()}
+            className="mt-4 rounded-lg bg-rose-500/20 border border-rose-500/40 px-4 py-2 font-mono text-xs text-white hover:bg-rose-500/30 cursor-pointer"
           >
             Retry
           </button>

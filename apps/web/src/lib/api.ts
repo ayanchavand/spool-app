@@ -79,11 +79,28 @@ export async function validateLibraryRoot(
   return payload as ValidateLibraryRootResponse;
 }
 
-export async function scanLibrary(rootPath: string, signal?: AbortSignal): Promise<ScanLibraryResponse> {
+export async function scanLibrary(
+  rootPath: string,
+  signalOrOptions?: AbortSignal | { page?: number; pageSize?: number; query?: string; sortBy?: string; force?: boolean; signal?: AbortSignal }
+): Promise<ScanLibraryResponse> {
+  let signal: AbortSignal | undefined;
+  let body: Record<string, any> = { rootPath };
+
+  if (signalOrOptions instanceof AbortSignal) {
+    signal = signalOrOptions;
+  } else if (signalOrOptions && typeof signalOrOptions === "object") {
+    signal = signalOrOptions.signal;
+    if (signalOrOptions.page !== undefined) body.page = signalOrOptions.page;
+    if (signalOrOptions.pageSize !== undefined) body.pageSize = signalOrOptions.pageSize;
+    if (signalOrOptions.query !== undefined) body.query = signalOrOptions.query;
+    if (signalOrOptions.sortBy !== undefined) body.sortBy = signalOrOptions.sortBy;
+    if (signalOrOptions.force !== undefined) body.force = signalOrOptions.force;
+  }
+
   const response = await fetch("/api/library/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ rootPath }),
+    body: JSON.stringify(body),
     signal,
   });
   const payload: unknown = await response.json();
@@ -168,11 +185,24 @@ export async function saveSplitPlan(
   return payload as SaveSplitPlanResponse;
 }
 
-export async function scanMedia(rootPath: string, signal?: AbortSignal): Promise<ScanMediaResponse> {
+export async function scanMedia(
+  rootPath: string,
+  signalOrOptions?: AbortSignal | { force?: boolean; signal?: AbortSignal }
+): Promise<ScanMediaResponse> {
+  let signal: AbortSignal | undefined;
+  let body: Record<string, any> = { rootPath };
+
+  if (signalOrOptions instanceof AbortSignal) {
+    signal = signalOrOptions;
+  } else if (signalOrOptions && typeof signalOrOptions === "object") {
+    signal = signalOrOptions.signal;
+    if (signalOrOptions.force !== undefined) body.force = signalOrOptions.force;
+  }
+
   const response = await fetch("/api/media/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ rootPath }),
+    body: JSON.stringify(body),
     signal,
   });
   const payload: unknown = await response.json();

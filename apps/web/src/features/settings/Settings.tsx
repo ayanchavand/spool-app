@@ -36,6 +36,7 @@ import {
   fetchCensorStatus,
   batchCensorMedia,
   scanMedia,
+  scanLibrary,
 } from "../../lib/api";
 import { Button, Input, Badge, Card, IconButton, useToast } from "../../components/ui";
 import { ThemeSelector } from "../../components/ui/ThemeSelector";
@@ -123,6 +124,31 @@ export function Settings({
   );
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [isRegeneratingThumbnails, setIsRegeneratingThumbnails] = useState(false);
+  const [isRescanningMedia, setIsRescanningMedia] = useState(false);
+
+  const handleForceRescanMedia = async () => {
+    if (!videoLibraryPath) return;
+    setIsRescanningMedia(true);
+    try {
+      const [mediaRes, libRes] = await Promise.all([
+        scanMedia(videoLibraryPath, { force: true }),
+        scanLibrary(videoLibraryPath, { force: true }),
+      ]);
+      showToast({
+        type: "success",
+        title: "Library Rescanned & Cache Purged",
+        message: `Synced ${mediaRes.items.length} media items and ${libRes.videos.length} videos. All deleted files were purged from the database.`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Rescan Failed",
+        message: err?.message || "Failed to rescan media library.",
+      });
+    } finally {
+      setIsRescanningMedia(false);
+    }
+  };
 
   const [editingField, setEditingField] = useState<LibraryConfigField | null>(null);
   const [editingOriginalName, setEditingOriginalName] = useState<string | null>(null);
@@ -1597,6 +1623,37 @@ export function Settings({
                   <>
                     <RefreshCw className="h-4 w-4 text-amber-400" />
                     <span>Regenerate All Cover Thumbnails</span>
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {/* Deep Rescan & Purge Deleted Files */}
+            <div className="border-t border-white/10 pt-5 space-y-3">
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                  Rescan Media Library & Purge Deleted Files
+                </label>
+                <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                  Perform an immediate deep scan of your project files on disk to discover new media and instantly purge any manually deleted or moved files from the SQLite cache.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isRescanningMedia || !videoLibraryPath}
+                onClick={handleForceRescanMedia}
+                className="flex items-center gap-2 cursor-pointer"
+              >
+                {isRescanningMedia ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
+                    <span>Scanning Disk & Purging Deleted Cache...</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="h-4 w-4 text-cyan-400" />
+                    <span>Force Rescan & Purge Deleted Cache</span>
                   </>
                 )}
               </Button>

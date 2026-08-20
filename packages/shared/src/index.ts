@@ -23,6 +23,7 @@ export interface ScanLibraryRequest {
   pageSize?: number;
   query?: string;
   sortBy?: string;
+  force?: boolean;
 }
 
 export interface ScannedClip {
@@ -146,6 +147,11 @@ export interface ScannedMediaItem {
   height?: number;
   /** Optional calculated aspect ratio (width / height) */
   aspectRatio?: number;
+}
+
+export interface ScanMediaRequest {
+  rootPath: string;
+  force?: boolean;
 }
 
 export interface ScanMediaResponse {

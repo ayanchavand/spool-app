@@ -120,7 +120,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     });
   }, []);
 
-  const loadFeedData = useCallback(async () => {
+  const loadFeedData = useCallback(async (force = false) => {
     // Abort any previous in-flight request
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -131,7 +131,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     feedAspectRatioCache.clear();
 
     console.group('[ClipFeed] loadFeedData');
-    console.log('rootPath:', rootPath);
+    console.log('rootPath:', rootPath, 'force:', force);
     console.time('[ClipFeed] API calls');
 
     try {
@@ -139,13 +139,13 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       let libraryFailed = false;
 
       const [mediaRes, libraryRes] = await Promise.all([
-        scanMedia(rootPath, controller.signal).catch((err) => {
+        scanMedia(rootPath, { force, signal: controller.signal }).catch((err) => {
           if (err?.name === 'AbortError') throw err;
           console.warn('[ClipFeed] scanMedia failed:', err);
           mediaFailed = true;
           return null;
         }),
-        scanLibrary(rootPath, controller.signal).catch((err) => {
+        scanLibrary(rootPath, { force, signal: controller.signal }).catch((err) => {
           if (err?.name === 'AbortError') throw err;
           console.warn('[ClipFeed] scanLibrary failed:', err);
           libraryFailed = true;
@@ -338,6 +338,10 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     setVisibleLimit((prev) => Math.min(filteredItems.length, prev + BATCH_INCREMENT));
   }, [filteredItems.length]);
 
+  const handleRefresh = useCallback(() => {
+    return loadFeedData(true);
+  }, [loadFeedData]);
+
   return {
     // Data
     items,
@@ -373,6 +377,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     hasActiveFilters,
     // Actions
     loadFeedData,
+    handleRefresh,
     handleShuffle,
     handleClearAllFilters,
     handleToggleFavorite,

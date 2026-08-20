@@ -24,6 +24,7 @@ type ScanLibraryRequest struct {
 	PageSize int    `json:"pageSize,omitempty"`
 	Query    string `json:"query,omitempty"`
 	SortBy   string `json:"sortBy,omitempty"`
+	Force    bool   `json:"force,omitempty"`
 }
 
 type ScannedClip struct {
@@ -118,6 +119,7 @@ type SaveSplitPlanResponse struct {
 
 type ScanMediaRequest struct {
 	RootPath string `json:"rootPath"`
+	Force    bool   `json:"force,omitempty"`
 }
 
 type ScannedMediaItem struct {

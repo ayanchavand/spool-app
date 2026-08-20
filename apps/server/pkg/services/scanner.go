@@ -719,6 +719,13 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 		var wNull, hNull sql.NullInt64
 
 		if err := rows.Scan(&item.RelativePath, &item.Type, &item.SizeBytes, &tagsJ, &wNull, &hNull); err == nil {
+			absPath := filepath.Join(libraryRoot, item.RelativePath)
+			if _, statErr := os.Stat(absPath); statErr != nil {
+				// File deleted from disk, prune from SQLite table immediately
+				_, _ = database.Exec("DELETE FROM media_items WHERE relative_path = ?", item.RelativePath)
+				continue
+			}
+
 			var tags []string
 			_ = json.Unmarshal([]byte(tagsJ), &tags)
 			item.Tags = tags

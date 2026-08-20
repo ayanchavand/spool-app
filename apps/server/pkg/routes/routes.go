@@ -580,8 +580,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				if err := services.SyncVaultCacheIfStale(canonicalRoot); err != nil {
-					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), canonicalRoot)
+				var syncErr error
+				if req.Force {
+					syncErr = services.SyncVaultCache(canonicalRoot)
+				} else {
+					syncErr = services.SyncVaultCacheIfStale(canonicalRoot)
+				}
+				if syncErr != nil {
+					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", syncErr.Error(), canonicalRoot)
 					return
 				}
 				videos, err := services.GetCachedVideos(canonicalRoot)
@@ -714,8 +720,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
 					return
 				}
-				if err := services.SyncMediaCacheIfStale(canonicalRoot); err != nil {
-					sendError(w, http.StatusInternalServerError, "MEDIA_SCAN_FAILED", err.Error(), canonicalRoot)
+				var syncErr error
+				if req.Force {
+					syncErr = services.SyncMediaCache(canonicalRoot)
+				} else {
+					syncErr = services.SyncMediaCacheIfStale(canonicalRoot)
+				}
+				if syncErr != nil {
+					sendError(w, http.StatusInternalServerError, "MEDIA_SCAN_FAILED", syncErr.Error(), canonicalRoot)
 					return
 				}
 				items, err := services.GetCachedMediaItems(canonicalRoot)

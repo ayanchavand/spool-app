@@ -15,6 +15,7 @@ import {
   Palette,
   Tag,
   Plus,
+  Shield,
 } from "lucide-react";
 import type { FeedMediaItem } from "./types";
 import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
@@ -29,6 +30,7 @@ interface FeedCardProps {
   onToggleGlobalMute: () => void;
   onClickCard: () => void;
   onClickPalette: () => void;
+  onClickCensor?: (item: FeedMediaItem) => void;
   onSelectTag: (tag: string) => void;
   onCopyPath: (path: string) => void;
   onOpenTagEditor?: (item: FeedMediaItem) => void;
@@ -53,6 +55,7 @@ export function FeedCard({
   onToggleGlobalMute,
   onClickCard,
   onClickPalette,
+  onClickCensor,
   onSelectTag,
   onCopyPath,
   onOpenTagEditor,
@@ -339,6 +342,21 @@ export function FeedCard({
               >
                 <Palette className="h-3.5 w-3.5" />
               </button>
+
+              {/* Censor Shield */}
+              {onClickCensor && (item.mediaType === "image" || item.mediaType === "gif") && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClickCensor(item);
+                  }}
+                  title="Censor / Privacy Shield"
+                  aria-label="Censor image"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-cyan-300 border border-cyan-400/30 transition hover:scale-110 hover:bg-cyan-500 hover:text-black shadow-md"
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                </button>
+              )}
 
               {/* Mute toggle */}
               {isVideoOrClip && (

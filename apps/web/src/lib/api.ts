@@ -38,6 +38,20 @@ import type {
   ProjectInfo,
   GetLibraryStatsRequest,
   GetLibraryStatsResponse,
+  GetBoardsResponse,
+  GetBoardResponse,
+  SaveBoardRequest,
+  SaveBoardResponse,
+  DeleteBoardRequest,
+  DeleteBoardResponse,
+  CanvasBoard,
+  CensorStatusResponse,
+  CensorImageRequest,
+  CensorImageResponse,
+  GenerateShowcaseRequest,
+  GenerateShowcaseResponse,
+  BatchCensorRequest,
+  BatchCensorResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -537,6 +551,116 @@ export async function regenerateThumbnails(
 
   return payload as { success: boolean; count: number };
 }
+
+// ─── Canvas / Board API Methods ───────────────────────────────────────────────
+
+export async function fetchBoards(rootPath: string): Promise<GetBoardsResponse> {
+  const response = await fetch(`/api/boards?rootPath=${encodeURIComponent(rootPath)}`);
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to load canvas boards.");
+  }
+  return payload as GetBoardsResponse;
+}
+
+export async function fetchBoard(rootPath: string, boardId: string): Promise<GetBoardResponse> {
+  const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}?rootPath=${encodeURIComponent(rootPath)}`);
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to load canvas board.");
+  }
+  return payload as GetBoardResponse;
+}
+
+export async function saveBoard(rootPath: string, board: CanvasBoard): Promise<SaveBoardResponse> {
+  const response = await fetch("/api/boards/save", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rootPath, board } as SaveBoardRequest),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to save canvas board.");
+  }
+  return payload as SaveBoardResponse;
+}
+
+export async function deleteBoard(rootPath: string, boardId: string): Promise<DeleteBoardResponse> {
+  const response = await fetch("/api/boards/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rootPath, boardId } as DeleteBoardRequest),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to delete canvas board.");
+  }
+  return payload as DeleteBoardResponse;
+}
+
+// ─── EraX NSFW Censor API Functions ──────────────────────────────────────────
+
+export async function fetchCensorStatus(): Promise<CensorStatusResponse> {
+  const response = await fetch("/api/censor/status");
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to query censor status.");
+  }
+  return payload as CensorStatusResponse;
+}
+
+export async function applyCensor(request: CensorImageRequest): Promise<CensorImageResponse> {
+  const response = await fetch("/api/censor/apply", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Censoring operation failed.");
+  }
+  return payload as CensorImageResponse;
+}
+
+export async function generateCensorShowcase(
+  request: GenerateShowcaseRequest
+): Promise<GenerateShowcaseResponse> {
+  const response = await fetch("/api/censor/showcase", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Showcase generation failed.");
+  }
+  return payload as GenerateShowcaseResponse;
+}
+
+export async function batchCensorMedia(
+  request: BatchCensorRequest
+): Promise<BatchCensorResponse> {
+  const response = await fetch("/api/censor/batch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Batch censoring failed.");
+  }
+  return payload as BatchCensorResponse;
+}
+
+
 
 
 

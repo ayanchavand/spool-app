@@ -1,0 +1,967 @@
+#!/usr/bin/env python3
+"""
+EraX NSFW Censor CLI
+A fast, CUDA-accelerated command-line tool to detect and censor sensitive content in images.
+Supports 11+ creative censoring styles and multi-style showcase generation.
+"""
+
+import argparse
+import math
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# Ensure Windows PyTorch CUDA DLLs can be loaded properly
+if sys.platform == "win32":
+    sp = Path(sys.prefix) / "Lib" / "site-packages"
+    torch_lib = sp / "torch" / "lib"
+    if torch_lib.exists():
+        os.add_dll_directory(str(torch_lib))
+    nvidia_dir = sp / "nvidia"
+    if nvidia_dir.exists():
+        for root, dirs, files in os.walk(nvidia_dir):
+            if any(f.endswith(".dll") for f in files):
+                os.add_dll_directory(root)
+
+import cv2
+import numpy as np
+import torch
+from ultralytics import YOLO
+
+# Rich styling
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    console = Console()
+    HAS_RICH = True
+except ImportError:
+    console = None
+    HAS_RICH = False
+
+from censor_engine import (
+    AVAILABLE_STYLES,
+    apply_censor,
+)
+from model_manager import (
+    CLASS_NAMES,
+    DEFAULT_MODELS_DIR,
+    TARGET_PRESETS,
+    get_model_path,
+    parse_class_conf,
+    resolve_target_classes,
+)
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff", ".tif"}
+
+
+def print_banner():
+    title = "[bold magenta]EraX NSFW Image Censor CLI[/bold magenta] [cyan](CUDA Accelerated)[/cyan]"
+    subtitle = "Fast, local AI-powered censoring with 11+ creative styles"
+    if HAS_RICH:
+        console.print(Panel.fit(f"{title}\n[dim]{subtitle}[/dim]", border_style="bright_blue"))
+    else:
+        print("=" * 60)
+        print("EraX NSFW Image Censor CLI (CUDA Accelerated)")
+        print("=" * 60)
+
+
+def nms_boxes(
+    detections: List[dict],
+    iou_thresh: float = 0.35,
+    agnostic: bool = False,
+) -> List[dict]:
+    """
+    Applies Non-Maximum Suppression to merge/suppress overlapping detection boxes.
+    Uses continuous coordinate geometry (x2 - x1, y2 - y1) matching YOLO continuous predictions.
+    """
+    if len(detections) <= 1:
+        return detections
+
+    boxes = np.array([d["box"] for d in detections], dtype=np.float32)
+    scores = np.array([d["conf"] for d in detections], dtype=np.float32)
+    classes = [d.get("class", "") for d in detections]
+
+    x1 = boxes[:, 0]
+    y1 = boxes[:, 1]
+    x2 = boxes[:, 2]
+    y2 = boxes[:, 3]
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    order = scores.argsort()[::-1]
+
+    keep_indices = []
+    while order.size > 0:
+        i = order[0]
+        keep_indices.append(i)
+
+        xx1 = np.maximum(x1[i], x1[order[1:]])
+        yy1 = np.maximum(y1[i], y1[order[1:]])
+        xx2 = np.minimum(x2[i], x2[order[1:]])
+        yy2 = np.minimum(y2[i], y2[order[1:]])
+        w = np.maximum(0.0, xx2 - xx1)
+        h = np.maximum(0.0, yy2 - yy1)
+        inter = w * h
+        ovr = inter / (areas[i] + areas[order[1:]] - inter + 1e-6)
+
+        if agnostic:
+            suppress = ovr > iou_thresh
+        else:
+            same_cls_mask = np.array([classes[j] == classes[i] for j in order[1:]])
+            suppress = np.logical_and(ovr > iou_thresh, same_cls_mask)
+
+        inds = np.where(~suppress)[0]
+        order = order[inds + 1]
+
+    return [detections[k] for k in keep_indices]
+
+
+def detect_nsfw(
+    model: YOLO,
+    image_bgr: np.ndarray,
+    target_classes: Set[str],
+    conf_threshold: float = 0.15,
+    class_conf: Optional[Dict[str, float]] = None,
+    iou_threshold: float = 0.40,
+    imgsz: int = 640,
+    augment: bool = False,
+    agnostic_nms: bool = False,
+    max_det: int = 300,
+    device: str = "cuda",
+) -> List[dict]:
+    """
+    Runs YOLO inference on a single image and filters detections by target classes
+    with sub-pixel bounding box precision, strict image clamping, and optional per-class thresholds.
+    """
+    # Calculate lowest confidence threshold for model.predict to avoid premature filtering
+    min_model_conf = conf_threshold
+    if class_conf:
+        active_confs = [class_conf[c] for c in target_classes if c in class_conf]
+        if active_confs:
+            min_model_conf = min(conf_threshold, min(active_confs))
+
+    results = model.predict(
+        source=image_bgr,
+        conf=min_model_conf,
+        iou=iou_threshold,
+        imgsz=imgsz,
+        augment=augment,
+        agnostic_nms=agnostic_nms,
+        max_det=max_det,
+        device=device,
+        verbose=False,
+    )
+
+    matched_detections = []
+    if not results or len(results) == 0:
+        return matched_detections
+
+    result = results[0]
+    boxes = result.boxes
+
+    if boxes is None or len(boxes) == 0:
+        return matched_detections
+
+    names = result.names if hasattr(result, "names") else {}
+    h_img, w_img = image_bgr.shape[:2]
+
+    for box in boxes:
+        cls_id = int(box.cls[0].item())
+        cls_name = names.get(cls_id, CLASS_NAMES[cls_id] if cls_id < len(CLASS_NAMES) else str(cls_id))
+        cls_name_clean = cls_name.lower().strip()
+        conf = float(box.conf[0].item())
+
+        # Check per-class confidence threshold
+        required_conf = class_conf.get(cls_name_clean, conf_threshold) if class_conf else conf_threshold
+        if conf < required_conf:
+            continue
+
+        if cls_name_clean in target_classes:
+            coords = box.xyxy[0].cpu().numpy()
+            x1 = int(round(np.clip(float(coords[0]), 0, w_img)))
+            y1 = int(round(np.clip(float(coords[1]), 0, h_img)))
+            x2 = int(round(np.clip(float(coords[2]), 0, w_img)))
+            y2 = int(round(np.clip(float(coords[3]), 0, h_img)))
+
+            if x2 > x1 and y2 > y1:
+                matched_detections.append({
+                    "box": (x1, y1, x2, y2),
+                    "class": cls_name_clean,
+                    "conf": conf,
+                })
+
+    return nms_boxes(matched_detections, iou_thresh=iou_threshold, agnostic=agnostic_nms)
+
+
+def save_image_high_quality(path: Path, image: np.ndarray) -> bool:
+    """Saves image to disk ensuring maximum 100% output quality for webp, jpg, and png."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    suffix = path.suffix.lower()
+    params = []
+    if suffix in (".jpg", ".jpeg"):
+        params = [cv2.IMWRITE_JPEG_QUALITY, 100]
+    elif suffix == ".webp":
+        params = [cv2.IMWRITE_WEBP_QUALITY, 100]
+    elif suffix == ".png":
+        params = [cv2.IMWRITE_PNG_COMPRESSION, 1]
+    return cv2.imwrite(str(path), image, params)
+
+
+def process_image(
+    image_path: Path,
+    output_path: Path,
+    model: YOLO,
+    target_classes: Set[str],
+    style: str = "blur",
+    scale: float = 1.0,
+    margin: float = 0.12,
+    shape: str = "ellipse",
+    feather: float = 0.25,
+    blur_radius: int = 35,
+    pixel_size: int = 18,
+    conf_threshold: float = 0.15,
+    class_conf: Optional[Dict[str, float]] = None,
+    iou_threshold: float = 0.40,
+    imgsz: int = 640,
+    augment: bool = False,
+    agnostic_nms: bool = False,
+    max_det: int = 300,
+    device: str = "cuda",
+    adaptive_areola: bool = True,
+    draw_labels: bool = False,
+) -> Tuple[bool, int, float]:
+    """
+    Processes a single image file: loads, infers, censors, and saves with 100% quality.
+    """
+    t0 = time.perf_counter()
+    image = cv2.imread(str(image_path))
+    if image is None:
+        if HAS_RICH:
+            console.print(f"[bold red]Error:[/bold red] Could not read image: {image_path}")
+        else:
+            print(f"Error: Could not read image: {image_path}")
+        return False, 0, 0.0
+
+    detections = detect_nsfw(
+        model=model,
+        image_bgr=image,
+        target_classes=target_classes,
+        conf_threshold=conf_threshold,
+        class_conf=class_conf,
+        iou_threshold=iou_threshold,
+        imgsz=imgsz,
+        augment=augment,
+        agnostic_nms=agnostic_nms,
+        max_det=max_det,
+        device=device,
+    )
+
+    censored = apply_censor(
+        image=image,
+        detections=detections,
+        style=style,
+        scale=scale,
+        margin=margin,
+        shape=shape,
+        feather=feather,
+        blur_radius=blur_radius,
+        pixel_size=pixel_size,
+        adaptive_areola=adaptive_areola,
+        draw_labels=draw_labels,
+    )
+
+    save_image_high_quality(output_path, censored)
+    elapsed = time.perf_counter() - t0
+
+    return True, len(detections), elapsed
+
+
+def build_showcase_grid(
+    images_dict: Dict[str, np.ndarray],
+    output_path: Path,
+    target_cell_size: Tuple[int, int] = (300, 420),
+) -> Path:
+    """
+    Builds a structured 3x4 comparison collage containing all 11 styles + Original.
+    """
+    cell_w, cell_h = target_cell_size
+    cols = 4
+    items = list(images_dict.items())
+    num_items = len(items)
+    rows = int(math.ceil(num_items / float(cols)))
+
+    pad = 12
+    banner_h = 32
+    grid_w = cols * cell_w + (cols + 1) * pad
+    grid_h = rows * (cell_h + banner_h) + (rows + 1) * pad
+
+    canvas = np.full((grid_h, grid_w, 3), 24, dtype=np.uint8)
+
+    for idx, (name, img) in enumerate(items):
+        r = idx // cols
+        c = idx % cols
+
+        x = pad + c * (cell_w + pad)
+        y = pad + r * (cell_h + banner_h + pad)
+
+        resized = cv2.resize(img, (cell_w, cell_h), interpolation=cv2.INTER_AREA)
+
+        # Place image
+        canvas[y + banner_h : y + banner_h + cell_h, x : x + cell_w] = resized
+
+        # Draw banner background
+        cv2.rectangle(canvas, (x, y), (x + cell_w, y + banner_h), (40, 40, 40), -1)
+        cv2.rectangle(canvas, (x, y), (x + cell_w, y + banner_h + cell_h), (80, 80, 80), 1)
+
+        # Style name label
+        label = name.replace("_", " ").upper()
+        font = cv2.FONT_HERSHEY_DUPLEX
+        font_scale = 0.45
+        (tw, th), _ = cv2.getTextSize(label, font, font_scale, 1)
+        tx = x + (cell_w - tw) // 2
+        ty = y + (banner_h + th) // 2
+        color = (0, 220, 255) if name == "ORIGINAL" else (240, 240, 240)
+        cv2.putText(canvas, label, (tx, ty), font, font_scale, color, 1, cv2.LINE_AA)
+
+    save_image_high_quality(output_path, canvas)
+    return output_path
+
+
+def run_showcase(
+    image_path: Path,
+    output_dir: Path,
+    model: YOLO,
+    target_classes: Set[str],
+    scale: float = 1.0,
+    margin: float = 0.12,
+    shape: str = "ellipse",
+    feather: float = 0.25,
+    blur_radius: int = 35,
+    pixel_size: int = 18,
+    conf_threshold: float = 0.15,
+    class_conf: Optional[Dict[str, float]] = None,
+    iou_threshold: float = 0.40,
+    imgsz: int = 640,
+    augment: bool = False,
+    agnostic_nms: bool = False,
+    max_det: int = 300,
+    device: str = "cuda",
+    adaptive_areola: bool = True,
+) -> Tuple[Path, Dict[str, Path]]:
+    """
+    Runs all 11 censoring styles on a single image and generates individual outputs + composite grid.
+    """
+    image = cv2.imread(str(image_path))
+    if image is None:
+        raise ValueError(f"Could not read image: {image_path}")
+
+    detections = detect_nsfw(
+        model=model,
+        image_bgr=image,
+        target_classes=target_classes,
+        conf_threshold=conf_threshold,
+        class_conf=class_conf,
+        iou_threshold=iou_threshold,
+        imgsz=imgsz,
+        augment=augment,
+        agnostic_nms=agnostic_nms,
+        max_det=max_det,
+        device=device,
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    style_images = {"ORIGINAL": image}
+    style_files = {}
+
+    for style_name in AVAILABLE_STYLES:
+        censored = apply_censor(
+            image=image,
+            detections=detections,
+            style=style_name,
+            scale=scale,
+            margin=margin,
+            shape=shape,
+            feather=feather,
+            blur_radius=blur_radius,
+            pixel_size=pixel_size,
+            adaptive_areola=adaptive_areola,
+            draw_labels=False,
+        )
+        style_images[style_name] = censored
+
+        out_file = output_dir / f"{image_path.stem}_{style_name}{image_path.suffix}"
+        save_image_high_quality(out_file, censored)
+        style_files[style_name] = out_file
+
+    # Build composite grid
+    grid_path = output_dir / f"{image_path.stem}_showcase_grid.jpg"
+    build_showcase_grid(style_images, grid_path)
+
+    return grid_path, style_files
+
+
+
+def _load_image(path: Path) -> Tuple[Path, Optional[np.ndarray]]:
+    """Load an image from disk (designed for threadpool execution)."""
+    img = cv2.imread(str(path))
+    return path, img
+
+
+def _save_image(path: Path, image: np.ndarray) -> Path:
+    """Save an image to disk ensuring maximum quality."""
+    save_image_high_quality(path, image)
+    return path
+
+
+def process_batch(
+    files: List[Path],
+    output_paths: List[Path],
+    model: YOLO,
+    target_classes: Set[str],
+    style: str = "blur",
+    scale: float = 1.0,
+    margin: float = 0.12,
+    shape: str = "ellipse",
+    feather: float = 0.25,
+    blur_radius: int = 35,
+    pixel_size: int = 18,
+    conf_threshold: float = 0.15,
+    class_conf: Optional[Dict[str, float]] = None,
+    iou_threshold: float = 0.40,
+    imgsz: int = 640,
+    augment: bool = False,
+    agnostic_nms: bool = False,
+    max_det: int = 300,
+    device: str = "cuda",
+    adaptive_areola: bool = True,
+    draw_labels: bool = False,
+    batch_size: int = 8,
+) -> List[Tuple[str, bool, int, float]]:
+    """
+    Process images in GPU-efficient batches with async I/O.
+    Returns list of (filename, success, n_detections, elapsed_sec).
+    """
+    results = []
+    io_pool = ThreadPoolExecutor(max_workers=4)
+
+    min_model_conf = conf_threshold
+    if class_conf:
+        active_confs = [class_conf[c] for c in target_classes if c in class_conf]
+        if active_confs:
+            min_model_conf = min(conf_threshold, min(active_confs))
+
+    for batch_start in range(0, len(files), batch_size):
+        batch_files = files[batch_start:batch_start + batch_size]
+        batch_outputs = output_paths[batch_start:batch_start + batch_size]
+
+        # Async load all images in this batch
+        load_futures = {io_pool.submit(_load_image, f): (f, o) for f, o in zip(batch_files, batch_outputs)}
+        loaded = []
+        for future in as_completed(load_futures):
+            file_p, out_p = load_futures[future]
+            path, img = future.result()
+            if img is not None:
+                loaded.append((file_p, out_p, img))
+            else:
+                results.append((file_p.name, False, 0, 0.0))
+                if HAS_RICH:
+                    console.print(f"[bold red]Error:[/bold red] Could not read image: {file_p}")
+
+        if not loaded:
+            continue
+
+        # Batch inference: feed all images at once
+        t0 = time.perf_counter()
+        images_bgr = [item[2] for item in loaded]
+        batch_results = model.predict(
+            source=images_bgr,
+            conf=min_model_conf,
+            iou=iou_threshold,
+            imgsz=imgsz,
+            augment=augment,
+            agnostic_nms=agnostic_nms,
+            max_det=max_det,
+            device=device,
+            verbose=False,
+        )
+        t_infer = time.perf_counter() - t0
+
+        # Process detections and apply censoring per image
+        save_futures = []
+        for idx, (file_p, out_p, img) in enumerate(loaded):
+            t_img = time.perf_counter()
+            result = batch_results[idx] if idx < len(batch_results) else None
+
+            matched_detections = []
+            if result is not None and result.boxes is not None and len(result.boxes) > 0:
+                names = result.names if hasattr(result, "names") else {}
+                h_img, w_img = img.shape[:2]
+                for box_obj in result.boxes:
+                    cls_id = int(box_obj.cls[0].item())
+                    cls_name = names.get(cls_id, CLASS_NAMES[cls_id] if cls_id < len(CLASS_NAMES) else str(cls_id))
+                    cls_name_clean = cls_name.lower().strip()
+                    conf = float(box_obj.conf[0].item())
+
+                    required_conf = class_conf.get(cls_name_clean, conf_threshold) if class_conf else conf_threshold
+                    if conf < required_conf:
+                        continue
+
+                    if cls_name_clean in target_classes:
+                        coords = box_obj.xyxy[0].cpu().numpy()
+                        x1 = int(round(np.clip(float(coords[0]), 0, w_img)))
+                        y1 = int(round(np.clip(float(coords[1]), 0, h_img)))
+                        x2 = int(round(np.clip(float(coords[2]), 0, w_img)))
+                        y2 = int(round(np.clip(float(coords[3]), 0, h_img)))
+                        if x2 > x1 and y2 > y1:
+                            matched_detections.append({
+                                "box": (x1, y1, x2, y2),
+                                "class": cls_name_clean,
+                                "conf": conf,
+                            })
+                matched_detections = nms_boxes(matched_detections, iou_thresh=iou_threshold, agnostic=agnostic_nms)
+
+            censored = apply_censor(
+                image=img,
+                detections=matched_detections,
+                style=style,
+                scale=scale,
+                margin=margin,
+                shape=shape,
+                feather=feather,
+                blur_radius=blur_radius,
+                pixel_size=pixel_size,
+                adaptive_areola=adaptive_areola,
+                draw_labels=draw_labels,
+            )
+
+            # Async save
+            save_futures.append(io_pool.submit(_save_image, out_p, censored))
+            elapsed = time.perf_counter() - t_img
+            results.append((file_p.name, True, len(matched_detections), elapsed))
+
+        # Wait for saves to complete
+        for f in save_futures:
+            f.result()
+
+    io_pool.shutdown(wait=True)
+    return results
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="EraX NSFW Image Censor CLI - AI-Powered Censor Tool",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Available Styles:
+  blur           - Natural Gaussian blur with feathered blending
+  pixelate       - Retro pixel mosaic grid
+  blackout       - Clean solid black circle / box
+  frosted_glass  - Textured frosted glass with refraction
+  stamp          - Bold [ CENSORED ] anime badge
+  vignette       - Deep radial shadow halo
+  heart          - Cute pink/red emoji heart sticker
+  star           - Golden anime sparkle / star badge
+  glitch         - Cyberpunk RGB split & horizontal slice
+  halftone       - Manga / comic book dot matrix screen
+  neon           - Futuristic cyan/magenta cyber glow shield
+
+Examples:
+  # Generate showcase comparison grid with all 11 styles on a single image:
+  python censor.py --input photo.jpg --showcase
+
+  # Censor genitals and nipples with frosted glass:
+  python censor.py --input photo.jpg --output censored.jpg --targets genitals nipples --style frosted_glass
+
+  # Cute heart sticker censoring on nipples:
+  python censor.py --input photo.jpg --output censored.jpg --targets nipples --style heart
+        """,
+    )
+
+    parser.add_argument(
+        "-i", "--input",
+        required=True,
+        type=str,
+        help="Path to input image file or directory of images",
+    )
+    parser.add_argument(
+        "-o", "--output",
+        default=None,
+        type=str,
+        help="Path to output image file or output directory. (Default: [name]_censored.ext)",
+    )
+    parser.add_argument(
+        "-t", "--targets",
+        nargs="+",
+        default=["all"],
+        help="Target categories to censor. Presets: 'genitals', 'nipples', 'anus', 'all'.",
+    )
+    parser.add_argument(
+        "-c", "--classes",
+        nargs="+",
+        default=None,
+        help="Explicit class names to censor: 'anus', 'make_love', 'nipple', 'penis', 'vagina'.",
+    )
+    parser.add_argument(
+        "-s", "--style",
+        choices=AVAILABLE_STYLES,
+        default="blur",
+        help="Censorship style choice (default: blur).",
+    )
+    parser.add_argument(
+        "--showcase",
+        action="store_true",
+        help="Generate a showcase with all 11 censoring styles and a composite comparison grid.",
+    )
+    parser.add_argument(
+        "--shape",
+        choices=["ellipse", "circle", "rect"],
+        default="ellipse",
+        help="Censor shape: 'ellipse' (default, natural contours), 'circle', or 'rect' (box).",
+    )
+    parser.add_argument(
+        "--adaptive",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Dynamically detect and fit exact areola pigmentation boundary (default: True).",
+    )
+    parser.add_argument(
+        "--scale",
+        type=float,
+        default=1.0,
+        help="Scale multiplier over detected boundary (default: 1.0 = exact areola size).",
+    )
+    parser.add_argument(
+        "--feather",
+        type=float,
+        default=0.25,
+        help="Soft edge feathering gradient (0.0 to 0.5, default: 0.25).",
+    )
+    parser.add_argument(
+        "--blur-radius",
+        type=int,
+        default=35,
+        help="Gaussian blur radius / kernel size (default: 35).",
+    )
+    parser.add_argument(
+        "--pixel-size",
+        type=int,
+        default=18,
+        help="Pixel block size for pixelate/mosaic style (default: 18).",
+    )
+    parser.add_argument(
+        "--margin",
+        type=float,
+        default=0.12,
+        help="Relative expansion margin (default: 0.12).",
+    )
+    parser.add_argument(
+        "--conf",
+        type=float,
+        default=0.15,
+        help="Confidence detection threshold (0.05 to 0.95, default: 0.15).",
+    )
+    parser.add_argument(
+        "--class-conf",
+        nargs="+",
+        default=None,
+        help="Per-class confidence overrides (e.g. --class-conf nipple=0.20 penis=0.15 make_love=0.25).",
+    )
+    parser.add_argument(
+        "--iou",
+        type=float,
+        default=0.40,
+        help="NMS IOU threshold (default: 0.40).",
+    )
+    parser.add_argument(
+        "--imgsz",
+        type=int,
+        default=640,
+        help="Inference image resolution (default: 640). Higher values (960, 1024, 1280) improve small-object detection.",
+    )
+    parser.add_argument(
+        "--augment",
+        action="store_true",
+        help="Enable Test-Time Augmentation (TTA) with multi-scale & flip for maximum detection recall.",
+    )
+    parser.add_argument(
+        "--agnostic-nms",
+        action="store_true",
+        help="Enable class-agnostic NMS to suppress overlapping detections across differing classes.",
+    )
+    parser.add_argument(
+        "--max-det",
+        type=int,
+        default=300,
+        help="Maximum number of detections allowed per image (default: 300).",
+    )
+    parser.add_argument(
+        "-m", "--model",
+        default="medium",
+        help="EraX model variant ('nano', 'small', 'medium') or path to custom .pt file (default: 'medium').",
+    )
+    parser.add_argument(
+        "-d", "--device",
+        default="auto",
+        help="Compute device: 'auto', 'cuda', 'cuda:0', or 'cpu' (default: 'auto').",
+    )
+    parser.add_argument(
+        "--show-labels",
+        action="store_true",
+        help="Draw labeled border around censored boxes for debugging.",
+    )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Open an interactive GUI preview window when processing completes.",
+    )
+
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    print_banner()
+
+    # Device resolution
+    if args.device == "auto":
+        if torch.cuda.is_available():
+            device = "cuda:0"
+            gpu_name = torch.cuda.get_device_name(0)
+            device_str = f"[green]CUDA ({gpu_name})[/green]"
+        else:
+            device = "cpu"
+            device_str = "[yellow]CPU[/yellow]"
+    else:
+        device = args.device
+        device_str = f"[cyan]{device}[/cyan]"
+
+    target_classes = resolve_target_classes(args.targets, args.classes)
+    class_conf = parse_class_conf(args.class_conf, global_conf=args.conf)
+    model_path = get_model_path(args.model)
+
+    if HAS_RICH:
+        console.print(f"• [bold]Model:[/bold] [cyan]{model_path.name}[/cyan] ({model_path})")
+        console.print(f"• [bold]Device:[/bold] {device_str}")
+        console.print(f"• [bold]Target Classes:[/bold] [yellow]{', '.join(sorted(target_classes))}[/yellow]")
+        if args.showcase:
+            console.print(f"• [bold]Mode:[/bold] [bold magenta]SHOWCASE (ALL 11 STYLES + COMPARISON GRID)[/bold magenta]")
+        else:
+            console.print(f"• [bold]Censor Style:[/bold] [magenta]{args.style}[/magenta]")
+        console.print(f"• [bold]Base Confidence:[/bold] {args.conf:.2f} | [bold]IoU Threshold:[/bold] {args.iou:.2f}")
+        console.print(f"• [bold]Inference Resolution (`imgsz`):[/bold] {args.imgsz}px | [bold]TTA Augment:[/bold] {args.augment}")
+        if args.class_conf:
+            conf_strs = [f"{k}={v:.2f}" for k, v in sorted(class_conf.items()) if k in target_classes]
+            console.print(f"• [bold]Class-Specific Confidences:[/bold] [cyan]{', '.join(conf_strs)}[/cyan]")
+    else:
+        print(f"• Model: {model_path.name}")
+        print(f"• Device: {device}")
+        print(f"• Target Classes: {', '.join(sorted(target_classes))}")
+        print(f"• Base Confidence: {args.conf} | IoU: {args.iou} | imgsz: {args.imgsz} | TTA: {args.augment}")
+
+    print("\nLoading EraX YOLO model...")
+    t_load_start = time.perf_counter()
+    model = YOLO(str(model_path))
+
+    # FP16 half-precision on Volta+ GPUs (RTX 20xx/30xx/40xx) for ~1.5-2x speedup
+    if device.startswith("cuda") and torch.cuda.is_available():
+        if torch.cuda.get_device_capability()[0] >= 7:
+            model.half()
+            if HAS_RICH:
+                console.print("  [dim]FP16 half-precision enabled[/dim]")
+
+    t_load = time.perf_counter() - t_load_start
+    print(f"Model loaded in {t_load:.2f}s.")
+
+    # Warmup: pre-allocate CUDA buffers (first inference is always slow)
+    if device.startswith("cuda"):
+        _warmup_t = time.perf_counter()
+        dummy = np.zeros((args.imgsz, args.imgsz, 3), dtype=np.uint8)
+        model.predict(source=dummy, imgsz=args.imgsz, device=device, verbose=False)
+        if HAS_RICH:
+            console.print(f"  [dim]CUDA warmup: {(time.perf_counter() - _warmup_t)*1000:.0f}ms[/dim]")
+    print()
+
+    input_path = Path(args.input)
+    if not input_path.exists():
+        if HAS_RICH:
+            console.print(f"[bold red]Error:[/bold red] Input path '{input_path}' does not exist!")
+        else:
+            print(f"Error: Input path '{input_path}' does not exist!")
+        sys.exit(1)
+
+    # Showcase Mode
+    if args.showcase:
+        output_dir = Path(args.output) if args.output else input_path.parent / f"{input_path.stem}_showcase"
+        print(f"Generating showcase for: {input_path.name}...")
+        grid_file, all_files = run_showcase(
+            image_path=input_path,
+            output_dir=output_dir,
+            model=model,
+            target_classes=target_classes,
+            scale=args.scale,
+            margin=args.margin,
+            shape=args.shape,
+            feather=args.feather,
+            blur_radius=args.blur_radius,
+            pixel_size=args.pixel_size,
+            conf_threshold=args.conf,
+            class_conf=class_conf,
+            iou_threshold=args.iou,
+            imgsz=args.imgsz,
+            augment=args.augment,
+            agnostic_nms=args.agnostic_nms,
+            max_det=args.max_det,
+            device=device,
+            adaptive_areola=args.adaptive,
+        )
+
+        if HAS_RICH:
+            table = Table(title="Generated Showcase Styles", border_style="magenta")
+            table.add_column("Style Name", style="cyan")
+            table.add_column("Output File", style="green")
+            for sname, sfile in all_files.items():
+                table.add_row(sname.upper(), str(sfile))
+            table.add_row("[bold yellow]COMPOSITE GRID[/bold yellow]", f"[bold yellow]{grid_file}[/bold yellow]")
+            console.print(table)
+            console.print(f"\n[bold green]✓ Showcase Complete![/bold green] Composite comparison grid saved at:")
+            console.print(f"  [cyan]{grid_file}[/cyan]\n")
+        else:
+            print(f"Showcase Complete! Composite grid: {grid_file}")
+
+        if args.preview:
+            grid_img = cv2.imread(str(grid_file))
+            if grid_img is not None:
+                cv2.imshow("EraX Censoring Styles Showcase Grid", grid_img)
+                cv2.waitKey(0)
+                cv2.destroyAllWindows()
+        return
+
+    # Regular Processing Mode
+    if input_path.is_dir():
+        files = [p for p in input_path.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS]
+        if not files:
+            print(f"No supported image files found in directory: {input_path}")
+            sys.exit(0)
+        is_batch = True
+        output_dir = Path(args.output) if args.output else input_path / "censored"
+    else:
+        files = [input_path]
+        is_batch = False
+        if args.output:
+            output_file = Path(args.output)
+        else:
+            output_file = input_path.parent / f"{input_path.stem}_censored{input_path.suffix}"
+
+    total_detections = 0
+    total_time = 0.0
+    processed_count = 0
+    results_table = []
+
+    if is_batch and len(files) > 1:
+        # Batch processing: GPU-efficient batched inference with async I/O
+        output_paths = [output_dir / f"{fp.stem}_censored{fp.suffix}" for fp in files]
+        batch_results = process_batch(
+            files=files,
+            output_paths=output_paths,
+            model=model,
+            target_classes=target_classes,
+            style=args.style,
+            scale=args.scale,
+            margin=args.margin,
+            shape=args.shape,
+            feather=args.feather,
+            blur_radius=args.blur_radius,
+            pixel_size=args.pixel_size,
+            conf_threshold=args.conf,
+            class_conf=class_conf,
+            iou_threshold=args.iou,
+            imgsz=args.imgsz,
+            augment=args.augment,
+            agnostic_nms=args.agnostic_nms,
+            max_det=args.max_det,
+            device=device,
+            adaptive_areola=args.adaptive,
+            draw_labels=args.show_labels,
+        )
+        for fname, success, n_dets, elapsed in batch_results:
+            if success:
+                processed_count += 1
+                total_detections += n_dets
+                total_time += elapsed
+                out_p = output_dir / f"{Path(fname).stem}_censored{Path(fname).suffix}"
+                results_table.append((fname, str(n_dets), f"{elapsed*1000:.1f} ms", str(out_p)))
+    else:
+        # Single image processing
+        for file_p in files:
+            if is_batch:
+                out_p = output_dir / f"{file_p.stem}_censored{file_p.suffix}"
+            else:
+                out_p = output_file
+
+            success, n_dets, elapsed = process_image(
+                image_path=file_p,
+                output_path=out_p,
+                model=model,
+                target_classes=target_classes,
+                style=args.style,
+                scale=args.scale,
+                margin=args.margin,
+                shape=args.shape,
+                feather=args.feather,
+                blur_radius=args.blur_radius,
+                pixel_size=args.pixel_size,
+                conf_threshold=args.conf,
+                class_conf=class_conf,
+                iou_threshold=args.iou,
+                imgsz=args.imgsz,
+                augment=args.augment,
+                agnostic_nms=args.agnostic_nms,
+                max_det=args.max_det,
+                device=device,
+                adaptive_areola=args.adaptive,
+                draw_labels=args.show_labels,
+            )
+
+            if success:
+                processed_count += 1
+                total_detections += n_dets
+                total_time += elapsed
+                results_table.append((file_p.name, str(n_dets), f"{elapsed*1000:.1f} ms", str(out_p)))
+
+    # Summary
+    if HAS_RICH:
+        table = Table(title="Censorship Results Summary", border_style="blue")
+        table.add_column("Image File", style="cyan")
+        table.add_column("Regions Censored", justify="right", style="green")
+        table.add_column("Inference Time", justify="right", style="yellow")
+        table.add_column("Saved Output", style="magenta")
+
+        for row in results_table:
+            table.add_row(*row)
+
+        console.print(table)
+        console.print(
+            f"\n[bold green]✓ Done![/bold green] Processed {processed_count} image(s). "
+            f"Total censored regions: [bold yellow]{total_detections}[/bold yellow] "
+            f"(Avg: {total_time/max(1, processed_count)*1000:.1f} ms/img)\n"
+        )
+    else:
+        print("-" * 60)
+        for name, n_dets, timing, out_p in results_table:
+            print(f"{name}: {n_dets} regions censored ({timing}) -> {out_p}")
+        print("-" * 60)
+        print(f"Done! Processed {processed_count} image(s). Total censored: {total_detections}")
+
+    if args.preview and processed_count > 0:
+        preview_path = results_table[0][3]
+        img_prev = cv2.imread(preview_path)
+        if img_prev is not None:
+            cv2.imshow("EraX Censored Image Preview", img_prev)
+            cv2.waitKey(0)
+            cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()

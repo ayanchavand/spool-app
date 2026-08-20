@@ -88,25 +88,25 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
     <div className="relative inline-block text-left" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] px-2.5 py-1.5 h-9 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center gap-2"
+        className="rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] px-2 py-1 h-8 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center gap-1.5"
         title="Switch Visual Theme"
         aria-label="Switch Visual Theme"
       >
         <div
-          className="w-3.5 h-3.5 rounded-full shadow-xs ring-1 ring-white/20 transition-transform group-hover:scale-110"
+          className="w-3 h-3 rounded-full shadow-xs ring-1 ring-white/20 transition-transform group-hover:scale-110 flex-shrink-0"
           style={{ background: themeMeta.accentGradient }}
         />
         {showLabel && (
-          <span className="text-xs font-medium text-[var(--text-secondary)] hidden md:inline">
+          <span className="text-[11px] font-medium text-[var(--text-secondary)] truncate max-w-[80px]">
             {themeMeta.name}
           </span>
         )}
-        <Palette size={14} className="text-[var(--text-tertiary)]" />
+        <Palette size={12} className="text-[var(--text-tertiary)] flex-shrink-0" />
       </button>
 
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-64 rounded-xl bg-[var(--surface-4)] border border-[var(--border-strong)] shadow-[var(--shadow-xl)] z-[var(--z-dropdown)] p-1.5 backdrop-blur-[var(--glass-blur-lg)] animate-in fade-in slide-in-from-top-2 duration-150"
+          className="absolute left-0 bottom-full mb-2 w-56 rounded-xl bg-[var(--surface-4)] border border-[var(--border-strong)] shadow-[var(--shadow-xl)] z-[var(--z-dropdown)] p-1.5 backdrop-blur-[var(--glass-blur-lg)]"
           style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
         >
           <div className="px-3 py-2 border-b border-[var(--border-subtle)] mb-1 flex items-center justify-between">

@@ -361,3 +361,207 @@ export interface GetLibraryStatsResponse {
   extensions: ExtensionBreakdown[];
   largestVideos: VideoStorageInfo[];
 }
+
+// ─── PureRef Canvas / Moodboard Types ─────────────────────────────────────────
+
+export type CanvasNodeType = "image" | "video" | "text";
+
+export interface CanvasGroup {
+  id: string;
+  title: string;
+  color?: string;
+}
+
+export interface CanvasNode {
+  id: string;
+  type: CanvasNodeType;
+  /** Relative path in the Reference Library (for media/video nodes) */
+  relativePath?: string;
+  /** Content for text note nodes */
+  text?: string;
+  /** X position on infinite canvas */
+  x: number;
+  /** Y position on infinite canvas */
+  y: number;
+  /** Width in pixels */
+  width: number;
+  /** Height in pixels */
+  height: number;
+  /** Rotation angle in degrees */
+  rotation?: number;
+  /** Stacking order */
+  zIndex: number;
+  /** Font size for text notes (default: 14) */
+  fontSize?: number;
+  /** Bold font styling */
+  bold?: boolean;
+  /** Italic font styling */
+  italic?: boolean;
+  /** Background/accent color for text sticky note */
+  color?: string;
+  /** Lock position indicator */
+  locked?: boolean;
+  /** Optional group ID if node is grouped */
+  groupId?: string;
+}
+
+export interface CanvasViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface CanvasBoardInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  nodeCount: number;
+}
+
+export interface CanvasBoard {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  viewport: CanvasViewport;
+  nodes: CanvasNode[];
+  groups?: CanvasGroup[];
+}
+
+export interface GetBoardsRequest {
+  rootPath: string;
+}
+
+export interface GetBoardsResponse {
+  rootPath: string;
+  boards: CanvasBoardInfo[];
+}
+
+export interface GetBoardResponse {
+  board: CanvasBoard;
+}
+
+export interface SaveBoardRequest {
+  rootPath: string;
+  board: CanvasBoard;
+}
+
+export interface SaveBoardResponse {
+  success: boolean;
+  board: CanvasBoard;
+}
+
+export interface DeleteBoardRequest {
+  rootPath: string;
+  boardId: string;
+}
+
+export interface DeleteBoardResponse {
+  success: boolean;
+}
+
+// ─── EraX NSFW Censor Types ──────────────────────────────────────────────────
+
+export type CensorStyle =
+  | "blur"
+  | "pixelate"
+  | "blackout"
+  | "frosted_glass"
+  | "stamp"
+  | "vignette"
+  | "heart"
+  | "star"
+  | "glitch"
+  | "halftone"
+  | "neon";
+
+export type CensorShape = "ellipse" | "circle" | "rect";
+export type CensorTarget = "all" | "genitals" | "nipples" | "anus";
+
+export interface CensorDetection {
+  box: [number, number, number, number];
+  class: string;
+  conf: number;
+}
+
+export interface CensorStatusResponse {
+  status: "online" | "offline" | "ready_via_cli" | "missing_dependencies";
+  device?: string;
+  gpuName?: string;
+  cudaAvailable?: boolean;
+  model?: string;
+  modelFile?: string;
+  availableStyles?: CensorStyle[];
+  availableClasses?: string[];
+  usingDaemon?: boolean;
+}
+
+export interface CensorImageRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  style?: CensorStyle;
+  shape?: CensorShape;
+  targets?: CensorTarget[];
+  scale?: number;
+  margin?: number;
+  feather?: number;
+  blurRadius?: number;
+  pixelSize?: number;
+  conf?: number;
+  adaptive?: boolean;
+  saveAsNew?: boolean;
+}
+
+export interface CensorImageResponse {
+  success: boolean;
+  censoredRelativePath: string;
+  detectionsCount: number;
+  elapsedMs: number;
+  style: CensorStyle;
+}
+
+export interface GenerateShowcaseRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  scale?: number;
+  margin?: number;
+  feather?: number;
+  targets?: CensorTarget[];
+}
+
+export interface GenerateShowcaseResponse {
+  success: boolean;
+  gridRelativePath: string;
+  styleVariants: Record<string, string>;
+  elapsedMs: number;
+}
+
+export interface BatchCensorRequest {
+  rootPath: string;
+  mediaRelativePaths: string[];
+  style?: CensorStyle;
+  shape?: CensorShape;
+  targets?: CensorTarget[];
+  scale?: number;
+  margin?: number;
+  feather?: number;
+  adaptive?: boolean;
+}
+
+export interface BatchCensorItemResult {
+  filename: string;
+  success: boolean;
+  detections: number;
+  elapsedSec: number;
+}
+
+export interface BatchCensorResponse {
+  success: boolean;
+  processedCount: number;
+  totalDetections: number;
+  elapsedMs: number;
+  items?: BatchCensorItemResult[];
+}
+
+

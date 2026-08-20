@@ -6,6 +6,19 @@ import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, 
 export const INITIAL_BATCH_SIZE = 60;
 export const BATCH_INCREMENT = 36;
 
+export function isCensoredMediaItem(item: { mediaPath: string; tags?: string[]; title?: string }): boolean {
+  const p = item.mediaPath.toLowerCase();
+  const t = (item.title || "").toLowerCase();
+  const hasTag = item.tags ? item.tags.some((tag) => tag.toLowerCase().includes("censor")) : false;
+  return (
+    p.includes("_censored") ||
+    p.includes("/censored/") ||
+    p.includes("_showcase") ||
+    t.includes("censored") ||
+    hasTag
+  );
+}
+
 interface UseMediaFeedOptions {
   rootPath: string;
 }
@@ -14,6 +27,14 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   const [items, setItems] = useState<FeedMediaItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rv_clip_feed_only_censored") === "true";
+    } catch {
+      return false;
+    }
+  });
 
   const [filterType, setFilterType] = useState<"all" | FeedMediaType>("all");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -70,6 +91,17 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     try {
       localStorage.setItem("rv_clip_feed_view_mode", mode);
     } catch {}
+  }, []);
+
+  const handleToggleOnlyCensored = useCallback(() => {
+    setOnlyCensored((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("rv_clip_feed_only_censored", String(next));
+      } catch {}
+      return next;
+    });
+    setVisibleLimit(INITIAL_BATCH_SIZE);
   }, []);
 
   const handleToggleFavorite = useCallback((id: string) => {
@@ -234,26 +266,32 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     };
   }, []);
 
-  // All unique tags across items
-  const allTags = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach((item) => item.tags.forEach((t) => set.add(t)));
-    return Array.from(set).sort();
-  }, [items]);
+  // Total number of censored items in library
+  const censoredCount = useMemo(() => items.filter(isCensoredMediaItem).length, [items]);
 
-  // Counts per type
+  // All unique tags across items (filtered by onlyCensored if active)
+  const allTags = useMemo(() => {
+    const baseItems = onlyCensored ? items.filter(isCensoredMediaItem) : items;
+    const set = new Set<string>();
+    baseItems.forEach((item) => item.tags.forEach((t) => set.add(t)));
+    return Array.from(set).sort();
+  }, [items, onlyCensored]);
+
+  // Counts per type (filtered by onlyCensored if active)
   const counts = useMemo(() => {
-    const c = { all: items.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0 };
-    items.forEach((item) => {
+    const baseItems = onlyCensored ? items.filter(isCensoredMediaItem) : items;
+    const c = { all: baseItems.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0 };
+    baseItems.forEach((item) => {
       if (item.mediaType in c) c[item.mediaType as keyof typeof c]++;
       if (favorites.has(item.id)) c.favorites++;
     });
     return c;
-  }, [items, favorites]);
+  }, [items, favorites, onlyCensored]);
 
-  // Filtered & sorted items (uses debounced search)
+  // Filtered & sorted items (uses debounced search + onlyCensored global filter)
   const filteredItems = useMemo(() => {
     let result = items.filter((item) => {
+      if (onlyCensored && !isCensoredMediaItem(item)) return false;
       if (onlyFavorites && !favorites.has(item.id)) return false;
       if (filterType !== "all" && item.mediaType !== filterType) return false;
       if (selectedTag && !item.tags.includes(selectedTag)) return false;
@@ -274,7 +312,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     else if (sortOption === "aspect-tall") result = [...result].sort((a, b) => a.aspectRatio - b.aspectRatio);
 
     return result;
-  }, [items, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
+  }, [items, onlyCensored, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
 
   const visibleItems = useMemo(() => filteredItems.slice(0, visibleLimit), [filteredItems, visibleLimit]);
 
@@ -307,9 +345,13 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     visibleItems,
     allTags,
     counts,
+    censoredCount,
     // State
     isLoading,
     error,
+    onlyCensored,
+    setOnlyCensored,
+    handleToggleOnlyCensored,
     filterType,
     setFilterType,
     onlyFavorites,

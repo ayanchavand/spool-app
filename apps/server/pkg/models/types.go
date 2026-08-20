@@ -325,3 +325,165 @@ type GetLibraryStatsResponse struct {
 	LargestVideos   []VideoStorageInfo         `json:"largestVideos"`
 }
 
+// ─── PureRef Canvas / Moodboard Structs ───────────────────────────────────────
+
+type CanvasGroup struct {
+	ID    string  `json:"id"`
+	Title string  `json:"title"`
+	Color *string `json:"color,omitempty"`
+}
+
+type CanvasNode struct {
+	ID           string   `json:"id"`
+	Type         string   `json:"type"` // "image", "video", "text"
+	RelativePath *string  `json:"relativePath,omitempty"`
+	Text         *string  `json:"text,omitempty"`
+	X            float64  `json:"x"`
+	Y            float64  `json:"y"`
+	Width        float64  `json:"width"`
+	Height       float64  `json:"height"`
+	Rotation     *float64 `json:"rotation,omitempty"`
+	ZIndex       int      `json:"zIndex"`
+	FontSize     *int     `json:"fontSize,omitempty"`
+	Bold         *bool    `json:"bold,omitempty"`
+	Italic       *bool    `json:"italic,omitempty"`
+	Color        *string  `json:"color,omitempty"`
+	Locked       *bool    `json:"locked,omitempty"`
+	GroupID      *string  `json:"groupId,omitempty"`
+}
+
+type CanvasViewport struct {
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	Zoom float64 `json:"zoom"`
+}
+
+type CanvasBoardInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+	NodeCount int    `json:"nodeCount"`
+}
+
+type CanvasBoard struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	CreatedAt string         `json:"createdAt"`
+	UpdatedAt string         `json:"updatedAt"`
+	Viewport  CanvasViewport `json:"viewport"`
+	Nodes     []CanvasNode   `json:"nodes"`
+	Groups    []CanvasGroup  `json:"groups,omitempty"`
+}
+
+type GetBoardsResponse struct {
+	RootPath string            `json:"rootPath"`
+	Boards   []CanvasBoardInfo `json:"boards"`
+}
+
+type GetBoardResponse struct {
+  Board CanvasBoard `json:"board"`
+}
+
+type SaveBoardRequest struct {
+  RootPath string      `json:"rootPath"`
+  Board    CanvasBoard `json:"board"`
+}
+
+type SaveBoardResponse struct {
+  Success bool        `json:"success"`
+  Board   CanvasBoard `json:"board"`
+}
+
+type DeleteBoardRequest struct {
+  RootPath string `json:"rootPath"`
+  BoardID  string `json:"boardId"`
+}
+
+type DeleteBoardResponse struct {
+  Success bool `json:"success"`
+}
+
+// ─── EraX NSFW Censor Go Types ───────────────────────────────────────────────
+
+type CensorStatusResponse struct {
+	Status          string   `json:"status"`
+	Device          string   `json:"device,omitempty"`
+	GpuName         string   `json:"gpuName,omitempty"`
+	CudaAvailable   bool     `json:"cudaAvailable"`
+	Model           string   `json:"model,omitempty"`
+	ModelFile       string   `json:"modelFile,omitempty"`
+	AvailableStyles []string `json:"availableStyles,omitempty"`
+	AvailableClasses []string `json:"availableClasses,omitempty"`
+	UsingDaemon     bool     `json:"usingDaemon"`
+}
+
+type CensorImageRequest struct {
+	RootPath          string   `json:"rootPath"`
+	MediaRelativePath string   `json:"mediaRelativePath"`
+	Style             string   `json:"style,omitempty"`
+	Shape             string   `json:"shape,omitempty"`
+	Targets           []string `json:"targets,omitempty"`
+	Scale             float64  `json:"scale,omitempty"`
+	Margin            float64  `json:"margin,omitempty"`
+	Feather           float64  `json:"feather,omitempty"`
+	BlurRadius        int      `json:"blurRadius,omitempty"`
+	PixelSize         int      `json:"pixelSize,omitempty"`
+	Conf              float64  `json:"conf,omitempty"`
+	Adaptive          *bool    `json:"adaptive,omitempty"`
+	SaveAsNew         bool     `json:"saveAsNew,omitempty"`
+}
+
+type CensorImageResponse struct {
+	Success              bool    `json:"success"`
+	CensoredRelativePath string  `json:"censoredRelativePath"`
+	DetectionsCount      int     `json:"detectionsCount"`
+	ElapsedMs            float64 `json:"elapsedMs"`
+	Style                string  `json:"style"`
+}
+
+type GenerateShowcaseRequest struct {
+	RootPath          string   `json:"rootPath"`
+	MediaRelativePath string   `json:"mediaRelativePath"`
+	Scale             float64  `json:"scale,omitempty"`
+	Margin            float64  `json:"margin,omitempty"`
+	Feather           float64  `json:"feather,omitempty"`
+	Targets           []string `json:"targets,omitempty"`
+}
+
+type GenerateShowcaseResponse struct {
+	Success          bool              `json:"success"`
+	GridRelativePath string            `json:"gridRelativePath"`
+	StyleVariants    map[string]string `json:"styleVariants"`
+	ElapsedMs        float64           `json:"elapsedMs"`
+}
+
+type BatchCensorRequest struct {
+	RootPath           string   `json:"rootPath"`
+	MediaRelativePaths []string `json:"mediaRelativePaths"`
+	Style              string   `json:"style,omitempty"`
+	Shape              string   `json:"shape,omitempty"`
+	Targets            []string `json:"targets,omitempty"`
+	Scale              float64  `json:"scale,omitempty"`
+	Margin             float64  `json:"margin,omitempty"`
+	Feather            float64  `json:"feather,omitempty"`
+	Adaptive           *bool    `json:"adaptive,omitempty"`
+}
+
+type BatchCensorItemResult struct {
+	Filename   string  `json:"filename"`
+	Success    bool    `json:"success"`
+	Detections int     `json:"detections"`
+	ElapsedSec float64 `json:"elapsedSec"`
+}
+
+type BatchCensorResponse struct {
+	Success         bool                    `json:"success"`
+	ProcessedCount  int                     `json:"processedCount"`
+	TotalDetections int                     `json:"totalDetections"`
+	ElapsedMs       float64                 `json:"elapsedMs"`
+	Items           []BatchCensorItemResult `json:"items,omitempty"`
+}
+
+
+

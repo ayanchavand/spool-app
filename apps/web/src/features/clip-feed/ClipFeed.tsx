@@ -5,7 +5,7 @@ import { TagInput, getTagColorClass } from "../../components/ui/TagInput";
 import { Dialog } from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { PaletteViewerModal } from "./PaletteViewerModal";
-import { Film, Loader2, ArrowUp } from "lucide-react";
+import { Film, Loader2, ArrowUp, Shield } from "lucide-react";
 
 // ── Decomposed components ──────────────────────────────────────────────
 import { FeedToolbar } from "./FeedToolbar";
@@ -17,6 +17,7 @@ import { ImmersiveFeedView } from "./ImmersiveFeedView";
 import { MediaLightbox } from "./MediaLightbox";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 import { ToastStack } from "./ToastStack";
+import { CensorModal } from "../censor/CensorModal";
 
 // ── Hooks ──────────────────────────────────────────────────────────────
 import { useMediaFeed, INITIAL_BATCH_SIZE, BATCH_INCREMENT } from "./hooks/useMediaFeed";
@@ -50,6 +51,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   // ── Modal / UI state ──
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
+  const [censorModalItem, setCensorModalItem] = useState<FeedMediaItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FeedMediaItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [globalMuted, setGlobalMuted] = useState(true);
@@ -223,10 +225,31 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         setSortOption={feed.setSortOption}
         feedViewMode={feed.feedViewMode}
         onChangeFeedViewMode={feed.handleFeedViewModeChange}
+        onlyCensored={feed.onlyCensored}
+        onToggleOnlyCensored={feed.handleToggleOnlyCensored}
+        censoredCount={feed.censoredCount}
         onShuffle={feed.handleShuffle}
         onRefresh={feed.loadFeedData}
         isLoading={feed.isLoading}
       />
+
+      {/* Active Privacy Shield Banner */}
+      {feed.onlyCensored && (
+        <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-cyan-300 text-xs font-mono shadow-[0_0_15px_rgba(6,182,212,0.15)] animate-[rv-fade-in_0.2s_ease-out]">
+          <div className="flex items-center gap-2.5">
+            <Shield className="w-4 h-4 text-cyan-400 shrink-0 animate-pulse" />
+            <span>
+              <strong>Shield Mode Active:</strong> Displaying only AI-censored protected images ({feed.censoredCount} total). Uncensored originals are completely hidden.
+            </span>
+          </div>
+          <button
+            onClick={feed.handleToggleOnlyCensored}
+            className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-200 underline hover:no-underline transition ml-3 shrink-0 cursor-pointer"
+          >
+            Show All Media
+          </button>
+        </div>
+      )}
 
       {/* Filter bar */}
       <FeedFilterBar
@@ -272,10 +295,12 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       {/* Empty state */}
       {!feed.isLoading && !feed.error && feed.filteredItems.length === 0 && (
         <EmptyState
-          icon={<Film />}
-          title="No media items found"
+          icon={feed.onlyCensored ? <Shield className="text-cyan-400" /> : <Film />}
+          title={feed.onlyCensored ? "No censored images found" : "No media items found"}
           description={
-            feed.hasActiveFilters
+            feed.onlyCensored
+              ? "No censored image copies (*_censored.*) were found in this library. Open any image in Lightbox to apply Censor Studio protection, or run Batch Censor in Settings."
+              : feed.hasActiveFilters
               ? "No items match your current filter or search criteria."
               : "No media items or clips were found in this library."
           }
@@ -313,6 +338,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                   onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
                   onClickCard={() => setActiveModalItem(item)}
                   onClickPalette={() => setPaletteModalItem(item)}
+                  onClickCensor={(item) => setCensorModalItem(item)}
                   onSelectTag={(tag) => {
                     feed.setSelectedTag(tag);
                     feed.setVisibleLimit(INITIAL_BATCH_SIZE);
@@ -359,6 +385,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           totalItems={feed.filteredItems.length}
           isFavorite={feed.favorites.has(activeModalItem.id)}
           playbackRate={playbackRate}
+          rootPath={rootPath}
           onClose={() => setActiveModalItem(null)}
           onPrev={handlePrevItem}
           onNext={handleNextItem}
@@ -369,6 +396,17 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onSelectTag={(tag) => feed.setSelectedTag(tag)}
           onSetPlaybackRate={setPlaybackRate}
           onOpenTagEditor={handleOpenTagEditor}
+        />
+      )}
+
+      {/* Censor Studio Modal */}
+      {censorModalItem && (
+        <CensorModal
+          isOpen={!!censorModalItem}
+          onClose={() => setCensorModalItem(null)}
+          rootPath={rootPath}
+          mediaRelativePath={censorModalItem.mediaPath}
+          mediaUrl={censorModalItem.mediaUrl}
         />
       )}
 

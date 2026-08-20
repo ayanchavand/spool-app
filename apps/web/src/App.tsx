@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 
 // Layout components (Wave 1)
-import { Toolbar } from "./components/layout/Toolbar";
 import { Sidebar } from "./components/layout/Sidebar";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Breadcrumb } from "./components/layout/Breadcrumb";
@@ -55,6 +54,9 @@ const VideoDetail = lazy(() =>
 );
 const ClipFeed = lazy(() =>
   import("./features/clip-feed/ClipFeed").then((m) => ({ default: m.ClipFeed }))
+);
+const PureRefCanvas = lazy(() =>
+  import("./features/canvas/PureRefCanvas").then((m) => ({ default: m.PureRefCanvas }))
 );
 const VideoImport = lazy(() =>
   import("./features/video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
@@ -367,27 +369,6 @@ function AppContent() {
       {/* Global loading bar */}
       <LoadingBar visible={isBusy} />
 
-      {/* Toolbar */}
-      <Toolbar
-        isBusy={isBusy}
-        projects={projects}
-        activeProject={activeProject}
-        onSelectProject={handleSelectProject}
-        onProjectCreated={handleProjectCreated}
-        breadcrumb={breadcrumbItems.length > 0 ? <Breadcrumb items={breadcrumbItems} /> : undefined}
-        actions={
-          <button
-            type="button"
-            className="rv-cmdk-trigger hidden sm:flex"
-            onClick={() => setCommandPaletteOpen(true)}
-          >
-            <Search style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-            <span>Search…</span>
-            <kbd>⌘K</kbd>
-          </button>
-        }
-      />
-
       {/* Body: Sidebar + Main */}
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
         {/* Sidebar */}
@@ -396,6 +377,12 @@ function AppContent() {
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           activeRoute={activeRoute}
           hasActiveProject={!!activeRootPath}
+          projects={projects}
+          activeProject={activeProject}
+          onSelectProject={handleSelectProject}
+          onProjectCreated={handleProjectCreated}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          isBusy={isBusy}
         />
 
         {/* Main content */}
@@ -403,13 +390,10 @@ function AppContent() {
           style={{
             flex: 1,
             minWidth: 0,
-            overflowY: "auto",
+            overflowY: activeRoute.view === "CANVAS" ? "hidden" : "auto",
             overflowX: "hidden",
-            padding: "var(--space-5) var(--space-6) var(--space-10)",
+            padding: activeRoute.view === "CANVAS" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
             background: "var(--surface-0)",
-            /* Subtle dot grid for depth */
-            backgroundImage: "radial-gradient(circle, rgba(120, 130, 220, 0.06) 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
           }}
         >
           <ErrorBoundary fallbackTitle="Error loading view">
@@ -431,9 +415,19 @@ function AppContent() {
                 </div>
               )}
 
-              {activeRoute.view === "CLIP_FEED" && (
+              {activeRoute.view === "CLIP_FEED" && activeRootPath && (
                 <div className="rv-view-enter">
-                  <ClipFeed rootPath={activeRootPath!} />
+                  <ClipFeed rootPath={activeRootPath} />
+                </div>
+              )}
+
+              {activeRoute.view === "CANVAS" && activeRootPath && (
+                <div className="rv-view-enter" style={{ height: "100%", width: "100%" }}>
+                  <PureRefCanvas
+                    libraryRoot={activeRootPath}
+                    videos={scanResult?.videos || []}
+                    boardIdParam={activeRoute.boardId}
+                  />
                 </div>
               )}
 

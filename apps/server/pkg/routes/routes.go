@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -405,6 +406,91 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 						Name: cleanName,
 						Path: cleanTargetPath,
 					},
+				})
+			})
+		})
+
+		// ─── /api/boards ───────────────────────────────────────────────────
+		r.Route("/boards", func(r chi.Router) {
+			// GET /api/boards
+			r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+				rootPath := r.URL.Query().Get("rootPath")
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(rootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
+					return
+				}
+				boards, err := listCanvasBoards(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_READ_FAILED", err.Error(), canonicalRoot)
+					return
+				}
+				sendJSON(w, http.StatusOK, models.GetBoardsResponse{
+					RootPath: canonicalRoot,
+					Boards:   boards,
+				})
+			})
+
+			// GET /api/boards/{id}
+			r.Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
+				id := chi.URLParam(r, "id")
+				rootPath := r.URL.Query().Get("rootPath")
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(rootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
+					return
+				}
+				board, err := loadCanvasBoard(canonicalRoot, id)
+				if err != nil {
+					sendError(w, http.StatusNotFound, "FILE_NOT_FOUND", err.Error(), id)
+					return
+				}
+				sendJSON(w, http.StatusOK, models.GetBoardResponse{
+					Board: board,
+				})
+			})
+
+			// POST /api/boards/save
+			r.Post("/save", func(w http.ResponseWriter, r *http.Request) {
+				var req models.SaveBoardRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_METADATA_JSON", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				savedBoard, err := saveCanvasBoard(canonicalRoot, req.Board)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.RootPath)
+					return
+				}
+				sendJSON(w, http.StatusOK, models.SaveBoardResponse{
+					Success: true,
+					Board:   savedBoard,
+				})
+			})
+
+			// POST /api/boards/delete
+			r.Post("/delete", func(w http.ResponseWriter, r *http.Request) {
+				var req models.DeleteBoardRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_METADATA_JSON", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				if err := deleteCanvasBoard(canonicalRoot, req.BoardID); err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.BoardID)
+					return
+				}
+				sendJSON(w, http.StatusOK, models.DeleteBoardResponse{
+					Success: true,
 				})
 			})
 		})
@@ -1677,6 +1763,79 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, models.DeleteClipResponse{Success: true})
 			})
 		})
+
+		// ─── /api/censor ───────────────────────────────────────────────────
+		r.Route("/censor", func(r chi.Router) {
+			// GET /api/censor/status
+			r.Get("/status", func(w http.ResponseWriter, r *http.Request) {
+				status, err := services.GetCensorStatus()
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "CENSOR_STATUS_FAILED", err.Error(), "")
+					return
+				}
+				sendJSON(w, http.StatusOK, status)
+			})
+
+			// POST /api/censor/apply
+			r.Post("/apply", func(w http.ResponseWriter, r *http.Request) {
+				var req models.CensorImageRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				res, err := services.CensorImage(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "CENSOR_FAILED", err.Error(), req.MediaRelativePath)
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
+			})
+
+			// POST /api/censor/showcase
+			r.Post("/showcase", func(w http.ResponseWriter, r *http.Request) {
+				var req models.GenerateShowcaseRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				res, err := services.GenerateShowcase(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "SHOWCASE_FAILED", err.Error(), req.MediaRelativePath)
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
+			})
+
+			// POST /api/censor/batch
+			r.Post("/batch", func(w http.ResponseWriter, r *http.Request) {
+				var req models.BatchCensorRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				res, err := services.BatchCensor(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "BATCH_CENSOR_FAILED", err.Error(), "")
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
+			})
+		})
 	})
 
 	// Catch-all handler for API 404 and Web SPA static serving
@@ -1732,3 +1891,161 @@ func copyFile(src, dst string) error {
 	}
 	return out.Close()
 }
+
+// ─── PureRef Canvas / Moodboard Persistence Helpers ──────────────────────────
+
+func getBoardsDir(rootPath string) (string, error) {
+	boardsDir := filepath.Join(rootPath, "boards")
+	if err := os.MkdirAll(boardsDir, 0755); err != nil {
+		return "", err
+	}
+	return boardsDir, nil
+}
+
+func listCanvasBoards(rootPath string) ([]models.CanvasBoardInfo, error) {
+	dir, err := getBoardsDir(rootPath)
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	var boards []models.CanvasBoardInfo
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
+			continue
+		}
+		filePath := filepath.Join(dir, entry.Name())
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			continue
+		}
+		var b models.CanvasBoard
+		if err := json.Unmarshal(data, &b); err != nil {
+			continue
+		}
+		boards = append(boards, models.CanvasBoardInfo{
+			ID:        b.ID,
+			Name:      b.Name,
+			CreatedAt: b.CreatedAt,
+			UpdatedAt: b.UpdatedAt,
+			NodeCount: len(b.Nodes),
+		})
+	}
+
+	// Auto-create default board if no boards exist
+	if len(boards) == 0 {
+		defaultBoard := models.CanvasBoard{
+			ID:        "main_board",
+			Name:      "Main Board",
+			CreatedAt: time.Now().Format(time.RFC3339),
+			UpdatedAt: time.Now().Format(time.RFC3339),
+			Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
+			Nodes:     []models.CanvasNode{},
+		}
+		saved, err := saveCanvasBoard(rootPath, defaultBoard)
+		if err == nil {
+			boards = append(boards, models.CanvasBoardInfo{
+				ID:        saved.ID,
+				Name:      saved.Name,
+				CreatedAt: saved.CreatedAt,
+				UpdatedAt: saved.UpdatedAt,
+				NodeCount: 0,
+			})
+		}
+	}
+
+	return boards, nil
+}
+
+func loadCanvasBoard(rootPath, id string) (models.CanvasBoard, error) {
+	dir, err := getBoardsDir(rootPath)
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	fileName := id
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if id == "main_board" {
+			defaultBoard := models.CanvasBoard{
+				ID:        "main_board",
+				Name:      "Main Board",
+				CreatedAt: time.Now().Format(time.RFC3339),
+				UpdatedAt: time.Now().Format(time.RFC3339),
+				Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
+				Nodes:     []models.CanvasNode{},
+			}
+			return saveCanvasBoard(rootPath, defaultBoard)
+		}
+		return models.CanvasBoard{}, err
+	}
+
+	var board models.CanvasBoard
+	if err := json.Unmarshal(data, &board); err != nil {
+		return models.CanvasBoard{}, err
+	}
+	return board, nil
+}
+
+func saveCanvasBoard(rootPath string, board models.CanvasBoard) (models.CanvasBoard, error) {
+	dir, err := getBoardsDir(rootPath)
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	if board.ID == "" {
+		board.ID = fmt.Sprintf("board_%d", time.Now().Unix())
+	}
+	if board.Name == "" {
+		board.Name = "Untitled Board"
+	}
+	now := time.Now().Format(time.RFC3339)
+	if board.CreatedAt == "" {
+		board.CreatedAt = now
+	}
+	board.UpdatedAt = now
+	if board.Nodes == nil {
+		board.Nodes = []models.CanvasNode{}
+	}
+
+	fileName := board.ID
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+
+	data, err := json.MarshalIndent(board, "", "  ")
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	if err := os.WriteFile(filePath, data, 0644); err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	return board, nil
+}
+
+func deleteCanvasBoard(rootPath, id string) error {
+	dir, err := getBoardsDir(rootPath)
+	if err != nil {
+		return err
+	}
+
+	fileName := id
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+	return os.Remove(filePath)
+}
+

@@ -1,0 +1,1003 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  LayoutGrid,
+  Plus,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  Save,
+  Trash2,
+  FileText,
+  Upload,
+  ChevronDown,
+  Check,
+  Folder,
+} from "lucide-react";
+import type {
+  CanvasBoard,
+  CanvasBoardInfo,
+  CanvasGroup,
+  CanvasNode,
+  CanvasViewport,
+  ScannedMediaItem,
+  ScannedVideo,
+} from "@reference-vault/shared";
+import {
+  fetchBoards,
+  fetchBoard,
+  saveBoard,
+  deleteBoard,
+  scanMedia,
+  scanLibrary,
+  uploadMediaFile,
+} from "../../lib/api";
+import { CanvasNodeComponent } from "./CanvasNodeComponent";
+import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu";
+import { ClipDrawer, type DragMediaPayload } from "./ClipDrawer";
+
+export interface PureRefCanvasProps {
+  libraryRoot: string;
+  mediaItems?: ScannedMediaItem[];
+  videos?: ScannedVideo[];
+  boardIdParam?: string;
+  onToast?: (message: string, type?: "success" | "error" | "info") => void;
+}
+
+export function PureRefCanvas({
+  libraryRoot,
+  mediaItems: propMediaItems,
+  videos: propVideos,
+  boardIdParam,
+  onToast,
+}: PureRefCanvasProps) {
+  const [boards, setBoards] = useState<CanvasBoardInfo[]>([]);
+  const [currentBoard, setCurrentBoard] = useState<CanvasBoard | null>(null);
+  const [internalMediaItems, setInternalMediaItems] = useState<ScannedMediaItem[]>([]);
+  const [internalVideos, setInternalVideos] = useState<ScannedVideo[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [contextMenuPos, setContextMenuPos] = useState<ContextMenuPosition | null>(null);
+  const [targetContextMenuNode, setTargetContextMenuNode] = useState<CanvasNode | null>(null);
+  const [isClipDrawerExpanded, setIsClipDrawerExpanded] = useState<boolean>(true);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+  const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
+
+  const mediaItems = propMediaItems && propMediaItems.length > 0 ? propMediaItems : internalMediaItems;
+  const videos = propVideos && propVideos.length > 0 ? propVideos : internalVideos;
+
+  // Scan library media if props are empty
+  useEffect(() => {
+    if (libraryRoot && (!propMediaItems || propMediaItems.length === 0)) {
+      scanMedia(libraryRoot)
+        .then((res) => setInternalMediaItems(res.items || []))
+        .catch(() => {});
+    }
+    if (libraryRoot && (!propVideos || propVideos.length === 0)) {
+      scanLibrary(libraryRoot)
+        .then((res) => setInternalVideos(res.videos || []))
+        .catch(() => {});
+    }
+  }, [libraryRoot, propMediaItems, propVideos]);
+
+  // Viewport Pan / Zoom State
+  const [viewport, setViewport] = useState<CanvasViewport>({ x: 0, y: 0, zoom: 1.0 });
+
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const isPanningRef = useRef<boolean>(false);
+  const panStartRef = useRef<{ x: number; y: number; initialVx: number; initialVy: number }>({
+    x: 0,
+    y: 0,
+    initialVx: 0,
+    initialVy: 0,
+  });
+  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Load list of boards & initial board
+  const loadBoardData = useCallback(
+    async (targetId?: string) => {
+      try {
+        const boardsRes = await fetchBoards(libraryRoot);
+        setBoards(boardsRes.boards);
+
+        const firstBoard = boardsRes.boards[0];
+        const idToLoad = targetId || boardIdParam || (firstBoard ? firstBoard.id : "main_board");
+        const boardRes = await fetchBoard(libraryRoot, idToLoad);
+        setCurrentBoard(boardRes.board);
+        setViewport(boardRes.board.viewport || { x: 0, y: 0, zoom: 1.0 });
+      } catch (err: any) {
+        onToast?.(err.message || "Failed to load canvas board.", "error");
+      }
+    },
+    [libraryRoot, boardIdParam, onToast]
+  );
+
+  useEffect(() => {
+    if (libraryRoot) {
+      loadBoardData();
+    }
+  }, [libraryRoot, loadBoardData]);
+
+  // Auto-Save Board State to Server
+  const triggerAutoSave = useCallback(
+    (boardToSave: CanvasBoard) => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+      setIsSaving(true);
+      setSaveSuccess(false);
+
+      saveTimeoutRef.current = setTimeout(async () => {
+        try {
+          await saveBoard(libraryRoot, boardToSave);
+          setIsSaving(false);
+          setSaveSuccess(true);
+          setTimeout(() => setSaveSuccess(false), 2000);
+        } catch (err: any) {
+          setIsSaving(false);
+          onToast?.("Failed to auto-save board layout.", "error");
+        }
+      }, 500);
+    },
+    [libraryRoot, onToast]
+  );
+
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const wheelDebounceRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Commit Viewport Changes to Board & Server
+  const commitViewport = useCallback(
+    (finalViewport: CanvasViewport) => {
+      if (!currentBoard) return;
+      const updatedBoard: CanvasBoard = {
+        ...currentBoard,
+        viewport: finalViewport,
+      };
+      setCurrentBoard(updatedBoard);
+      triggerAutoSave(updatedBoard);
+    },
+    [currentBoard, triggerAutoSave]
+  );
+
+  // Update Board Nodes
+  const updateNodes = useCallback(
+    (updater: (prevNodes: CanvasNode[]) => CanvasNode[]) => {
+      if (!currentBoard) return;
+      const newNodes = updater(currentBoard.nodes);
+      const updatedBoard: CanvasBoard = {
+        ...currentBoard,
+        nodes: newNodes,
+        viewport: viewportRef.current,
+      };
+      setCurrentBoard(updatedBoard);
+      triggerAutoSave(updatedBoard);
+    },
+    [currentBoard, triggerAutoSave]
+  );
+
+  // Selection & Grouping State
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [isSelecting, setIsSelecting] = useState<boolean>(false);
+  const [selectionStart, setSelectionStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [selectionCurrent, setSelectionCurrent] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const dragStartPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+
+  // Helper to select node (with Shift/Ctrl multi-selection support & group auto-selection)
+  const handleSelectNode = useCallback(
+    (nodeId: string, isMultiKey: boolean) => {
+      setSelectedNodeIds((prev) => {
+        if (isMultiKey) {
+          if (prev.includes(nodeId)) {
+            return prev.filter((id) => id !== nodeId);
+          }
+          return [...prev, nodeId];
+        }
+
+        const clickedNode = currentBoard?.nodes.find((n) => n.id === nodeId);
+        if (clickedNode?.groupId) {
+          const groupNodeIds = (currentBoard?.nodes || [])
+            .filter((n) => n.groupId === clickedNode.groupId)
+            .map((n) => n.id);
+          return Array.from(new Set([nodeId, ...groupNodeIds]));
+        }
+
+        return [nodeId];
+      });
+    },
+    [currentBoard]
+  );
+
+  // Grouping Actions
+  const handleGroupSelected = useCallback(() => {
+    if (selectedNodeIds.length === 0 || !currentBoard) return;
+
+    const newGroupId = `group-${Date.now()}`;
+    const nextGroupNum = (currentBoard.groups?.length || 0) + 1;
+    const newGroup: CanvasGroup = {
+      id: newGroupId,
+      title: `Reference Group ${nextGroupNum}`,
+      color: "#fbbf24",
+    };
+
+    const updatedNodes = currentBoard.nodes.map((n) =>
+      selectedNodeIds.includes(n.id) ? { ...n, groupId: newGroupId } : n
+    );
+
+    const updatedGroups = [...(currentBoard.groups || []), newGroup];
+    const updatedBoard: CanvasBoard = {
+      ...currentBoard,
+      nodes: updatedNodes,
+      groups: updatedGroups,
+      viewport: viewportRef.current,
+    };
+
+    setCurrentBoard(updatedBoard);
+    triggerAutoSave(updatedBoard);
+    onToast?.(`Grouped ${selectedNodeIds.length} items into ${newGroup.title}`, "success");
+  }, [selectedNodeIds, currentBoard, triggerAutoSave, onToast]);
+
+  const handleUngroupSelected = useCallback(() => {
+    if (selectedNodeIds.length === 0 || !currentBoard) return;
+
+    const updatedNodes = currentBoard.nodes.map((n) =>
+      selectedNodeIds.includes(n.id) ? { ...n, groupId: undefined } : n
+    );
+
+    // Filter out groups with 0 remaining nodes
+    const activeGroupIds = new Set(updatedNodes.map((n) => n.groupId).filter(Boolean));
+    const updatedGroups = (currentBoard.groups || []).filter((g) => activeGroupIds.has(g.id));
+
+    const updatedBoard: CanvasBoard = {
+      ...currentBoard,
+      nodes: updatedNodes,
+      groups: updatedGroups,
+      viewport: viewportRef.current,
+    };
+
+    setCurrentBoard(updatedBoard);
+    triggerAutoSave(updatedBoard);
+    onToast?.("Ungrouped selected items", "success");
+  }, [selectedNodeIds, currentBoard, triggerAutoSave, onToast]);
+
+  const handleRenameGroup = useCallback(
+    (groupId: string, newTitle: string) => {
+      if (!currentBoard) return;
+      const updatedGroups = (currentBoard.groups || []).map((g) =>
+        g.id === groupId ? { ...g, title: newTitle } : g
+      );
+      const updatedBoard: CanvasBoard = {
+        ...currentBoard,
+        groups: updatedGroups,
+        viewport: viewportRef.current,
+      };
+      setCurrentBoard(updatedBoard);
+      triggerAutoSave(updatedBoard);
+    },
+    [currentBoard, triggerAutoSave]
+  );
+
+  // Multi-Node Drag Handlers
+  const handleStartDragSelectedNodes = useCallback(
+    (targetNodeId: string) => {
+      let targetIds = selectedNodeIds.includes(targetNodeId)
+        ? selectedNodeIds
+        : [targetNodeId];
+
+      const targetNode = currentBoard?.nodes.find((n) => n.id === targetNodeId);
+      if (targetNode?.groupId) {
+        const gNodeIds = (currentBoard?.nodes || [])
+          .filter((n) => n.groupId === targetNode.groupId)
+          .map((n) => n.id);
+        targetIds = Array.from(new Set([...targetIds, ...gNodeIds]));
+      }
+
+      setSelectedNodeIds(targetIds);
+
+      const posMap = new Map<string, { x: number; y: number }>();
+      for (const id of targetIds) {
+        const n = currentBoard?.nodes.find((item) => item.id === id);
+        if (n) posMap.set(id, { x: n.x, y: n.y });
+      }
+      dragStartPositionsRef.current = posMap;
+    },
+    [selectedNodeIds, currentBoard]
+  );
+
+  const handleDragSelectedNodesDelta = useCallback(
+    (deltaX: number, deltaY: number) => {
+      setCurrentBoard((prev) => {
+        if (!prev) return prev;
+        const updatedNodes = prev.nodes.map((n) => {
+          const init = dragStartPositionsRef.current.get(n.id);
+          if (init) {
+            return {
+              ...n,
+              x: Math.round(init.x + deltaX),
+              y: Math.round(init.y + deltaY),
+            };
+          }
+          return n;
+        });
+        return { ...prev, nodes: updatedNodes };
+      });
+    },
+    []
+  );
+
+  const handleDragSelectedNodesEnd = useCallback(() => {
+    if (currentBoard) {
+      triggerAutoSave(currentBoard);
+    }
+  }, [currentBoard, triggerAutoSave]);
+
+  // Delete Selected Nodes Helper
+  const handleDeleteNode = useCallback(
+    (nodeId?: string) => {
+      let idsToDelete = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        idsToDelete = selectedNodeIds;
+      }
+      if (idsToDelete.length === 0) return;
+
+      updateNodes((prev) => prev.filter((n) => !idsToDelete.includes(n.id)));
+      setSelectedNodeIds((prev) => prev.filter((id) => !idsToDelete.includes(id)));
+      onToast?.(`Deleted ${idsToDelete.length} element(s)`, "info");
+    },
+    [selectedNodeIds, updateNodes, onToast]
+  );
+
+  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const isInput =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement)?.isContentEditable;
+
+      if (e.code === "Space" && !isInput) {
+        setIsSpacePressed(true);
+      }
+
+      if (!isInput) {
+        if (e.key === "Delete" || e.key === "Backspace") {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleDeleteNode();
+          }
+        } else if ((e.key === "g" || e.key === "G") && e.shiftKey) {
+          e.preventDefault();
+          handleUngroupSelected();
+        } else if (e.key === "g" || e.key === "G") {
+          e.preventDefault();
+          handleGroupSelected();
+        }
+      }
+    }
+    function handleKeyUp(e: KeyboardEvent) {
+      if (e.code === "Space") {
+        setIsSpacePressed(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [selectedNodeIds, handleDeleteNode, handleGroupSelected, handleUngroupSelected]);
+
+  const hasMovedRef = useRef<boolean>(false);
+
+  // Handle Canvas Pointer Down (Pan vs Marquee Selection vs Multi-Selection Drag)
+  const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    const isNodeClick = Boolean((e.target as HTMLElement).closest(".rv-canvas-node"));
+    const isGroupClick = Boolean((e.target as HTMLElement).closest(".rv-canvas-group-header"));
+    hasMovedRef.current = false;
+
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+
+    // Bounding box check for active selection
+    const selectedNodes = (currentBoard?.nodes || []).filter((n) => selectedNodeIds.includes(n.id));
+    let isInsideSelectionBox = false;
+    if (selectedNodes.length > 0) {
+      const selMinX = Math.min(...selectedNodes.map((n) => n.x));
+      const selMaxX = Math.max(...selectedNodes.map((n) => n.x + n.width));
+      const selMinY = Math.min(...selectedNodes.map((n) => n.y));
+      const selMaxY = Math.max(...selectedNodes.map((n) => n.y + n.height));
+      isInsideSelectionBox =
+        worldPos.x >= selMinX &&
+        worldPos.x <= selMaxX &&
+        worldPos.y >= selMinY &&
+        worldPos.y <= selMaxY;
+    }
+
+    if (e.button === 1 || e.button === 2 || (e.button === 0 && isSpacePressed)) {
+      // Pan Mode (Right-Click, Middle-Click, or Spacebar + Left-Click)
+      if (e.button === 2) {
+        e.preventDefault();
+      }
+      isPanningRef.current = true;
+      panStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        initialVx: viewportRef.current.x,
+        initialVy: viewportRef.current.y,
+      };
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } else if (e.button === 0 && (isNodeClick || isGroupClick || (isInsideSelectionBox && selectedNodes.length > 0))) {
+      // Dragging elements within active multi-selection
+      if (selectedNodes[0] && !isNodeClick) {
+        handleStartDragSelectedNodes(selectedNodes[0].id);
+      }
+    } else if (e.button === 0) {
+      // Left-Click on Empty Space -> Marquee Box Selection
+      setIsSelecting(true);
+      setSelectionStart(worldPos);
+      setSelectionCurrent(worldPos);
+
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        setSelectedNodeIds([]);
+      }
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent) => {
+    if (isPanningRef.current) {
+      const dx = e.clientX - panStartRef.current.x;
+      const dy = e.clientY - panStartRef.current.y;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        hasMovedRef.current = true;
+      }
+      setViewport({
+        ...viewportRef.current,
+        x: panStartRef.current.initialVx + dx,
+        y: panStartRef.current.initialVy + dy,
+      });
+    } else if (isSelecting) {
+      const worldPos = screenToWorld(e.clientX, e.clientY);
+      setSelectionCurrent(worldPos);
+
+      const minX = Math.min(selectionStart.x, worldPos.x);
+      const maxX = Math.max(selectionStart.x, worldPos.x);
+      const minY = Math.min(selectionStart.y, worldPos.y);
+      const maxY = Math.max(selectionStart.y, worldPos.y);
+
+      // AABB Intersects nodes
+      const hitIds = (currentBoard?.nodes || [])
+        .filter((n) => {
+          return (
+            n.x < maxX &&
+            n.x + n.width > minX &&
+            n.y < maxY &&
+            n.y + n.height > minY
+          );
+        })
+        .map((n) => n.id);
+
+      setSelectedNodeIds(hitIds);
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent) => {
+    if (isPanningRef.current) {
+      isPanningRef.current = false;
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+      commitViewport(viewportRef.current);
+    } else if (isSelecting) {
+      setIsSelecting(false);
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  // Handle Zoom Wheel centered on cursor
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    if (!canvasRef.current) return;
+
+    const currentV = viewportRef.current;
+    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+    const newZoom = Math.min(Math.max(0.15, currentV.zoom * zoomFactor), 4.0);
+
+    const rect = canvasRef.current.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    // Adjust pan offsets so zoom centers on cursor
+    const worldX = (mouseX - currentV.x) / currentV.zoom;
+    const worldY = (mouseY - currentV.y) / currentV.zoom;
+
+    const newX = mouseX - worldX * newZoom;
+    const newY = mouseY - worldY * newZoom;
+
+    const newViewport = {
+      x: Math.round(newX),
+      y: Math.round(newY),
+      zoom: Number(newZoom.toFixed(3)),
+    };
+
+    setViewport(newViewport);
+
+    // Debounce save when scrolling stops
+    if (wheelDebounceRef.current) clearTimeout(wheelDebounceRef.current);
+    wheelDebounceRef.current = setTimeout(() => {
+      commitViewport(newViewport);
+    }, 300);
+  };
+
+  // Convert Screen Coordinates -> Canvas World Coordinates
+  const screenToWorld = useCallback(
+    (screenX: number, screenY: number) => {
+      if (!canvasRef.current) return { x: 0, y: 0 };
+      const rect = canvasRef.current.getBoundingClientRect();
+      const relativeX = screenX - rect.left;
+      const relativeY = screenY - rect.top;
+      const currentV = viewportRef.current;
+      return {
+        x: Math.round((relativeX - currentV.x) / currentV.zoom),
+        y: Math.round((relativeY - currentV.y) / currentV.zoom),
+      };
+    },
+    []
+  );
+
+  // Handle Canvas Drag and Drop
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+
+    // Case 1: Dropped files from OS Desktop / File Explorer
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const droppedFiles = Array.from(e.dataTransfer.files);
+      for (let i = 0; i < droppedFiles.length; i++) {
+        const file = droppedFiles[i];
+        if (!file) continue;
+        const fileName = file.name;
+        try {
+          await uploadMediaFile(libraryRoot, fileName, file);
+          const isVideo =
+            file.type.startsWith("video/") ||
+            fileName.endsWith(".mp4") ||
+            fileName.endsWith(".webm") ||
+            fileName.endsWith(".mov");
+          const relativePath = isVideo
+            ? `media/videos/${fileName}`
+            : `media/images/${fileName}`;
+
+          const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1 + i;
+          const newNode: CanvasNode = {
+            id: `node-${Date.now()}-${i}`,
+            type: isVideo ? "video" : "image",
+            relativePath,
+            x: worldPos.x + i * 20,
+            y: worldPos.y + i * 20,
+            width: 640,
+            height: 420,
+            zIndex: maxZ,
+          };
+          updateNodes((prev) => [...prev, newNode]);
+          setSelectedNodeIds([newNode.id]);
+          onToast?.(`Uploaded and added ${fileName} to canvas!`, "success");
+        } catch (err: any) {
+          onToast?.(`Failed to upload file ${fileName}`, "error");
+        }
+      }
+      return;
+    }
+
+    // Case 2: Dropped clip item from ClipDrawer carousel
+    try {
+      const rawJson =
+        e.dataTransfer.getData("application/json") ||
+        e.dataTransfer.getData("text/plain");
+
+      if (rawJson) {
+        const payload: DragMediaPayload = JSON.parse(rawJson);
+        if (payload.relativePath) {
+          const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
+          const newNode: CanvasNode = {
+            id: `node-${Date.now()}`,
+            type: payload.type,
+            relativePath: payload.relativePath,
+            x: worldPos.x,
+            y: worldPos.y,
+            width: payload.width || 640,
+            height: payload.height || 420,
+            zIndex: maxZ,
+          };
+
+          updateNodes((prev) => [...prev, newNode]);
+          setSelectedNodeId(newNode.id);
+          onToast?.("Added reference clip to canvas!", "success");
+        }
+      }
+    } catch (err) {
+      // Ignore invalid drag payload
+    }
+  };
+
+  // Handle Canvas Context Menu (Right-Click)
+  const handleContextMenu = (e: React.MouseEvent, targetNode: CanvasNode | null = null) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    // If mouse moved while right-clicking, user was panning -> do NOT show context menu
+    if (hasMovedRef.current) {
+      return;
+    }
+
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+    setContextMenuPos({
+      x: e.clientX,
+      y: e.clientY,
+      canvasX: worldPos.x,
+      canvasY: worldPos.y,
+    });
+    setTargetContextMenuNode(targetNode);
+  };
+
+  // Create New Text Sticky Note
+  const handleAddTextNode = (canvasX: number, canvasY: number) => {
+    const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
+    const newNode: CanvasNode = {
+      id: `text-${Date.now()}`,
+      type: "text",
+      text: "Double click to edit note...",
+      x: canvasX,
+      y: canvasY,
+      width: 280,
+      height: 150,
+      fontSize: 16,
+      zIndex: maxZ,
+      color: "#fbbf24",
+    };
+    updateNodes((prev) => [...prev, newNode]);
+    setSelectedNodeId(newNode.id);
+  };
+
+  const handleToggleLockNode = (nodeId: string) => {
+    updateNodes((prev) =>
+      prev.map((n) => (n.id === nodeId ? { ...n, locked: !n.locked } : n))
+    );
+  };
+
+  const handleBringToFront = (nodeId: string) => {
+    const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
+    updateNodes((prev) =>
+      prev.map((n) => (n.id === nodeId ? { ...n, zIndex: maxZ } : n))
+    );
+  };
+
+  const handleSendToBack = (nodeId: string) => {
+    const minZ = Math.min(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) - 1;
+    updateNodes((prev) =>
+      prev.map((n) => (n.id === nodeId ? { ...n, zIndex: minZ } : n))
+    );
+  };
+
+  const handleChangeColor = (nodeId: string, color: string) => {
+    updateNodes((prev) =>
+      prev.map((n) => (n.id === nodeId ? { ...n, color } : n))
+    );
+  };
+
+  // Create New Board
+  const handleCreateNewBoard = async () => {
+    const name = prompt("Enter new moodboard name:", "New Moodboard");
+    if (!name?.trim()) return;
+
+    const newBoard: CanvasBoard = {
+      id: `board_${Date.now()}`,
+      name: name.trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      viewport: { x: 0, y: 0, zoom: 1.0 },
+      nodes: [],
+    };
+
+    try {
+      await saveBoard(libraryRoot, newBoard);
+      onToast?.(`Created new board "${newBoard.name}"`, "success");
+      loadBoardData(newBoard.id);
+    } catch (err: any) {
+      onToast?.("Failed to create new board.", "error");
+    }
+  };
+
+  // Clear Board
+  const handleClearBoard = () => {
+    if (window.confirm("Are you sure you want to clear all elements from this board?")) {
+      updateNodes(() => []);
+      setSelectedNodeId(null);
+    }
+  };
+
+  return (
+    <div className="rv-canvas-view-root">
+      {/* Canvas Top Toolbar */}
+      <div className="rv-canvas-toolbar">
+        {/* Board Switcher */}
+        <div className="rv-canvas-board-select-wrapper">
+          <LayoutGrid size={16} className="rv-accent-icon" />
+          <select
+            value={currentBoard?.id || ""}
+            onChange={(e) => loadBoardData(e.target.value)}
+            className="rv-canvas-board-select"
+          >
+            {boards.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.nodeCount} items)
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
+            title="Create new board"
+            onClick={handleCreateNewBoard}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+
+        {/* Action Controls */}
+        <div className="rv-canvas-toolbar-group">
+          <button
+            type="button"
+            className="rv-btn rv-btn-sm rv-btn-secondary"
+            onClick={() => {
+              const centerWorld = screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
+              handleAddTextNode(centerWorld.x, centerWorld.y);
+            }}
+          >
+            <FileText size={14} /> Add Text Note
+          </button>
+        </div>
+
+        {/* Viewport Zoom Controls */}
+        <div className="rv-canvas-toolbar-group">
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
+            title="Zoom Out"
+            onClick={() => {
+              const newV = { ...viewport, zoom: Math.max(0.2, viewport.zoom - 0.15) };
+              setViewport(newV);
+              commitViewport(newV);
+            }}
+          >
+            <ZoomOut size={14} />
+          </button>
+          <span className="rv-canvas-zoom-text">{Math.round(viewport.zoom * 100)}%</span>
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
+            title="Zoom In"
+            onClick={() => {
+              const newV = { ...viewport, zoom: Math.min(3.0, viewport.zoom + 0.15) };
+              setViewport(newV);
+              commitViewport(newV);
+            }}
+          >
+            <ZoomIn size={14} />
+          </button>
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
+            title="Reset Zoom & Pan"
+            onClick={() => {
+              const newV = { x: 0, y: 0, zoom: 1.0 };
+              setViewport(newV);
+              commitViewport(newV);
+            }}
+          >
+            <RotateCcw size={14} />
+          </button>
+        </div>
+
+        {/* Save Status & Clear */}
+        <div className="rv-canvas-toolbar-right">
+          <span className="rv-canvas-save-status">
+            {isSaving ? (
+              <>
+                <Save size={12} className="rv-spin" /> Saving...
+              </>
+            ) : saveSuccess ? (
+              <>
+                <Check size={12} style={{ color: "#34d399" }} /> Saved
+              </>
+            ) : (
+              "Auto-saved"
+            )}
+          </span>
+
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm rv-danger-hover"
+            title="Clear canvas"
+            onClick={handleClearBoard}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Viewport Container */}
+      <div
+        ref={canvasRef}
+        className={`rv-canvas-viewport ${isSpacePressed ? "rv-canvas-cursor-grab" : ""}`}
+        style={{
+          backgroundPosition: `${viewport.x}px ${viewport.y}px`,
+          backgroundSize: `${36 * viewport.zoom}px ${36 * viewport.zoom}px`,
+        }}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onWheel={handleWheel}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onContextMenu={(e) => handleContextMenu(e, null)}
+      >
+        {/* Infinite Transformed World Layer */}
+        <div
+          className="rv-canvas-world-layer"
+          style={{
+            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            transformOrigin: "0 0",
+          }}
+        >
+          {/* World Center Origin Marker (0, 0) */}
+          <div className="rv-canvas-origin-marker">
+            <div className="rv-origin-axis-x" />
+            <div className="rv-origin-axis-y" />
+            <div className="rv-origin-badge">
+              <span className="rv-origin-dot" />
+              <span>(0, 0) Canvas Center</span>
+            </div>
+          </div>
+          {/* Render Groups Containers */}
+          {(currentBoard?.groups || []).map((group) => {
+            const groupNodes = (currentBoard?.nodes || []).filter((n) => n.groupId === group.id);
+            if (groupNodes.length === 0) return null;
+
+            const minX = Math.min(...groupNodes.map((n) => n.x)) - 16;
+            const minY = Math.min(...groupNodes.map((n) => n.y)) - 32;
+            const maxX = Math.max(...groupNodes.map((n) => n.x + n.width)) + 16;
+            const maxY = Math.max(...groupNodes.map((n) => n.y + n.height)) + 16;
+            const width = maxX - minX;
+            const height = maxY - minY;
+
+            return (
+              <div
+                key={group.id}
+                className="rv-canvas-group-container"
+                style={{
+                  position: "absolute",
+                  left: `${minX}px`,
+                  top: `${minY}px`,
+                  width: `${width}px`,
+                  height: `${height}px`,
+                  zIndex: 0,
+                }}
+              >
+                <div
+                  className="rv-canvas-group-header"
+                  onPointerDown={(e) => {
+                    if (e.button === 0) {
+                      e.stopPropagation();
+                      const gNodeIds = groupNodes.map((n) => n.id);
+                      setSelectedNodeIds(gNodeIds);
+                      if (groupNodes[0]) {
+                        handleStartDragSelectedNodes(groupNodes[0].id);
+                      }
+                    }
+                  }}
+                >
+                  <Folder size={12} className="rv-group-icon" />
+                  <input
+                    type="text"
+                    value={group.title}
+                    onChange={(e) => handleRenameGroup(group.id, e.target.value)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="rv-group-title-input"
+                  />
+                  <span className="rv-group-count">{groupNodes.length} items</span>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Render Nodes */}
+          {currentBoard?.nodes.map((node) => (
+            <CanvasNodeComponent
+              key={node.id}
+              node={node}
+              libraryRoot={libraryRoot}
+              zoom={viewport.zoom}
+              isSelected={selectedNodeIds.includes(node.id)}
+              onSelect={(e) => {
+                handleSelectNode(node.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                handleStartDragSelectedNodes(node.id);
+              }}
+              onUpdate={(updated) =>
+                updateNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+              }
+              onDelete={(id) => handleDeleteNode(id)}
+              onContextMenu={(e, targetNode) => handleContextMenu(e, targetNode)}
+              onDragDelta={handleDragSelectedNodesDelta}
+              onDragEnd={handleDragSelectedNodesEnd}
+              onDoubleClickNode={() => setSelectedNodeIds([node.id])}
+            />
+          ))}
+
+          {/* Marquee Selection Box Overlay */}
+          {isSelecting && (
+            <div
+              className="rv-canvas-marquee-box"
+              style={{
+                position: "absolute",
+                left: `${Math.min(selectionStart.x, selectionCurrent.x)}px`,
+                top: `${Math.min(selectionStart.y, selectionCurrent.y)}px`,
+                width: `${Math.abs(selectionCurrent.x - selectionStart.x)}px`,
+                height: `${Math.abs(selectionCurrent.y - selectionStart.y)}px`,
+                zIndex: 9999,
+              }}
+            />
+          )}
+        </div>
+
+        {/* Canvas Empty Hint */}
+        {(!currentBoard || currentBoard.nodes.length === 0) && (
+          <div className="rv-canvas-empty-overlay">
+            <LayoutGrid size={32} className="rv-empty-icon" />
+            <h3>Empty Canvas</h3>
+            <p>Drag clips from the drawer below or right-click to add text notes.</p>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible Clip Drawer Side-Scroller */}
+      <ClipDrawer
+        libraryRoot={libraryRoot}
+        mediaItems={mediaItems}
+        videos={videos}
+        isExpanded={isClipDrawerExpanded}
+        onToggleExpand={() => setIsClipDrawerExpanded((prev) => !prev)}
+      />
+
+      {/* Right-Click Context Menu */}
+      <CanvasContextMenu
+        position={contextMenuPos}
+        targetNode={targetContextMenuNode}
+        selectedCount={selectedNodeIds.length}
+        onClose={() => setContextMenuPos(null)}
+        onAddTextNode={handleAddTextNode}
+        onResetView={() => {
+          const resetV = { x: 0, y: 0, zoom: 1.0 };
+          setViewport(resetV);
+          commitViewport(resetV);
+        }}
+        onClearBoard={handleClearBoard}
+        onDeleteNode={(id) => handleDeleteNode(id)}
+        onToggleLockNode={handleToggleLockNode}
+        onBringToFront={handleBringToFront}
+        onSendToBack={handleSendToBack}
+        onChangeColor={handleChangeColor}
+        onGroupSelection={handleGroupSelected}
+        onUngroupSelection={handleUngroupSelected}
+      />
+    </div>
+  );
+}

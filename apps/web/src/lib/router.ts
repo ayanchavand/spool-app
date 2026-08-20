@@ -6,6 +6,7 @@ export type Route =
   | { view: "BROWSE_LIBRARY" }
   | { view: "BROWSE_TAGS" }
   | { view: "CLIP_FEED" }
+  | { view: "CANVAS"; boardId?: string }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
   | { view: "STATS" }
@@ -17,6 +18,8 @@ export function routeToPath(route: Route): string {
       return "/tags";
     case "CLIP_FEED":
       return "/feed";
+    case "CANVAS":
+      return route.boardId ? `/canvas?board=${encodeURIComponent(route.boardId)}` : "/canvas";
     case "IMPORT_VIDEO":
       return "/import";
     case "STATS":
@@ -61,6 +64,10 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
     const path = location.pathname;
     if (path === "/tags") return { view: "BROWSE_TAGS" };
     if (path === "/media" || path === "/feed") return { view: "CLIP_FEED" };
+    if (path === "/canvas") {
+      const boardId = searchParams.get("board") || undefined;
+      return { view: "CANVAS", boardId };
+    }
     if (path === "/import") return { view: "IMPORT_VIDEO" };
     if (path === "/stats") return { view: "STATS" };
     if (path === "/settings") return { view: "SETTINGS" };

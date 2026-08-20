@@ -8,6 +8,27 @@ export function buildThumbnailUrl(rootPath: string, relativePath: string): strin
   return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
 }
 
+export function calculateStandardizedDimensions(
+  originalWidth?: number,
+  originalHeight?: number,
+  maxSize: number = 720
+): { width: number; height: number } {
+  if (!originalWidth || !originalHeight || originalWidth <= 0 || originalHeight <= 0) {
+    return { width: maxSize, height: Math.round(maxSize * (9 / 16)) };
+  }
+
+  const aspect = originalWidth / originalHeight;
+  if (aspect >= 1) {
+    const width = Math.min(originalWidth, maxSize);
+    const height = Math.max(60, Math.round(width / aspect));
+    return { width, height };
+  } else {
+    const height = Math.min(originalHeight, maxSize);
+    const width = Math.max(60, Math.round(height * aspect));
+    return { width, height };
+  }
+}
+
 export function shuffleArray<T>(array: T[]): T[] {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {

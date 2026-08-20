@@ -1,0 +1,402 @@
+import { useState, useRef, useEffect, useCallback } from "react";
+import { Lock, FileText, Image as ImageIcon, Video as VideoIcon, Trash2, Bold, Italic, Type } from "lucide-react";
+import type { CanvasNode } from "@reference-vault/shared";
+
+import { buildMediaUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
+
+export interface CanvasNodeComponentProps {
+  node: CanvasNode;
+  libraryRoot: string;
+  zoom: number;
+  isSelected: boolean;
+  onSelect: (e: React.MouseEvent) => void;
+  onUpdate: (updatedNode: CanvasNode) => void;
+  onDelete: (nodeId: string) => void;
+  onContextMenu: (e: React.MouseEvent, node: CanvasNode) => void;
+  onDragDelta?: (deltaX: number, deltaY: number) => void;
+  onDragEnd?: () => void;
+  onDoubleClickNode?: (e: React.MouseEvent) => void;
+}
+
+export function CanvasNodeComponent({
+  node,
+  libraryRoot,
+  zoom,
+  isSelected,
+  onSelect,
+  onUpdate,
+  onDelete,
+  onContextMenu,
+  onDragDelta,
+  onDragEnd,
+  onDoubleClickNode,
+}: CanvasNodeComponentProps) {
+  const [isEditingText, setIsEditingText] = useState(false);
+  const [textValue, setTextValue] = useState(node.text || "");
+  const [isDragging, setIsDragging] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+
+  const nodeRef = useRef<HTMLDivElement>(null);
+  const dragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number }>({
+    mouseX: 0,
+    mouseY: 0,
+    initialX: 0,
+    initialY: 0,
+  });
+  const resizeStartRef = useRef<{ mouseX: number; mouseY: number; initialWidth: number; initialHeight: number }>({
+    mouseX: 0,
+    mouseY: 0,
+    initialWidth: 0,
+    initialHeight: 0,
+  });
+  const [localPos, setLocalPos] = useState({
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
+  });
+
+  useEffect(() => {
+    setTextValue(node.text || "");
+  }, [node.text]);
+
+  useEffect(() => {
+    setLocalPos({
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+    });
+  }, [node.x, node.y, node.width, node.height]);
+
+  const localPosRef = useRef(localPos);
+  localPosRef.current = localPos;
+
+  // Handle Drag Move
+  const handlePointerDownMove = (e: React.PointerEvent) => {
+    if (e.button !== 0) return; // Only left click drag
+    if (node.locked || isEditingText) return;
+
+    e.stopPropagation();
+    onSelect(e);
+
+    setIsDragging(true);
+    dragStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      initialX: localPos.x,
+      initialY: localPos.y,
+    };
+
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (isDragging) {
+      e.stopPropagation();
+      const deltaX = Math.round((e.clientX - dragStartRef.current.mouseX) / zoom);
+      const deltaY = Math.round((e.clientY - dragStartRef.current.mouseY) / zoom);
+
+      if (onDragDelta) {
+        onDragDelta(deltaX, deltaY);
+      } else {
+        setLocalPos((prev) => ({
+          ...prev,
+          x: Math.round(dragStartRef.current.initialX + deltaX),
+          y: Math.round(dragStartRef.current.initialY + deltaY),
+        }));
+      }
+    } else if (isResizing) {
+      e.stopPropagation();
+      const deltaX = (e.clientX - resizeStartRef.current.mouseX) / zoom;
+      const deltaY = (e.clientY - resizeStartRef.current.mouseY) / zoom;
+      const newWidth = Math.max(100, Math.round(resizeStartRef.current.initialWidth + deltaX));
+      const newHeight = Math.max(60, Math.round(resizeStartRef.current.initialHeight + deltaY));
+      setLocalPos((prev) => ({
+        ...prev,
+        width: newWidth,
+        height: newHeight,
+      }));
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (isDragging || isResizing) {
+      e.stopPropagation();
+      const wasDragging = isDragging;
+      const wasResizing = isResizing;
+      setIsDragging(false);
+      setIsResizing(false);
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore pointer capture release error
+      }
+      if (wasDragging && onDragEnd) {
+        onDragEnd();
+      }
+      if (wasResizing || !onDragEnd) {
+        // Commit final position & size to parent board state
+        onUpdate({
+          ...node,
+          x: localPosRef.current.x,
+          y: localPosRef.current.y,
+          width: localPosRef.current.width,
+          height: localPosRef.current.height,
+        });
+      }
+    }
+  };
+
+  // Handle Resize Drag
+  const handleResizePointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    if (node.locked) return;
+
+    e.stopPropagation();
+    setIsResizing(true);
+    resizeStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      initialWidth: localPos.width,
+      initialHeight: localPos.height,
+    };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleSaveText = () => {
+    setIsEditingText(false);
+    if (textValue !== node.text) {
+      onUpdate({
+        ...node,
+        text: textValue,
+      });
+    }
+  };
+
+  const mediaUrl = node.relativePath
+    ? buildMediaUrl(libraryRoot, node.relativePath)
+    : "";
+
+  const noteColor = node.color || "#fbbf24";
+
+  return (
+    <div
+      ref={nodeRef}
+      className={`rv-canvas-node ${isSelected ? "rv-canvas-node-selected" : ""} ${
+        node.locked ? "rv-canvas-node-locked" : ""
+      }`}
+      style={{
+        position: "absolute",
+        left: `${localPos.x}px`,
+        top: `${localPos.y}px`,
+        width: `${localPos.width}px`,
+        height: `${localPos.height}px`,
+        zIndex: node.zIndex,
+        transform: node.rotation ? `rotate(${node.rotation}deg)` : undefined,
+      }}
+      onPointerDown={handlePointerDownMove}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onContextMenu={(e) => onContextMenu(e, node)}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onDoubleClickNode?.(e);
+      }}
+    >
+      {/* Locked Badge or Floating Action Toolbar when selected */}
+      {isSelected ? (
+        <div className="rv-node-action-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+          {node.type === "text" && (
+            <>
+              {/* Bold Toggle */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.bold ? "rv-action-active" : ""}`}
+                title="Toggle Bold"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, bold: !node.bold });
+                }}
+              >
+                <Bold size={12} />
+              </button>
+
+              {/* Italic Toggle */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.italic ? "rv-action-active" : ""}`}
+                title="Toggle Italic"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, italic: !node.italic });
+                }}
+              >
+                <Italic size={12} />
+              </button>
+
+              <div className="rv-node-toolbar-divider" />
+
+              {/* Font Size Selector */}
+              <div className="rv-node-size-group">
+                {[14, 16, 20, 24].map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    className={`rv-node-size-btn ${
+                      (node.fontSize || 16) === size ? "rv-size-active" : ""
+                    }`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUpdate({ ...node, fontSize: size });
+                    }}
+                    title={`Text Size: ${size}px`}
+                  >
+                    {size === 14 ? "14" : size === 16 ? "16" : size === 20 ? "20" : "24"}
+                  </button>
+                ))}
+              </div>
+
+              <div className="rv-node-toolbar-divider" />
+
+              {/* Sticky Note Color Swatches */}
+              <div className="rv-node-color-palette">
+                {["#fbbf24", "#38bdf8", "#34d399", "#c084fc", "#f43f5e", "#ffffff"].map(
+                  (hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`rv-node-color-swatch ${
+                        node.color === hex ? "rv-swatch-active" : ""
+                      }`}
+                      style={{ backgroundColor: hex }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdate({ ...node, color: hex });
+                      }}
+                      title="Change Note Color"
+                    />
+                  )
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="rv-node-toolbar-divider" />
+
+          {/* Delete Node Button */}
+          <button
+            type="button"
+            className="rv-node-action-btn rv-node-action-delete"
+            title="Remove element (Delete / Backspace)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(node.id);
+            }}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      ) : node.locked ? (
+        <div className="rv-canvas-node-locked-badge">
+          <Lock size={12} />
+        </div>
+      ) : null}
+
+      {/* Node Content */}
+      {node.type === "text" ? (
+        <div
+          className="rv-canvas-text-note"
+          style={{
+            borderLeft: `3px solid ${noteColor}`,
+            background: "rgba(18, 18, 24, 0.82)",
+            backdropFilter: "blur(12px)",
+          }}
+        >
+          {isEditingText ? (
+            <textarea
+              autoFocus
+              className="rv-canvas-text-editor"
+              style={{
+                fontSize: `${node.fontSize || 16}px`,
+                fontWeight: node.bold ? "bold" : "normal",
+                fontStyle: node.italic ? "italic" : "normal",
+                color: node.color === "#ffffff" ? "#f3f4f6" : noteColor,
+              }}
+              value={textValue}
+              onChange={(e) => setTextValue(e.target.value)}
+              onBlur={handleSaveText}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  handleSaveText();
+                }
+              }}
+              placeholder="Type note..."
+            />
+          ) : (
+            <div
+              className="rv-canvas-text-body"
+              style={{
+                fontSize: `${node.fontSize || 16}px`,
+                fontWeight: node.bold ? "bold" : "normal",
+                fontStyle: node.italic ? "italic" : "normal",
+                color: node.color === "#ffffff" ? "#f3f4f6" : noteColor,
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onDoubleClickNode?.(e);
+                if (!node.locked) setIsEditingText(true);
+              }}
+            >
+              {textValue ? (
+                textValue
+              ) : (
+                <span className="rv-canvas-text-placeholder">Double click to add text...</span>
+              )}
+            </div>
+          )}
+        </div>
+      ) : node.type === "video" ? (
+        <div className="rv-canvas-media-wrapper">
+          <video
+            src={mediaUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            className="rv-canvas-media-content"
+            onLoadedMetadata={(e) => {
+              const video = e.currentTarget;
+              video.play().catch(() => {});
+            }}
+          />
+        </div>
+      ) : (
+        <div className="rv-canvas-media-wrapper">
+          <img
+            src={mediaUrl}
+            alt={node.relativePath || "Reference image"}
+            className="rv-canvas-media-content"
+            draggable={false}
+            onError={(e) => {
+              // Fallback placeholder if image stream fails
+              (e.target as HTMLImageElement).src =
+                "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='12'%3EMedia Missing%3C/text%3E%3C/svg%3E";
+            }}
+          />
+        </div>
+      )}
+
+      {/* Resize Handle (visible when selected & not locked) */}
+      {isSelected && !node.locked && (
+        <div
+          className="rv-canvas-resize-handle"
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          title="Drag to resize"
+        />
+      )}
+    </div>
+  );
+}

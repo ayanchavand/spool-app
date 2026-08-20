@@ -1,4 +1,4 @@
-import { FormEvent, useState, useMemo } from "react";
+import { FormEvent, useState, useMemo, useRef } from "react";
 import {
   Settings as SettingsIcon,
   AlertCircle,
@@ -24,16 +24,36 @@ import {
   SlidersHorizontal,
   Palette,
   Loader2,
+  Shield,
+  ShieldAlert,
+  Grid,
 } from "lucide-react";
-import { ApiError, putLibraryConfig, renameProject, regenerateThumbnails } from "../../lib/api";
+import {
+  ApiError,
+  putLibraryConfig,
+  renameProject,
+  regenerateThumbnails,
+  fetchCensorStatus,
+  batchCensorMedia,
+  scanMedia,
+} from "../../lib/api";
 import { Button, Input, Badge, Card, IconButton, useToast } from "../../components/ui";
 import { ThemeSelector } from "../../components/ui/ThemeSelector";
-import type { LibraryConfig, LibraryConfigField, ProjectInfo } from "@reference-vault/shared";
+import type {
+  LibraryConfig,
+  LibraryConfigField,
+  ProjectInfo,
+  CensorStatusResponse,
+  CensorStyle,
+  CensorTarget,
+} from "@reference-vault/shared";
 import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
+import { CENSOR_STYLES } from "../censor/CensorModal";
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
 export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
+export const defaultCensorStyleKey = "reference-vault.default-censor-style";
 
 interface SettingsProps {
   videoLibraryPath: string;
@@ -43,7 +63,7 @@ interface SettingsProps {
   onProjectRenamed?: (newProject: ProjectInfo) => void;
 }
 
-type TabType = "all" | "project" | "metadata" | "display" | "media-wall";
+type TabType = "all" | "project" | "metadata" | "display" | "media-wall" | "censor";
 
 interface PresetSchema {
   name: string;
@@ -131,6 +151,213 @@ export function Settings({
   // Demo state for hover delay preview zone
   const [hoverPreviewing, setHoverPreviewing] = useState(false);
   const [hoverStreamStarted, setHoverStreamStarted] = useState(false);
+
+  // Censor Preference states
+  const [defaultCensorStyle, setDefaultCensorStyle] = useState<CensorStyle>(
+    () => (localStorage.getItem(defaultCensorStyleKey) as CensorStyle) || "blur"
+  );
+  const [censorStatus, setCensorStatus] = useState<CensorStatusResponse | null>(null);
+  const [isCheckingCensorStatus, setIsCheckingCensorStatus] = useState(false);
+  const [batchCensorStyle, setBatchCensorStyle] = useState<CensorStyle>("blur");
+  const [isBatchCensoring, setIsBatchCensoring] = useState(false);
+  const [batchResultSummary, setBatchResultSummary] = useState<string | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{
+    current: number;
+    total: number;
+    percent: number;
+    currentItemName: string;
+    totalDetections: number;
+    failedCount: number;
+    statusText: string;
+  } | null>(null);
+  const cancelBatchRef = useRef<boolean>(false);
+
+  const checkCensorEngine = async () => {
+    setIsCheckingCensorStatus(true);
+    try {
+      const status = await fetchCensorStatus();
+      setCensorStatus(status);
+      if (status.status === "missing_dependencies") {
+        showToast({
+          type: "warning",
+          title: "AI Dependencies Missing",
+          message: "Python found, but PyTorch/Ultralytics is not installed. Install requirements to enable AI censoring.",
+          duration: 6000,
+        });
+      } else {
+        showToast({
+          type: "success",
+          title: "Censor Engine Online",
+          message: status.cudaAvailable
+            ? `CUDA GPU active (${status.gpuName || "GPU"}), model: ${status.model}`
+            : `Running on CPU (model: ${status.model})`,
+        });
+      }
+    } catch (err: any) {
+      setCensorStatus(null);
+      showToast({
+        type: "error",
+        title: "Engine Check Failed",
+        message: err?.message || "Could not connect to censor service.",
+      });
+    } finally {
+      setIsCheckingCensorStatus(false);
+    }
+  };
+
+  const handleCancelBatchCensor = () => {
+    cancelBatchRef.current = true;
+    setBatchProgress((prev) => (prev ? { ...prev, statusText: "Stopping batch process..." } : null));
+  };
+
+  const handleRunBatchCensorProject = async () => {
+    if (!videoLibraryPath) return;
+    setIsBatchCensoring(true);
+    setBatchResultSummary(null);
+    cancelBatchRef.current = false;
+
+    try {
+      // 1. Check engine status
+      const engine = await fetchCensorStatus().catch(() => null);
+      if (!engine || engine.status === "offline") {
+        showToast({
+          type: "error",
+          title: "AI Censor Engine Offline",
+          message: "The Censor sidecar is offline. Start the daemon with 'python erax-censor-cli/api_server.py --port 4315' or set CENSOR_API_URL if using Docker.",
+          duration: 8000,
+        });
+        setIsBatchCensoring(false);
+        return;
+      }
+      if (engine.status === "missing_dependencies") {
+        showToast({
+          type: "warning",
+          title: "AI Dependencies Missing",
+          message: "PyTorch/Ultralytics dependencies are not installed. Run 'pip install -r erax-censor-cli/requirements.txt' to enable AI censoring.",
+          duration: 8000,
+        });
+        setIsBatchCensoring(false);
+        return;
+      }
+
+      // 2. Scan media files
+      const mediaRes = await scanMedia(videoLibraryPath);
+      // Only process raw images (skip existing *_censored copies)
+      const imageItems = mediaRes.items.filter(
+        (item) => item.type === "image" && !item.relativePath.includes("_censored")
+      );
+
+      if (imageItems.length === 0) {
+        showToast({
+          type: "info",
+          title: "No Uncensored Images Found",
+          message: "No original image media items found in this project to censor.",
+        });
+        setIsBatchCensoring(false);
+        return;
+      }
+
+      const total = imageItems.length;
+      let processed = 0;
+      let totalDetections = 0;
+      let failed = 0;
+      const CHUNK_SIZE = 8;
+
+      setBatchProgress({
+        current: 0,
+        total,
+        percent: 0,
+        currentItemName: imageItems[0]?.relativePath.split("/").pop() || "",
+        totalDetections: 0,
+        failedCount: 0,
+        statusText: `Starting batch censor on ${total} images...`,
+      });
+
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
+        if (cancelBatchRef.current) {
+          showToast({
+            type: "warning",
+            title: "Batch Censoring Stopped",
+            message: `Stopped by user. Processed ${processed} of ${total} images.`,
+          });
+          break;
+        }
+
+        const chunk = imageItems.slice(i, i + CHUNK_SIZE);
+        const currentItemName = chunk[0]?.relativePath.split("/").pop() || "";
+
+        setBatchProgress({
+          current: processed,
+          total,
+          percent: Math.round((processed / total) * 100),
+          currentItemName,
+          totalDetections,
+          failedCount: failed,
+          statusText: `Processing images ${i + 1}–${Math.min(i + CHUNK_SIZE, total)} of ${total}...`,
+        });
+
+        try {
+          const res = await batchCensorMedia({
+            rootPath: videoLibraryPath,
+            mediaRelativePaths: chunk.map((item) => item.relativePath),
+            style: batchCensorStyle,
+            targets: ["all"],
+          });
+
+          processed += res.processedCount;
+          totalDetections += res.totalDetections;
+          if (res.processedCount < chunk.length) {
+            failed += chunk.length - res.processedCount;
+          }
+        } catch (chunkErr: any) {
+          failed += chunk.length;
+          console.error("Batch chunk error:", chunkErr);
+          // If first chunk fails completely, throw to stop cascade
+          if (processed === 0 && i === 0) {
+            throw new Error(chunkErr?.message || "Failed to communicate with Censor service.");
+          }
+        }
+
+        setBatchProgress({
+          current: processed,
+          total,
+          percent: Math.round((processed / total) * 100),
+          currentItemName,
+          totalDetections,
+          failedCount: failed,
+          statusText: `Censored ${processed} / ${total} images...`,
+        });
+      }
+
+      const wasCancelled = cancelBatchRef.current;
+      const summary = `${wasCancelled ? "Stopped" : "Finished"}: censored ${processed} of ${total} images (${totalDetections} sensitive regions detected${failed > 0 ? `, ${failed} errors/skipped` : ""}).`;
+      setBatchResultSummary(summary);
+
+      showToast({
+        type: processed > 0 ? "success" : "warning",
+        title: wasCancelled ? "Batch Censoring Stopped" : "Batch Censoring Complete",
+        message: summary,
+      });
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Batch Censor Failed",
+        message: err?.message || "Error running batch censor.",
+      });
+    } finally {
+      setIsBatchCensoring(false);
+    }
+  };
+
+  function handleDefaultCensorStyleChange(style: CensorStyle): void {
+    setDefaultCensorStyle(style);
+    localStorage.setItem(defaultCensorStyleKey, style);
+    showToast({
+      type: "info",
+      title: "Default Censor Style Updated",
+      message: `Default style set to "${style}".`,
+    });
+  }
 
   // Counts
   const videoCategoriesCount = useMemo(
@@ -526,6 +753,7 @@ export function Settings({
           { id: "metadata" as const, label: "Metadata Schema", icon: Sliders, badge: libraryConfig.fields.length },
           { id: "display" as const, label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount },
           { id: "media-wall" as const, label: "Media Wall", icon: Play },
+          { id: "censor" as const, label: "NSFW & Privacy", icon: Shield },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1329,6 +1557,268 @@ export function Settings({
                   </>
                 )}
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────
+          SECTION 5: NSFW Censor AI & Privacy Shield
+          ───────────────────────────────────────────────────────────────── */}
+      {(activeTab === "all" || activeTab === "censor") && (
+        <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <Shield className="h-5 w-5 text-cyan-400" />
+                NSFW Censor AI & Privacy Shield
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                Configure EraX YOLO11 local AI model detection preferences, set default censorship styles, and batch-censor reference images.
+              </p>
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={checkCensorEngine}
+              disabled={isCheckingCensorStatus}
+              className="text-xs border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10 flex items-center gap-2"
+            >
+              {isCheckingCensorStatus ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Check Engine Health</span>
+            </Button>
+          </div>
+
+          <div className="space-y-6">
+            {/* Engine Status Banner */}
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
+                  censorStatus?.status === "online"
+                    ? "bg-green-500/10 border-green-500/20 text-green-400"
+                    : censorStatus?.status === "ready_via_cli"
+                    ? "bg-cyan-500/10 border-cyan-500/20 text-cyan-400"
+                    : "bg-amber-500/10 border-amber-500/20 text-amber-400"
+                }`}>
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-semibold text-white">EraX YOLO11 Censor Engine</p>
+                    <Badge
+                      variant="default"
+                      className={`text-[10px] font-mono capitalize ${
+                        censorStatus?.status === "online"
+                          ? "bg-green-500/15 text-green-400 border-green-500/30"
+                          : censorStatus?.status === "ready_via_cli"
+                          ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                          : censorStatus?.status === "missing_dependencies"
+                          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                          : "bg-zinc-500/15 text-zinc-400 border-zinc-500/30"
+                      }`}
+                    >
+                      {censorStatus?.status === "online"
+                        ? `Daemon Online (${censorStatus.cudaAvailable ? censorStatus.gpuName || "CUDA" : "CPU"})`
+                        : censorStatus?.status === "ready_via_cli"
+                        ? "CLI Mode"
+                        : censorStatus?.status === "missing_dependencies"
+                        ? "Missing Dependencies"
+                        : "Offline"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--text-tertiary)] mt-0.5 font-mono">
+                    Model: {censorStatus?.modelFile || "erax_nsfw_yolo11m.pt"} • Classes: 5 (penis, vagina, anus, nipple, make_love)
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Setup Guidance Card if offline or missing dependencies */}
+            {censorStatus && (censorStatus.status === "offline" || censorStatus.status === "missing_dependencies") && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2 text-xs text-amber-200">
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>AI Censor Engine Setup</span>
+                </div>
+                <p className="text-white/80 leading-relaxed">
+                  To enable automatic AI censoring in Reference Vault, start the resident Python sidecar on your host machine:
+                </p>
+                <div className="rounded-lg bg-black/50 p-2.5 font-mono text-[11px] text-amber-300 space-y-1 select-all border border-white/5">
+                  <p className="text-white/40"># 1. Install dependencies (with CUDA acceleration)</p>
+                  <p>pip install -r erax-censor-cli/requirements.txt</p>
+                  <p className="text-white/40 pt-1"># 2. Start the resident API daemon</p>
+                  <p>python erax-censor-cli/api_server.py --port 4315</p>
+                </div>
+                <p className="text-[11px] text-white/50">
+                  If running the web app in Docker, pass <code className="text-cyan-300">--add-host=host.docker.internal:host-gateway -e CENSOR_API_URL=http://host.docker.internal:4315</code>.
+                </p>
+              </div>
+            )}
+
+            {/* Default Censoring Style Selector */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-white flex items-center gap-2">
+                    Default Censoring Style
+                    <Badge variant="accent" className="font-mono text-[9px] capitalize">
+                      {defaultCensorStyle.replace("_", " ")}
+                    </Badge>
+                  </p>
+                  <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                    Pre-selected style applied when quick-censoring images from Lightbox or Feed.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                {CENSOR_STYLES.map((st) => {
+                  const isSelected = defaultCensorStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => handleDefaultCensorStyleChange(st.id)}
+                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
+                        isSelected
+                          ? "bg-cyan-500/20 border-cyan-500/70 text-cyan-200 shadow-md shadow-cyan-500/10"
+                          : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
+                      }`}
+                    >
+                      <span className="text-lg">{st.icon}</span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium truncate">{st.name}</p>
+                        <p className="text-[10px] text-white/40 truncate">{st.desc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Batch Censor Project Images */}
+            <div className="border-t border-white/10 pt-5 space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                    Batch Censor Project Reference Images
+                  </label>
+                  {censorStatus?.cudaAvailable && (
+                    <Badge variant="accent" className="text-[10px] bg-green-500/10 text-green-400 border-green-500/30">
+                      CUDA Accelerated ({censorStatus.gpuName || "GPU"})
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                  Run AI detection on all images in this project and generate protected censored copies (<code className="text-cyan-400">*_censored.ext</code>), leaving your raw reference untouched.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-white/60 font-mono">Style:</span>
+                  <select
+                    value={batchCensorStyle}
+                    disabled={isBatchCensoring}
+                    onChange={(e) => setBatchCensorStyle(e.target.value as CensorStyle)}
+                    className="rounded-xl border border-white/10 bg-surface-2 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500/50 disabled:opacity-50"
+                  >
+                    {CENSOR_STYLES.map((st) => (
+                      <option key={st.id} value={st.id} className="bg-zinc-900 text-white">
+                        {st.icon} {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {!isBatchCensoring ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={!videoLibraryPath}
+                    onClick={handleRunBatchCensorProject}
+                    className="bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-2"
+                  >
+                    <Shield className="h-4 w-4" />
+                    <span>Run Batch Censor on All Images</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={handleCancelBatchCensor}
+                    className="flex items-center gap-1.5"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Cancel Batch</span>
+                  </Button>
+                )}
+              </div>
+
+              {/* Active Live Progress Card */}
+              {isBatchCensoring && batchProgress && (
+                <div className="rounded-xl border border-cyan-500/40 bg-cyan-950/30 p-4 space-y-3.5 shadow-lg animate-[rv-fade-in_0.2s_ease-out]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Loader2 className="h-4 w-4 text-cyan-400 animate-spin shrink-0" />
+                      <span className="text-xs font-semibold text-cyan-200 truncate">
+                        {batchProgress.statusText}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-cyan-300 ml-2 shrink-0">
+                      {batchProgress.percent}%
+                    </span>
+                  </div>
+
+                  {/* Animated Progress Track */}
+                  <div className="w-full h-2.5 bg-black/40 rounded-full overflow-hidden border border-cyan-500/20 p-0.5">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 rounded-full transition-all duration-300 shadow-[0_0_10px_rgba(6,182,212,0.5)]"
+                      style={{ width: `${Math.max(2, batchProgress.percent)}%` }}
+                    />
+                  </div>
+
+                  {/* Detailed Metric Pills */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+                    <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
+                      <span className="text-white/40 block text-[10px] uppercase">Processed</span>
+                      <span className="text-white font-semibold">{batchProgress.current} / {batchProgress.total}</span>
+                    </div>
+                    <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
+                      <span className="text-white/40 block text-[10px] uppercase">Detections</span>
+                      <span className="text-cyan-300 font-semibold">{batchProgress.totalDetections} found</span>
+                    </div>
+                    <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
+                      <span className="text-white/40 block text-[10px] uppercase">Style Applied</span>
+                      <span className="text-amber-300 font-semibold capitalize">{batchCensorStyle.replace("_", " ")}</span>
+                    </div>
+                    <div className="rounded-lg bg-black/30 border border-white/[0.06] p-2">
+                      <span className="text-white/40 block text-[10px] uppercase">Current Image</span>
+                      <span className="text-white/80 truncate block" title={batchProgress.currentItemName}>
+                        {batchProgress.currentItemName || "Processing..."}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Completed Summary Card */}
+              {!isBatchCensoring && batchResultSummary && (
+                <div className="rounded-xl border border-green-500/30 bg-green-500/10 p-3.5 text-xs text-green-300 flex items-start gap-2.5 animate-[rv-fade-in_0.2s_ease-out]">
+                  <Check className="w-4 h-4 shrink-0 text-green-400 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-green-200">Batch Processing Summary</p>
+                    <p className="text-green-300/80 font-mono text-[11px] leading-relaxed">{batchResultSummary}</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

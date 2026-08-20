@@ -16,9 +16,11 @@ import {
   RotateCcw,
   Tag,
   Plus,
+  Shield,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
+import { CensorModal } from "../censor/CensorModal";
 
 interface MediaLightboxProps {
   item: FeedMediaItem;
@@ -26,6 +28,7 @@ interface MediaLightboxProps {
   totalItems: number;
   isFavorite: boolean;
   playbackRate: number;
+  rootPath?: string;
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -46,6 +49,7 @@ export function MediaLightbox({
   totalItems,
   isFavorite,
   playbackRate,
+  rootPath = "",
   onClose,
   onPrev,
   onNext,
@@ -59,6 +63,8 @@ export function MediaLightbox({
 }: MediaLightboxProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const [isCensorOpen, setIsCensorOpen] = useState(false);
 
   // Image zoom/pan state
   const [zoom, setZoom] = useState(1);
@@ -357,8 +363,16 @@ export function MediaLightbox({
           )}
         </div>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsCensorOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-1.5 font-mono text-xs text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition"
+            title="Open NSFW Censor Studio"
+          >
+            <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+            Censor
+          </button>
+
           <button
             onClick={() => onCopyPath(item.mediaPath)}
             className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
@@ -394,6 +408,17 @@ export function MediaLightbox({
           </a>
         </div>
       </div>
+
+      {/* Censor Studio Modal */}
+      {isCensorOpen && (
+        <CensorModal
+          isOpen={isCensorOpen}
+          onClose={() => setIsCensorOpen(false)}
+          rootPath={rootPath}
+          mediaRelativePath={item.mediaPath}
+          mediaUrl={item.mediaUrl}
+        />
+      )}
     </div>,
     document.body
   );

@@ -6,16 +6,25 @@ import {
   Upload,
   Settings,
   PieChart,
-  PanelLeftClose,
-  PanelLeftOpen,
+  LayoutGrid,
+  Search,
 } from "lucide-react";
+import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
+import { ProjectSelector } from "../../features/projects/ProjectSelector";
+import { ThemeSelector } from "../ui/ThemeSelector";
 
 export interface SidebarProps {
-  collapsed: boolean;
-  onToggleCollapse: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   activeRoute: Route;
   hasActiveProject: boolean;
+  projects?: ProjectInfo[];
+  activeProject?: ProjectInfo | null;
+  onSelectProject?: (proj: ProjectInfo) => void;
+  onProjectCreated?: (proj: ProjectInfo) => void;
+  onOpenCommandPalette?: () => void;
+  isBusy?: boolean;
 }
 
 interface NavItem {
@@ -38,6 +47,13 @@ const navItems: NavItem[] = [
     label: "Clip Feed",
     view: "CLIP_FEED",
     icon: Sparkles,
+    requiresProject: true,
+    group: "workspace",
+  },
+  {
+    label: "Canvas",
+    view: "CANVAS",
+    icon: LayoutGrid,
     requiresProject: true,
     group: "workspace",
   },
@@ -114,14 +130,18 @@ function NavButton({
 }
 
 export function Sidebar({
-  collapsed,
-  onToggleCollapse,
   activeRoute,
   hasActiveProject,
+  projects = [],
+  activeProject = null,
+  onSelectProject,
+  onProjectCreated,
+  onOpenCommandPalette,
+  isBusy,
 }: SidebarProps) {
   const navigate = useVaultNavigate();
   const [isHovered, setIsHovered] = useState(false);
-  const isExpanded = !collapsed || isHovered;
+  const isExpanded = isHovered;
 
   const workspaceItems = navItems.filter((i) => i.group === "workspace");
   const systemItems = navItems.filter((i) => i.group === "system");
@@ -135,46 +155,126 @@ export function Sidebar({
       } hidden sm:flex`}
       style={{ transition: "width var(--duration-slow) var(--ease-smooth)" }}
     >
-      {/* Collapse toggle */}
+      {/* Sidebar Header & Brand */}
       <div
         style={{
           display: "flex",
-          alignItems: "center",
-          justifyContent: isExpanded ? "space-between" : "center",
-          padding: "10px 12px",
+          flexDirection: "column",
+          padding: "12px 10px 8px",
           borderBottom: "1px solid var(--border-subtle)",
-          minHeight: "var(--toolbar-height)",
           flexShrink: 0,
+          gap: "8px",
         }}
       >
-        {isExpanded && (
-          <span
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div
             style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "9px",
-              fontWeight: "var(--weight-semibold)",
-              textTransform: "uppercase",
-              letterSpacing: "0.14em",
-              color: "var(--text-ghost)",
+              width: "24px",
+              height: "24px",
+              borderRadius: "var(--radius-sm)",
+              background: "var(--gradient-accent)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
             }}
           >
-            Reference Vault
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          className="rv-icon-btn rv-icon-btn-sm"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          style={{ flexShrink: 0 }}
-        >
-          {collapsed && !isHovered ? (
-            <PanelLeftOpen size={14} />
-          ) : (
-            <PanelLeftClose size={14} />
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "10px",
+                fontWeight: "800",
+                color: "var(--accent-text)",
+              }}
+            >
+              RV
+            </span>
+          </div>
+          {isExpanded && (
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+                fontWeight: "var(--weight-bold)",
+                color: "var(--text-primary)",
+                letterSpacing: "0.02em",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Reference Vault
+            </span>
           )}
-        </button>
+          {isBusy && (
+            <span
+              className="rv-toolbar-status-dot rv-toolbar-status-dot-busy"
+              title="Scanning library..."
+              style={{ marginLeft: "auto" }}
+            />
+          )}
+        </div>
+
+        {/* Project Selector embedded in Sidebar */}
+        {isExpanded && projects.length > 0 && onSelectProject && onProjectCreated && (
+          <div style={{ marginTop: "4px", width: "100%" }}>
+            <ProjectSelector
+              projects={projects}
+              activeProject={activeProject}
+              onSelectProject={onSelectProject}
+              onProjectCreated={onProjectCreated}
+            />
+          </div>
+        )}
+
+        {/* Command Palette Search Trigger Input (Expanded State) */}
+        {isExpanded && onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              width: "100%",
+              padding: "6px 10px",
+              marginTop: "4px",
+              borderRadius: "var(--radius-md)",
+              border: "1px solid var(--border-subtle)",
+              background: "rgba(255, 255, 255, 0.03)",
+              color: "var(--text-ghost)",
+              fontSize: "11px",
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.borderColor = "var(--border-default)";
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.06)";
+              e.currentTarget.style.color = "var(--text-secondary)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = "var(--border-subtle)";
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.03)";
+              e.currentTarget.style.color = "var(--text-ghost)";
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <Search size={12} />
+              <span>Search...</span>
+            </div>
+            <kbd
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "9px",
+                padding: "1px 5px",
+                borderRadius: "4px",
+                background: "rgba(255, 255, 255, 0.08)",
+                border: "1px solid rgba(255, 255, 255, 0.12)",
+                color: "var(--text-muted)",
+              }}
+            >
+              ⌘K
+            </kbd>
+          </button>
+        )}
       </div>
 
       {/* Navigation */}
@@ -243,52 +343,37 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Bottom brand mark (collapsed state) */}
+      {/* Footer: Theme Selector & Version Tag */}
       <div
         style={{
-          padding: "12px 8px",
+          padding: "10px 10px",
           borderTop: "1px solid var(--border-subtle)",
           display: "flex",
           alignItems: "center",
-          justifyContent: isExpanded ? "flex-start" : "center",
+          justifyContent: isExpanded ? "space-between" : "center",
+          flexDirection: isExpanded ? "row" : "column",
           gap: "8px",
           flexShrink: 0,
         }}
       >
-        <div
-          style={{
-            width: "22px",
-            height: "22px",
-            borderRadius: "var(--radius-sm)",
-            background: "var(--gradient-accent)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-          aria-hidden="true"
-        >
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "9px",
-              fontWeight: "800",
-              color: "var(--accent-text)",
-              letterSpacing: "-0.02em",
-            }}
+        {!isExpanded && onOpenCommandPalette && (
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
+            onClick={onOpenCommandPalette}
+            title="Search command palette (⌘K)"
           >
-            RV
-          </span>
-        </div>
+            <Search size={14} />
+          </button>
+        )}
+        <ThemeSelector variant="toolbar" />
         {isExpanded && (
           <span
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: "9px",
               color: "var(--text-ghost)",
-              textTransform: "uppercase",
-              letterSpacing: "0.10em",
-              opacity: 0.7,
+              letterSpacing: "0.08em",
             }}
           >
             v0.1.0

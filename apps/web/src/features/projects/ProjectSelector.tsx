@@ -55,23 +55,25 @@ export function ProjectSelector({
   }
 
   return (
-    <div className="relative inline-block text-left" ref={dropdownRef}>
+    <div className="relative w-full text-left" ref={dropdownRef}>
       {/* Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-gradient-to-r from-amber-400/15 via-amber-500/10 to-transparent px-3.5 py-1.5 text-xs font-semibold text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.15)] transition-all hover:bg-amber-400/25 hover:border-amber-400/50 active:scale-[0.98]"
+        className="flex items-center justify-between w-full gap-2 rounded-xl border border-amber-400/30 bg-gradient-to-r from-amber-400/15 via-amber-500/10 to-transparent px-3 py-1.5 text-xs font-semibold text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.12)] transition-all hover:bg-amber-400/25 hover:border-amber-400/50 active:scale-[0.98]"
       >
-        <Folder className="h-3.5 w-3.5 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
-        <span className="max-w-[140px] truncate font-medium">
-          {activeProject ? activeProject.name : "Select Project"}
-        </span>
-        <ChevronDown className={`h-3.5 w-3.5 text-amber-400/80 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+        <div className="flex items-center gap-2 min-w-0">
+          <Folder className="h-3.5 w-3.5 text-amber-400 shrink-0 shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
+          <span className="truncate font-medium text-[11px]">
+            {activeProject ? activeProject.name : "Select Project"}
+          </span>
+        </div>
+        <ChevronDown className={`h-3.5 w-3.5 text-amber-400/80 shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[var(--surface-1)]/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
+        <div className="absolute left-0 mt-2 w-full min-w-[210px] rounded-2xl border border-white/[0.1] bg-[var(--surface-1)]/95 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
           <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.06] mb-1">
             <span className="font-mono text-[0.62rem] uppercase tracking-wider text-white/40">
               Projects ({projects.length})

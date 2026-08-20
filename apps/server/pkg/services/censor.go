@@ -205,7 +205,7 @@ func CensorImage(canonicalRoot string, req models.CensorImageRequest) (models.Ce
 	nameWithoutExt := strings.TrimSuffix(absInput, ext)
 
 	if req.SaveAsNew {
-		absOutput = fmt.Sprintf("%s_%s_censored%s", nameWithoutExt, style, ext)
+		absOutput = fmt.Sprintf("%s_censored%s", nameWithoutExt, ext)
 	} else {
 		// Replace original with backup
 		backupDir := filepath.Join(filepath.Dir(absInput), ".backups")
@@ -457,7 +457,7 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 			validFiles = append(validFiles, absPath)
 			ext := filepath.Ext(absPath)
 			nameWithoutExt := strings.TrimSuffix(absPath, ext)
-			validOutputs = append(validOutputs, fmt.Sprintf("%s_%s_censored%s", nameWithoutExt, style, ext))
+			validOutputs = append(validOutputs, fmt.Sprintf("%s_censored%s", nameWithoutExt, ext))
 		}
 	}
 

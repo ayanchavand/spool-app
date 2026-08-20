@@ -509,7 +509,7 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 	}
 	defer rows.Close()
 
-	var result []models.ScannedVideo
+	result := make([]models.ScannedVideo, 0)
 
 	for rows.Next() {
 		var v models.ScannedVideo
@@ -711,7 +711,7 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 	}
 	defer rows.Close()
 
-	var items []models.ScannedMediaItem
+	items := make([]models.ScannedMediaItem, 0)
 
 	for rows.Next() {
 		var item models.ScannedMediaItem

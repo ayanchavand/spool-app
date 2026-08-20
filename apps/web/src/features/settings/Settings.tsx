@@ -134,10 +134,12 @@ export function Settings({
         scanMedia(videoLibraryPath, { force: true }),
         scanLibrary(videoLibraryPath, { force: true }),
       ]);
+      const mediaCount = (mediaRes?.items || []).length;
+      const videoCount = (libRes?.videos || []).length;
       showToast({
         type: "success",
         title: "Library Rescanned & Cache Purged",
-        message: `Synced ${mediaRes.items.length} media items and ${libRes.videos.length} videos. All deleted files were purged from the database.`,
+        message: `Synced ${mediaCount} media items and ${videoCount} videos. All deleted files were purged from the database.`,
       });
     } catch (err: any) {
       showToast({

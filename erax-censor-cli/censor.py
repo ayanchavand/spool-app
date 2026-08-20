@@ -8,6 +8,7 @@ Supports 11+ creative censoring styles and multi-style showcase generation.
 import argparse
 import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -856,7 +857,8 @@ def main():
         if args.output:
             output_file = Path(args.output)
         else:
-            output_file = input_path.parent / f"{input_path.stem}_censored{input_path.suffix}"
+            clean_stem = re.sub(r'(_censored)+$', '', input_path.stem)
+            output_file = input_path.parent / f"{clean_stem}_censored{input_path.suffix}"
 
     total_detections = 0
     total_time = 0.0
@@ -865,7 +867,7 @@ def main():
 
     if is_batch and len(files) > 1:
         # Batch processing: GPU-efficient batched inference with async I/O
-        output_paths = [output_dir / f"{fp.stem}_censored{fp.suffix}" for fp in files]
+        output_paths = [output_dir / f"{re.sub(r'(_censored)+$', '', fp.stem)}_censored{fp.suffix}" for fp in files]
         batch_results = process_batch(
             files=files,
             output_paths=output_paths,

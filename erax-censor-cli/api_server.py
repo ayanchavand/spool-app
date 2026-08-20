@@ -9,6 +9,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -247,7 +248,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
             return
 
         if not output_path:
-            output_path = str(img_p.parent / f"{img_p.stem}_censored{img_p.suffix}")
+            clean_stem = re.sub(r'(_censored)+$', '', img_p.stem)
+            output_path = str(img_p.parent / f"{clean_stem}_censored{img_p.suffix}")
         out_p = Path(output_path)
 
         try:

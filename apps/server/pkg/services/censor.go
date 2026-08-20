@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -17,6 +18,15 @@ import (
 
 	"reference-vault/server/pkg/models"
 )
+
+var censoredSuffixRegex = regexp.MustCompile(`(_censored)+$`)
+
+func GetCensoredOutputPath(filePath string) string {
+	ext := filepath.Ext(filePath)
+	nameWithoutExt := strings.TrimSuffix(filePath, ext)
+	cleanBase := censoredSuffixRegex.ReplaceAllString(nameWithoutExt, "")
+	return fmt.Sprintf("%s_censored%s", cleanBase, ext)
+}
 
 var (
 	censorClient = &http.Client{
@@ -200,12 +210,10 @@ func CensorImage(canonicalRoot string, req models.CensorImageRequest) (models.Ce
 		style = "blur"
 	}
 
-	var absOutput string
 	ext := filepath.Ext(absInput)
-	nameWithoutExt := strings.TrimSuffix(absInput, ext)
-
+	var absOutput string
 	if req.SaveAsNew {
-		absOutput = fmt.Sprintf("%s_censored%s", nameWithoutExt, ext)
+		absOutput = GetCensoredOutputPath(absInput)
 	} else {
 		// Replace original with backup
 		backupDir := filepath.Join(filepath.Dir(absInput), ".backups")
@@ -455,9 +463,7 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 		absPath := filepath.Join(canonicalRoot, rel)
 		if _, err := os.Stat(absPath); err == nil {
 			validFiles = append(validFiles, absPath)
-			ext := filepath.Ext(absPath)
-			nameWithoutExt := strings.TrimSuffix(absPath, ext)
-			validOutputs = append(validOutputs, fmt.Sprintf("%s_censored%s", nameWithoutExt, ext))
+			validOutputs = append(validOutputs, GetCensoredOutputPath(absPath))
 		}
 	}
 

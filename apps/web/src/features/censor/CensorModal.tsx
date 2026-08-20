@@ -20,7 +20,9 @@ import type {
   CensorShape,
   CensorTarget,
   CensorStatusResponse,
+  CensorStyleOptions,
 } from "@reference-vault/shared";
+import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "./CensorStyleCustomizer";
 
 export const CENSOR_STYLES: { id: CensorStyle; name: string; desc: string; icon: string }[] = [
   { id: "blur", name: "Gaussian Blur", desc: "Smooth natural feathered blur", icon: "🌫️" },
@@ -62,6 +64,7 @@ export function CensorModal({
   const [margin, setMargin] = useState(0.12);
   const [feather, setFeather] = useState(0.25);
   const [adaptive, setAdaptive] = useState(true);
+  const [styleOptions, setStyleOptions] = useState<CensorStyleOptions>(() => DEFAULT_STYLE_OPTIONS["blur"]);
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -85,6 +88,14 @@ export function CensorModal({
     }
   }, [isOpen]);
 
+  const handleSelectStyle = (newStyle: CensorStyle) => {
+    setSelectedStyle(newStyle);
+    setStyleOptions((prev) => ({
+      ...prev,
+      ...(DEFAULT_STYLE_OPTIONS[newStyle] || {}),
+    }));
+  };
+
   const handleApplyPreview = async (saveAsNew: boolean) => {
     setIsProcessing(true);
     try {
@@ -99,6 +110,7 @@ export function CensorModal({
         feather,
         adaptive,
         saveAsNew,
+        styleOptions,
       });
 
       setDetectionsCount(res.detectionsCount);
@@ -144,6 +156,7 @@ export function CensorModal({
         margin,
         feather,
         targets: selectedTargets,
+        styleOptions,
       });
 
       const timestamp = Date.now();
@@ -303,8 +316,8 @@ export function CensorModal({
                       <button
                         key={st.id}
                         type="button"
-                        onClick={() => setSelectedStyle(st.id)}
-                        className={`p-2 rounded-lg text-left border transition-all flex items-center gap-2 ${
+                        onClick={() => handleSelectStyle(st.id)}
+                        className={`p-2 rounded-lg text-left border transition-all flex items-center gap-2 cursor-pointer ${
                           isSelected
                             ? "bg-cyan-500/15 border-cyan-500/60 text-cyan-200 shadow-sm"
                             : "bg-[var(--surface-1)] border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -319,6 +332,14 @@ export function CensorModal({
                   })}
                 </div>
               </div>
+
+              {/* Fine-Tuning Style Customizer Panel */}
+              <CensorStyleCustomizer
+                style={selectedStyle}
+                options={styleOptions}
+                onChange={setStyleOptions}
+                compact
+              />
 
               {/* 2. Target Anatomy */}
               <div>

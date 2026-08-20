@@ -159,6 +159,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         adaptive = req.get("adaptive", True)
         targets = req.get("targets", ["all"])
         classes = req.get("classes", None)
+        style_options = req.get("styleOptions") or req.get("style_options") or {}
 
         target_classes = resolve_target_classes(targets=targets, classes=classes)
 
@@ -193,6 +194,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                         blur_radius=blur_radius,
                         pixel_size=pixel_size,
                         adaptive_areola=adaptive,
+                        style_options=style_options,
                     )
                 else:
                     censored_img = img
@@ -264,6 +266,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 conf_threshold=conf_thresh,
                 device=GLOBAL_DEVICE,
                 adaptive_areola=adaptive,
+                style_options=style_options,
             )
 
             self._send_json(200, {
@@ -337,6 +340,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         conf_thresh = float(req.get("conf", 0.15))
         adaptive = req.get("adaptive", True)
         targets = req.get("targets", ["all"])
+        style_options = req.get("styleOptions") or req.get("style_options") or {}
 
         target_classes = resolve_target_classes(targets=targets)
 
@@ -352,6 +356,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                     itm_b64 = itm.get("imageBase64") or itm.get("image_base64")
                     itm_path = itm.get("path", "")
                     itm_format = itm.get("format", "jpg").lower().replace(".", "")
+                    itm_opts = itm.get("styleOptions") or style_options
                     if not itm_b64:
                         continue
 
@@ -384,6 +389,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                                 blur_radius=blur_radius,
                                 pixel_size=pixel_size,
                                 adaptive_areola=adaptive,
+                                style_options=itm_opts,
                             )
                         else:
                             censored_img = img
@@ -459,6 +465,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 conf_threshold=conf_thresh,
                 device=GLOBAL_DEVICE,
                 adaptive_areola=adaptive,
+                style_options=style_options,
             )
             elapsed = time.perf_counter() - t0
 

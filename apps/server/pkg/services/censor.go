@@ -250,6 +250,9 @@ func CensorImage(canonicalRoot string, req models.CensorImageRequest) (models.Ce
 	if req.Feather <= 0 {
 		payload["feather"] = 0.25
 	}
+	if req.StyleOptions != nil {
+		payload["styleOptions"] = req.StyleOptions
+	}
 
 	bodyBytes, _ := json.Marshal(payload)
 
@@ -495,6 +498,9 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 	}
 	if req.Feather <= 0 {
 		payload["feather"] = 0.25
+	}
+	if req.StyleOptions != nil {
+		payload["styleOptions"] = req.StyleOptions
 	}
 
 	bodyBytes, _ := json.Marshal(payload)

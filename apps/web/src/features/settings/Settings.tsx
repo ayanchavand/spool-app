@@ -46,14 +46,17 @@ import type {
   CensorStatusResponse,
   CensorStyle,
   CensorTarget,
+  CensorStyleOptions,
 } from "@reference-vault/shared";
 import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
 import { CENSOR_STYLES } from "../censor/CensorModal";
+import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "../censor/CensorStyleCustomizer";
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
 export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 export const defaultCensorStyleKey = "reference-vault.default-censor-style";
+export const censorStyleOptionsKey = "reference-vault.censor-style-options";
 export const onlyCensoredKey = "rv_clip_feed_only_censored";
 
 interface SettingsProps {
@@ -163,6 +166,33 @@ export function Settings({
   const [censorStatus, setCensorStatus] = useState<CensorStatusResponse | null>(null);
   const [isCheckingCensorStatus, setIsCheckingCensorStatus] = useState(false);
   const [batchCensorStyle, setBatchCensorStyle] = useState<CensorStyle>("blur");
+
+  const [censorStyleOptions, setCensorStyleOptions] = useState<Record<CensorStyle, CensorStyleOptions>>(() => {
+    try {
+      const saved = localStorage.getItem(censorStyleOptionsKey);
+      if (saved) {
+        return { ...DEFAULT_STYLE_OPTIONS, ...JSON.parse(saved) };
+      }
+    } catch {}
+    return DEFAULT_STYLE_OPTIONS;
+  });
+
+  const [activeCustomizerStyle, setActiveCustomizerStyle] = useState<CensorStyle>(() => {
+    return (localStorage.getItem(defaultCensorStyleKey) as CensorStyle) || "blur";
+  });
+
+  const handleUpdateStyleOptions = (style: CensorStyle, newOpts: CensorStyleOptions) => {
+    setCensorStyleOptions((prev) => {
+      const next = {
+        ...prev,
+        [style]: newOpts,
+      };
+      try {
+        localStorage.setItem(censorStyleOptionsKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const handleToggleOnlyCensoredMode = () => {
     const next = !onlyCensoredMode;
@@ -319,6 +349,7 @@ export function Settings({
             mediaRelativePaths: chunk.map((item) => item.relativePath),
             style: batchCensorStyle,
             targets: ["all"],
+            styleOptions: censorStyleOptions[batchCensorStyle],
           });
 
           processed += res.processedCount;
@@ -1734,8 +1765,11 @@ export function Settings({
                     <button
                       key={st.id}
                       type="button"
-                      onClick={() => handleDefaultCensorStyleChange(st.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
+                      onClick={() => {
+                        handleDefaultCensorStyleChange(st.id);
+                        setActiveCustomizerStyle(st.id);
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
                         isSelected
                           ? "bg-cyan-500/20 border-cyan-500/70 text-cyan-200 shadow-md shadow-cyan-500/10"
                           : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
@@ -1750,6 +1784,52 @@ export function Settings({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Fine-Tune Style Defaults & Presets */}
+            <div className="border-t border-white/10 pt-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-white flex items-center gap-2">
+                    Style Fine-Tuning & Presets
+                    <Badge variant="accent" className="font-mono text-[9px] capitalize">
+                      {activeCustomizerStyle.replace("_", " ")}
+                    </Badge>
+                  </p>
+                  <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                    Customize colors, pixel sizes, blur radius, stamp text, and visual effects per style. Saved parameters are stored and used across both single-image and batch processing.
+                  </p>
+                </div>
+              </div>
+
+              {/* Style selector pills */}
+              <div className="flex flex-wrap gap-1.5 pb-1">
+                {CENSOR_STYLES.map((st) => {
+                  const isSelected = activeCustomizerStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setActiveCustomizerStyle(st.id)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
+                        isSelected
+                          ? "bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-sm"
+                          : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
+                      }`}
+                    >
+                      <span>{st.icon}</span>
+                      <span>{st.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Live Customizer Component */}
+              <CensorStyleCustomizer
+                style={activeCustomizerStyle}
+                options={censorStyleOptions[activeCustomizerStyle] || DEFAULT_STYLE_OPTIONS[activeCustomizerStyle]}
+                onChange={(opts) => handleUpdateStyleOptions(activeCustomizerStyle, opts)}
+              />
             </div>
 
             {/* Batch Censor Project Images */}

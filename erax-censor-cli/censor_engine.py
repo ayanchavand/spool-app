@@ -34,6 +34,23 @@ AVAILABLE_STYLES = [
 ]
 
 
+def hex_to_bgr(hex_str: Optional[str], default: Tuple[int, int, int] = (0, 0, 0)) -> Tuple[int, int, int]:
+    """Converts a hex color string (#RRGGBB or #RGB) to an OpenCV BGR tuple."""
+    if not hex_str or not isinstance(hex_str, str):
+        return default
+    try:
+        h = hex_str.lstrip("#").strip()
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        if len(h) == 6:
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+            return (b, g, r)
+    except Exception:
+        pass
+    return default
+
+
+
 def detect_areola_boundary(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
@@ -324,25 +341,24 @@ def apply_blackout(
     shape_type: str = "ellipse",
     angle: float = 0.0,
     color: Tuple[int, int, int] = (0, 0, 0),
+    opacity: float = 1.0,
 ) -> np.ndarray:
-    """3. Solid Clean Blackout."""
+    """3. Solid Clean Blackout with color & opacity support."""
     x1, y1, x2, y2 = box
     if x2 <= x1 or y2 <= y1:
         return image
 
-    if shape_type in ("rect", "rectangle", "square"):
-        image[y1:y2, x1:x2] = color
-    elif shape_type in ("circle", "round"):
-        cx = (x1 + x2) // 2
-        cy = (y1 + y2) // 2
-        radius = max(1, min(x2 - x1, y2 - y1) // 2)
-        cv2.circle(image, (cx, cy), radius, color, -1, cv2.LINE_AA)
-    else:  # 'ellipse'
-        cx = (x1 + x2) // 2
-        cy = (y1 + y2) // 2
-        axes = (max(1, (x2 - x1) // 2), max(1, (y2 - y1) // 2))
-        cv2.ellipse(image, (cx, cy), axes, angle, 0, 360, color, -1, cv2.LINE_AA)
+    roi = image[y1:y2, x1:x2]
+    h, w = roi.shape[:2]
+    if w == 0 or h == 0:
+        return image
 
+    solid = np.full_like(roi, color, dtype=np.uint8)
+    mask = create_mask(shape_type, h, w, angle=angle, feather=0.05)
+    if opacity < 1.0:
+        mask = mask * np.clip(opacity, 0.1, 1.0)
+
+    image[y1:y2, x1:x2] = _blend_with_mask(roi, solid, mask)
     return image
 
 
@@ -352,6 +368,8 @@ def apply_frosted_glass(
     shape_type: str = "ellipse",
     angle: float = 0.0,
     feather: float = 0.20,
+    blur_radius: int = 21,
+    noise_intensity: int = 12,
 ) -> np.ndarray:
     """4. Textured Frosted Glass with displacement refraction."""
     x1, y1, x2, y2 = box
@@ -365,8 +383,9 @@ def apply_frosted_glass(
 
     # Create frost displacement map
     rng = np.random.default_rng(42)
-    noise_x = (rng.random((h, w)) * 12 - 6).astype(np.float32)
-    noise_y = (rng.random((h, w)) * 12 - 6).astype(np.float32)
+    noise_scale = max(2, noise_intensity)
+    noise_x = (rng.random((h, w)) * (noise_scale * 2) - noise_scale).astype(np.float32)
+    noise_y = (rng.random((h, w)) * (noise_scale * 2) - noise_scale).astype(np.float32)
 
     # Smooth noise
     noise_x = cv2.GaussianBlur(noise_x, (9, 9), 0)
@@ -378,7 +397,8 @@ def apply_frosted_glass(
 
     refracted = cv2.remap(roi, map_x, map_y, interpolation=cv2.INTER_LINEAR)
     frosted = cv2.bilateralFilter(refracted, 9, 75, 75)
-    frosted = cv2.GaussianBlur(frosted, (21, 21), 0)
+    k_blur = max(3, blur_radius if blur_radius % 2 == 1 else blur_radius + 1)
+    frosted = cv2.GaussianBlur(frosted, (k_blur, k_blur), 0)
 
     # Add subtle icy shimmer tint
     ice_tint = np.full_like(frosted, (240, 230, 220), dtype=np.uint8)
@@ -393,6 +413,9 @@ def apply_stamp(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
     text: str = "CENSORED",
+    border_color: Tuple[int, int, int] = (0, 0, 220),
+    bg_color: Tuple[int, int, int] = (20, 20, 20),
+    text_color: Tuple[int, int, int] = (255, 255, 255),
     angle: float = 0.0,
 ) -> np.ndarray:
     """5. Anime / Redacted Stamp Banner."""
@@ -402,28 +425,40 @@ def apply_stamp(
 
     cx = (x1 + x2) // 2
     cy = (y1 + y2) // 2
-    bw = max(20, x2 - x1)
-    bh = max(14, int(bw * 0.45))
+    bw = max(28, int((x2 - x1) * 1.05))
+    bh = max(18, int(bw * 0.42))
 
-    # Stamp banner rectangle
+    stamp_layer = np.zeros((bh, bw, 4), dtype=np.uint8)
+    # Background
+    cv2.rectangle(stamp_layer, (0, 0), (bw, bh), (*bg_color, 245), -1)
+    # Border
+    b_thickness = max(1, min(bw, bh) // 12)
+    cv2.rectangle(stamp_layer, (0, 0), (bw, bh), (*border_color, 255), b_thickness)
+
+    # Clean centered text
+    clean_text = (text or "CENSORED").strip().upper()
+    font = cv2.FONT_HERSHEY_DUPLEX
+    font_scale = max(0.24, bw / (len(clean_text) * 15.0 + 8.0))
+    t_thickness = max(1, int(font_scale * 1.8))
+    (tw, th), _ = cv2.getTextSize(clean_text, font, font_scale, t_thickness)
+    tx = max(2, (bw - tw) // 2)
+    ty = min(bh - 2, (bh + th) // 2)
+    cv2.putText(stamp_layer, clean_text, (tx, ty), font, font_scale, (*text_color, 255), t_thickness, cv2.LINE_AA)
+
+    # Overlay stamp layer onto image at (cx, cy)
     bx1 = max(0, cx - bw // 2)
     by1 = max(0, cy - bh // 2)
-    bx2 = min(image.shape[1], cx + bw // 2)
-    by2 = min(image.shape[0], cy + bh // 2)
+    bx2 = min(image.shape[1], bx1 + bw)
+    by2 = min(image.shape[0], by1 + bh)
 
-    # Draw dark rounded background
-    cv2.rectangle(image, (bx1, by1), (bx2, by2), (20, 20, 20), -1)
-    cv2.rectangle(image, (bx1, by1), (bx2, by2), (0, 0, 220), 2)  # Red border
-
-    # Centered text
-    font = cv2.FONT_HERSHEY_DUPLEX
-    font_scale = max(0.25, bw / 180.0)
-    thickness = 1
-    (tw, th), _ = cv2.getTextSize(text, font, font_scale, thickness)
-
-    tx = cx - tw // 2
-    ty = cy + th // 2
-    cv2.putText(image, text, (tx, ty), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+    sw = bx2 - bx1
+    sh = by2 - by1
+    if sw > 0 and sh > 0:
+        crop_stamp = stamp_layer[:sh, :sw]
+        alpha = (crop_stamp[:, :, 3:4] / 255.0).astype(np.float32)
+        rgb = crop_stamp[:, :, :3]
+        target_roi = image[by1:by2, bx1:bx2]
+        image[by1:by2, bx1:bx2] = (target_roi * (1.0 - alpha) + rgb * alpha).astype(np.uint8)
 
     return image
 
@@ -433,6 +468,8 @@ def apply_vignette(
     box: Tuple[int, int, int, int],
     shape_type: str = "ellipse",
     angle: float = 0.0,
+    strength: float = 0.95,
+    feather: float = 0.35,
 ) -> np.ndarray:
     """6. Deep Radial Shadow Vignette."""
     x1, y1, x2, y2 = box
@@ -450,7 +487,7 @@ def apply_vignette(
     ny = (yy - rcy) / (h / 2.0 + 1e-5)
     dist = np.sqrt(nx**2 + ny**2)
 
-    # Vignette shadow factor: 1.0 (black in center) to 0.0 at outer edge
+    # Vignette shadow factor
     shadow = np.clip(1.0 - dist, 0.0, 1.0) ** 1.5
     shadow_3c = np.repeat(shadow[:, :, np.newaxis], 3, axis=2)
 
@@ -458,10 +495,10 @@ def apply_vignette(
     ksize = max(3, int(min(w, h) * 0.5) | 1)
     blurred = cv2.GaussianBlur(roi, (ksize, ksize), 0)
 
-    # Blend: darkened blurred region
-    darkened = (blurred.astype(np.float32) * (1.0 - shadow_3c * 0.95)).astype(np.uint8)
+    s_factor = np.clip(strength, 0.2, 1.0)
+    darkened = (blurred.astype(np.float32) * (1.0 - shadow_3c * s_factor)).astype(np.uint8)
 
-    mask = create_mask(shape_type, h, w, angle=angle, feather=0.35)
+    mask = create_mask(shape_type, h, w, angle=angle, feather=feather)
     image[y1:y2, x1:x2] = _blend_with_mask(roi, darkened, mask)
     return image
 
@@ -470,6 +507,8 @@ def apply_heart(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
     color: Tuple[int, int, int] = (180, 105, 255),  # Hot Pink (BGR)
+    outline: bool = True,
+    outline_color: Tuple[int, int, int] = (255, 255, 255),
 ) -> np.ndarray:
     """7. Cute Glowing Heart Sticker."""
     x1, y1, x2, y2 = box
@@ -491,7 +530,8 @@ def apply_heart(
 
     # Draw filled heart with smooth antialiasing + white border
     cv2.fillPoly(image, [pts], color, cv2.LINE_AA)
-    cv2.polylines(image, [pts], isClosed=True, color=(255, 255, 255), thickness=max(1, size // 10), lineType=cv2.LINE_AA)
+    if outline:
+        cv2.polylines(image, [pts], isClosed=True, color=outline_color, thickness=max(1, size // 10), lineType=cv2.LINE_AA)
 
     # Cute highlight dot
     cv2.circle(image, (int(cx - size * 0.35), int(cy - size * 0.3)), max(1, size // 6), (255, 255, 255), -1, cv2.LINE_AA)
@@ -502,6 +542,8 @@ def apply_star(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
     color: Tuple[int, int, int] = (0, 215, 255),  # Gold (BGR)
+    num_points: int = 8,
+    aura_glow: bool = True,
 ) -> np.ndarray:
     """8. Anime Sparkle / Star Badge."""
     x1, y1, x2, y2 = box
@@ -511,11 +553,10 @@ def apply_star(
     cx = (x1 + x2) // 2
     cy = (y1 + y2) // 2
     r_outer = max(8, min(x2 - x1, y2 - y1) // 2)
-    r_inner = r_outer * 0.40
+    r_inner = r_outer * (0.35 if num_points == 4 else 0.45)
 
-    # 4-point sparkle star
-    num_points = 8
-    angles = np.linspace(0, 2 * np.pi, num_points, endpoint=False) - (np.pi / 2)
+    n_pts = max(4, num_points)
+    angles = np.linspace(0, 2 * np.pi, n_pts * 2, endpoint=False) - (np.pi / 2)
     pts = []
     for i, a in enumerate(angles):
         r = r_outer if i % 2 == 0 else r_inner
@@ -523,7 +564,8 @@ def apply_star(
 
     pts_arr = np.array(pts, dtype=np.int32)
     # Draw glowing outer aura
-    cv2.circle(image, (cx, cy), int(r_outer * 1.1), (0, 160, 255), -1, cv2.LINE_AA)
+    if aura_glow:
+        cv2.circle(image, (cx, cy), int(r_outer * 1.15), (0, 160, 255), -1, cv2.LINE_AA)
     # Draw star
     cv2.fillPoly(image, [pts_arr], color, cv2.LINE_AA)
     cv2.polylines(image, [pts_arr], isClosed=True, color=(255, 255, 255), thickness=max(1, r_outer // 10), lineType=cv2.LINE_AA)
@@ -535,6 +577,9 @@ def apply_glitch(
     box: Tuple[int, int, int, int],
     shape_type: str = "ellipse",
     angle: float = 0.0,
+    shift_amount: int = 10,
+    num_slices: int = 8,
+    feather: float = 0.15,
 ) -> np.ndarray:
     """9. Cyberpunk RGB Channel Split & Scanline Slicing."""
     x1, y1, x2, y2 = box
@@ -546,7 +591,7 @@ def apply_glitch(
     if w == 0 or h == 0:
         return image
 
-    shift = max(2, w // 10)
+    shift = max(2, min(w // 3, shift_amount))
     b, g, r = cv2.split(roi)
 
     # Shift Blue channel left, Red channel right
@@ -555,14 +600,14 @@ def apply_glitch(
     glitched = cv2.merge([b_shift, g, r_shift])
 
     # Horizontal scanline glitch slices
-    num_slices = max(3, h // 8)
-    for i in range(num_slices):
-        sy = int(i * (h / num_slices))
-        sh = max(1, h // (num_slices * 2))
+    slices = max(2, num_slices)
+    for i in range(slices):
+        sy = int(i * (h / slices))
+        sh = max(1, h // (slices * 2))
         rand_shift = int((np.sin(i * 3.5) * shift * 2))
         glitched[sy : sy + sh, :] = np.roll(glitched[sy : sy + sh, :], rand_shift, axis=1)
 
-    mask = create_mask(shape_type, h, w, angle=angle, feather=0.15)
+    mask = create_mask(shape_type, h, w, angle=angle, feather=feather)
     image[y1:y2, x1:x2] = _blend_with_mask(roi, glitched, mask)
     return image
 
@@ -573,6 +618,8 @@ def apply_halftone(
     dot_spacing: int = 6,
     shape_type: str = "ellipse",
     angle: float = 0.0,
+    dot_color: Tuple[int, int, int] = (20, 20, 20),
+    bg_color: Tuple[int, int, int] = (255, 255, 255),
 ) -> np.ndarray:
     """10. Comic Book / Manga Dot Matrix Halftone."""
     x1, y1, x2, y2 = box
@@ -585,31 +632,27 @@ def apply_halftone(
         return image
 
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-    halftone = np.full((h, w, 3), 255, dtype=np.uint8)
+    halftone = np.full((h, w, 3), bg_color, dtype=np.uint8)
 
-    # Vectorized block-mean computation
-    # Trim to exact grid multiples for reshape
-    grid_h = h // dot_spacing
-    grid_w = w // dot_spacing
-    trimmed_h = grid_h * dot_spacing
-    trimmed_w = grid_w * dot_spacing
+    pitch = max(3, dot_spacing)
+    grid_h = h // pitch
+    grid_w = w // pitch
+    trimmed_h = grid_h * pitch
+    trimmed_w = grid_w * pitch
 
     if grid_h > 0 and grid_w > 0:
         trimmed = gray[:trimmed_h, :trimmed_w]
-        blocks = trimmed.reshape(grid_h, dot_spacing, grid_w, dot_spacing)
-        block_means = blocks.mean(axis=(1, 3))  # (grid_h, grid_w)
+        blocks = trimmed.reshape(grid_h, pitch, grid_w, pitch)
+        block_means = blocks.mean(axis=(1, 3))
 
-        # Vectorized radius computation
-        radii = ((1.0 - block_means / 255.0) * (dot_spacing / 2.0) * 1.3).astype(np.int32)
-
-        # Generate center coordinates
+        radii = ((1.0 - block_means / 255.0) * (pitch / 2.0) * 1.3).astype(np.int32)
         gy, gx = np.where(radii > 0)
-        centers_x = gx * dot_spacing + dot_spacing // 2
-        centers_y = gy * dot_spacing + dot_spacing // 2
+        centers_x = gx * pitch + pitch // 2
+        centers_y = gy * pitch + pitch // 2
         valid_radii = radii[radii > 0]
 
         for cx, cy, r in zip(centers_x, centers_y, valid_radii):
-            cv2.circle(halftone, (int(cx), int(cy)), int(r), (20, 20, 20), -1, cv2.LINE_AA)
+            cv2.circle(halftone, (int(cx), int(cy)), int(r), dot_color, -1, cv2.LINE_AA)
 
     mask = create_mask(shape_type, h, w, angle=angle, feather=0.15)
     image[y1:y2, x1:x2] = _blend_with_mask(roi, halftone, mask)
@@ -621,6 +664,9 @@ def apply_neon(
     box: Tuple[int, int, int, int],
     shape_type: str = "ellipse",
     angle: float = 0.0,
+    primary_color: Tuple[int, int, int] = (255, 255, 0),    # Cyan in BGR
+    secondary_color: Tuple[int, int, int] = (255, 0, 255),  # Magenta in BGR
+    glow_radius: int = 25,
 ) -> np.ndarray:
     """11. Futuristic Cyber Neon Shield."""
     x1, y1, x2, y2 = box
@@ -632,17 +678,15 @@ def apply_neon(
     if w == 0 or h == 0:
         return image
 
-    # Blur base
-    blurred = cv2.GaussianBlur(roi, (25, 25), 0)
+    k_blur = max(3, glow_radius if glow_radius % 2 == 1 else glow_radius + 1)
+    blurred = cv2.GaussianBlur(roi, (k_blur, k_blur), 0)
 
-    # Neon cyber color overlay (Cyan & Magenta glow)
     neon_layer = blurred.copy()
     cx, cy = w // 2, h // 2
     rx, ry = max(4, w // 2 - 2), max(4, h // 2 - 2)
 
-    # Draw cyan glow outer ring & magenta center
-    cv2.ellipse(neon_layer, (cx, cy), (rx, ry), angle, 0, 360, (255, 255, 0), max(1, min(w, h) // 12), cv2.LINE_AA)
-    cv2.ellipse(neon_layer, (cx, cy), (max(2, rx // 2), max(2, ry // 2)), angle, 0, 360, (255, 0, 255), -1, cv2.LINE_AA)
+    cv2.ellipse(neon_layer, (cx, cy), (rx, ry), angle, 0, 360, primary_color, max(1, min(w, h) // 10), cv2.LINE_AA)
+    cv2.ellipse(neon_layer, (cx, cy), (max(2, rx // 2), max(2, ry // 2)), angle, 0, 360, secondary_color, -1, cv2.LINE_AA)
     neon_layer = cv2.GaussianBlur(neon_layer, (11, 11), 0)
 
     mask = create_mask(shape_type, h, w, angle=angle, feather=0.20)
@@ -666,14 +710,21 @@ def apply_censor(
     pixel_size: int = 16,
     adaptive_areola: bool = True,
     draw_labels: bool = False,
+    style_options: Optional[dict] = None,
 ) -> np.ndarray:
     """
-    Applies any of the 11+ censoring styles to the detected regions.
+    Applies any of the 11+ censoring styles to the detected regions with rich per-style parameters.
     """
     output = image.copy()
     h_img, w_img = output.shape[:2]
 
     style_clean = style.lower().strip().replace("-", "_")
+    opts = style_options or {}
+
+    # Read overridden values from style_options if present
+    eff_blur_radius = int(opts.get("blurRadius", blur_radius))
+    eff_pixel_size = int(opts.get("pixelSize", pixel_size))
+    eff_feather = float(opts.get("feather", feather))
 
     for det in detections:
         raw_box = det["box"]
@@ -706,32 +757,52 @@ def apply_censor(
         else:
             active_box = scale_box(raw_box, (h_img, w_img), scale=scale, margin=margin)
 
-        # Route to chosen style
+        # Route to chosen style with granular settings
         if style_clean in ("blur", "gaussian_blur"):
-            output = apply_blur(output, active_box, radius=blur_radius, shape_type=shape, angle=angle, feather=feather)
+            output = apply_blur(output, active_box, radius=eff_blur_radius, shape_type=shape, angle=angle, feather=eff_feather)
         elif style_clean in ("pixelate", "mosaic", "pixel"):
-            output = apply_pixelate(output, active_box, pixel_size=pixel_size, shape_type=shape, angle=angle, feather=feather)
+            output = apply_pixelate(output, active_box, pixel_size=eff_pixel_size, shape_type=shape, angle=angle, feather=eff_feather)
         elif style_clean in ("blackout", "solid", "black", "circle_black"):
-            output = apply_blackout(output, active_box, shape_type=shape, angle=angle)
+            bo_color = hex_to_bgr(opts.get("blackoutColor"), (0, 0, 0))
+            bo_opacity = float(opts.get("blackoutOpacity", 1.0))
+            output = apply_blackout(output, active_box, shape_type=shape, angle=angle, color=bo_color, opacity=bo_opacity)
         elif style_clean in ("frosted_glass", "glass", "frost"):
-            output = apply_frosted_glass(output, active_box, shape_type=shape, angle=angle, feather=feather)
+            frost_noise = int(opts.get("frostNoise", 12))
+            output = apply_frosted_glass(output, active_box, shape_type=shape, angle=angle, feather=eff_feather, blur_radius=eff_blur_radius, noise_intensity=frost_noise)
         elif style_clean in ("stamp", "censored", "redacted", "badge"):
-            output = apply_stamp(output, active_box, text="CENSORED", angle=angle)
+            st_text = str(opts.get("stampText", "CENSORED"))
+            st_border = hex_to_bgr(opts.get("stampColor"), (0, 0, 220))
+            st_bg = hex_to_bgr(opts.get("stampBgColor"), (20, 20, 20))
+            st_text_c = hex_to_bgr(opts.get("stampTextColor"), (255, 255, 255))
+            st_angle = float(opts.get("stampAngle", angle))
+            output = apply_stamp(output, active_box, text=st_text, border_color=st_border, bg_color=st_bg, text_color=st_text_c, angle=st_angle)
         elif style_clean in ("vignette", "shadow", "halo"):
-            output = apply_vignette(output, active_box, shape_type=shape, angle=angle)
+            vig_strength = float(opts.get("vignetteStrength", 0.95))
+            output = apply_vignette(output, active_box, shape_type=shape, angle=angle, strength=vig_strength, feather=eff_feather)
         elif style_clean in ("heart", "pink_heart"):
-            output = apply_heart(output, active_box)
+            ht_color = hex_to_bgr(opts.get("heartColor"), (180, 105, 255))
+            ht_outline = bool(opts.get("heartOutline", True))
+            output = apply_heart(output, active_box, color=ht_color, outline=ht_outline)
         elif style_clean in ("star", "sparkle", "gold_star"):
-            output = apply_star(output, active_box)
+            st_color = hex_to_bgr(opts.get("starColor"), (0, 215, 255))
+            st_pts = int(opts.get("starPoints", 8))
+            st_aura = bool(opts.get("starAura", True))
+            output = apply_star(output, active_box, color=st_color, num_points=st_pts, aura_glow=st_aura)
         elif style_clean in ("glitch", "cyber_glitch", "rgb_shift"):
-            output = apply_glitch(output, active_box, shape_type=shape, angle=angle)
+            g_shift = int(opts.get("glitchShift", 10))
+            g_slices = int(opts.get("glitchSlices", 8))
+            output = apply_glitch(output, active_box, shape_type=shape, angle=angle, shift_amount=g_shift, num_slices=g_slices, feather=eff_feather)
         elif style_clean in ("halftone", "manga", "dot_matrix", "comic"):
-            output = apply_halftone(output, active_box, dot_spacing=6, shape_type=shape, angle=angle)
+            ht_pitch = int(opts.get("dotSpacing", 6))
+            ht_dot_c = hex_to_bgr(opts.get("dotColor"), (20, 20, 20))
+            output = apply_halftone(output, active_box, dot_spacing=ht_pitch, shape_type=shape, angle=angle, dot_color=ht_dot_c)
         elif style_clean in ("neon", "cyber", "hologram", "shield"):
-            output = apply_neon(output, active_box, shape_type=shape, angle=angle)
+            ne_prim = hex_to_bgr(opts.get("neonColor"), (255, 255, 0))
+            ne_sec = hex_to_bgr(opts.get("neonSecondaryColor"), (255, 0, 255))
+            ne_glow = int(opts.get("glowIntensity", 25))
+            output = apply_neon(output, active_box, shape_type=shape, angle=angle, primary_color=ne_prim, secondary_color=ne_sec, glow_radius=ne_glow)
         else:
-            # Default fallback
-            output = apply_blur(output, active_box, radius=blur_radius, shape_type=shape, angle=angle, feather=feather)
+            output = apply_blur(output, active_box, radius=eff_blur_radius, shape_type=shape, angle=angle, feather=eff_feather)
 
         if draw_labels:
             x1, y1, x2, y2 = active_box

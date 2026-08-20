@@ -419,19 +419,20 @@ type CensorStatusResponse struct {
 }
 
 type CensorImageRequest struct {
-	RootPath          string   `json:"rootPath"`
-	MediaRelativePath string   `json:"mediaRelativePath"`
-	Style             string   `json:"style,omitempty"`
-	Shape             string   `json:"shape,omitempty"`
-	Targets           []string `json:"targets,omitempty"`
-	Scale             float64  `json:"scale,omitempty"`
-	Margin            float64  `json:"margin,omitempty"`
-	Feather           float64  `json:"feather,omitempty"`
-	BlurRadius        int      `json:"blurRadius,omitempty"`
-	PixelSize         int      `json:"pixelSize,omitempty"`
-	Conf              float64  `json:"conf,omitempty"`
-	Adaptive          *bool    `json:"adaptive,omitempty"`
-	SaveAsNew         bool     `json:"saveAsNew,omitempty"`
+	RootPath          string                 `json:"rootPath"`
+	MediaRelativePath string                 `json:"mediaRelativePath"`
+	Style             string                 `json:"style,omitempty"`
+	Shape             string                 `json:"shape,omitempty"`
+	Targets           []string               `json:"targets,omitempty"`
+	Scale             float64                `json:"scale,omitempty"`
+	Margin            float64                `json:"margin,omitempty"`
+	Feather           float64                `json:"feather,omitempty"`
+	BlurRadius        int                    `json:"blurRadius,omitempty"`
+	PixelSize         int                    `json:"pixelSize,omitempty"`
+	Conf              float64                `json:"conf,omitempty"`
+	Adaptive          *bool                  `json:"adaptive,omitempty"`
+	SaveAsNew         bool                   `json:"saveAsNew,omitempty"`
+	StyleOptions      map[string]interface{} `json:"styleOptions,omitempty"`
 }
 
 type CensorImageResponse struct {
@@ -443,12 +444,13 @@ type CensorImageResponse struct {
 }
 
 type GenerateShowcaseRequest struct {
-	RootPath          string   `json:"rootPath"`
-	MediaRelativePath string   `json:"mediaRelativePath"`
-	Scale             float64  `json:"scale,omitempty"`
-	Margin            float64  `json:"margin,omitempty"`
-	Feather           float64  `json:"feather,omitempty"`
-	Targets           []string `json:"targets,omitempty"`
+	RootPath          string                 `json:"rootPath"`
+	MediaRelativePath string                 `json:"mediaRelativePath"`
+	Scale             float64                `json:"scale,omitempty"`
+	Margin            float64                `json:"margin,omitempty"`
+	Feather           float64                `json:"feather,omitempty"`
+	Targets           []string               `json:"targets,omitempty"`
+	StyleOptions      map[string]interface{} `json:"styleOptions,omitempty"`
 }
 
 type GenerateShowcaseResponse struct {
@@ -459,15 +461,16 @@ type GenerateShowcaseResponse struct {
 }
 
 type BatchCensorRequest struct {
-	RootPath           string   `json:"rootPath"`
-	MediaRelativePaths []string `json:"mediaRelativePaths"`
-	Style              string   `json:"style,omitempty"`
-	Shape              string   `json:"shape,omitempty"`
-	Targets            []string `json:"targets,omitempty"`
-	Scale              float64  `json:"scale,omitempty"`
-	Margin             float64  `json:"margin,omitempty"`
-	Feather            float64  `json:"feather,omitempty"`
-	Adaptive           *bool    `json:"adaptive,omitempty"`
+	RootPath           string                 `json:"rootPath"`
+	MediaRelativePaths []string               `json:"mediaRelativePaths"`
+	Style              string                 `json:"style,omitempty"`
+	Shape              string                 `json:"shape,omitempty"`
+	Targets            []string               `json:"targets,omitempty"`
+	Scale              float64                `json:"scale,omitempty"`
+	Margin             float64                `json:"margin,omitempty"`
+	Feather            float64                `json:"feather,omitempty"`
+	Adaptive           *bool                  `json:"adaptive,omitempty"`
+	StyleOptions       map[string]interface{} `json:"styleOptions,omitempty"`
 }
 
 type BatchCensorItemResult struct {

@@ -231,6 +231,7 @@ def process_image(
     device: str = "cuda",
     adaptive_areola: bool = True,
     draw_labels: bool = False,
+    style_options: Optional[dict] = None,
 ) -> Tuple[bool, int, float]:
     """
     Processes a single image file: loads, infers, censors, and saves with 100% quality.
@@ -270,6 +271,7 @@ def process_image(
         pixel_size=pixel_size,
         adaptive_areola=adaptive_areola,
         draw_labels=draw_labels,
+        style_options=style_options,
     )
 
     save_image_high_quality(output_path, censored)
@@ -438,6 +440,7 @@ def process_batch(
     adaptive_areola: bool = True,
     draw_labels: bool = False,
     batch_size: int = 8,
+    style_options: Optional[dict] = None,
 ) -> List[Tuple[str, bool, int, float]]:
     """
     Process images in GPU-efficient batches with async I/O.
@@ -534,6 +537,7 @@ def process_batch(
                 pixel_size=pixel_size,
                 adaptive_areola=adaptive_areola,
                 draw_labels=draw_labels,
+                style_options=style_options,
             )
 
             # Async save

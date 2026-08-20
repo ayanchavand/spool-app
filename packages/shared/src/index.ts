@@ -497,6 +497,44 @@ export interface CensorStatusResponse {
   usingDaemon?: boolean;
 }
 
+export interface CensorStyleOptions {
+  // General Feathering
+  feather?: number;            // 0.0 - 0.8
+  // Blur & Frosted Glass
+  blurRadius?: number;         // 10 - 100 px (default: 35)
+  frostNoise?: number;         // 5 - 45 intensity (default: 12)
+  // Pixelate
+  pixelSize?: number;          // 4 - 64 px (default: 16)
+  // Blackout
+  blackoutColor?: string;      // hex color, e.g. "#000000"
+  blackoutOpacity?: number;    // 0.2 - 1.0 (default: 1.0)
+  // Stamp
+  stampText?: string;          // default "CENSORED"
+  stampColor?: string;         // hex border color, default "#e11d48"
+  stampBgColor?: string;       // hex background color, default "#141416"
+  stampTextColor?: string;     // hex text color, default "#ffffff"
+  stampAngle?: number;         // degrees -45 to 45 (default: 0)
+  // Vignette
+  vignetteStrength?: number;   // 0.2 - 1.0 (default: 0.95)
+  // Heart
+  heartColor?: string;         // hex color, default "#ec4899"
+  heartOutline?: boolean;      // default true
+  // Star
+  starPoints?: number;         // 4, 5, or 8 (default: 8)
+  starColor?: string;          // hex color, default "#f59e0b"
+  starAura?: boolean;          // default true
+  // Glitch
+  glitchShift?: number;        // 3 - 30 px (default: 10)
+  glitchSlices?: number;       // 3 - 16 slices (default: 8)
+  // Halftone
+  dotSpacing?: number;         // 3 - 20 px (default: 6)
+  dotColor?: string;           // hex color, default "#141416"
+  // Neon
+  neonColor?: string;          // hex primary ring color, default "#00ffff"
+  neonSecondaryColor?: string; // hex secondary core color, default "#ff00ff"
+  glowIntensity?: number;      // 5 - 35 px (default: 25)
+}
+
 export interface CensorImageRequest {
   rootPath: string;
   mediaRelativePath: string;
@@ -511,6 +549,7 @@ export interface CensorImageRequest {
   conf?: number;
   adaptive?: boolean;
   saveAsNew?: boolean;
+  styleOptions?: CensorStyleOptions;
 }
 
 export interface CensorImageResponse {
@@ -528,6 +567,7 @@ export interface GenerateShowcaseRequest {
   margin?: number;
   feather?: number;
   targets?: CensorTarget[];
+  styleOptions?: CensorStyleOptions;
 }
 
 export interface GenerateShowcaseResponse {
@@ -547,6 +587,7 @@ export interface BatchCensorRequest {
   margin?: number;
   feather?: number;
   adaptive?: boolean;
+  styleOptions?: CensorStyleOptions;
 }
 
 export interface BatchCensorItemResult {

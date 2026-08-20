@@ -5,6 +5,7 @@ import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, 
 
 export const INITIAL_BATCH_SIZE = 60;
 export const BATCH_INCREMENT = 36;
+export const ONLY_CENSORED_STORAGE_KEY = "rv_clip_feed_only_censored";
 
 export function isCensoredMediaItem(item: { mediaPath: string; tags?: string[]; title?: string }): boolean {
   const p = item.mediaPath.toLowerCase();

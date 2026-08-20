@@ -225,29 +225,20 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         setSortOption={feed.setSortOption}
         feedViewMode={feed.feedViewMode}
         onChangeFeedViewMode={feed.handleFeedViewModeChange}
-        onlyCensored={feed.onlyCensored}
-        onToggleOnlyCensored={feed.handleToggleOnlyCensored}
-        censoredCount={feed.censoredCount}
         onShuffle={feed.handleShuffle}
         onRefresh={feed.loadFeedData}
         isLoading={feed.isLoading}
       />
 
-      {/* Active Privacy Shield Banner */}
+      {/* Active Privacy Shield Banner (Configured in Settings) */}
       {feed.onlyCensored && (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-cyan-300 text-xs font-mono shadow-[0_0_15px_rgba(6,182,212,0.15)] animate-[rv-fade-in_0.2s_ease-out]">
           <div className="flex items-center gap-2.5">
-            <Shield className="w-4 h-4 text-cyan-400 shrink-0 animate-pulse" />
+            <Shield className="w-4 h-4 text-cyan-400 shrink-0" />
             <span>
-              <strong>Shield Mode Active:</strong> Displaying only AI-censored protected images ({feed.censoredCount} total). Uncensored originals are completely hidden.
+              <strong>Strict Privacy Mode Active:</strong> Displaying only AI-censored protected images ({feed.censoredCount} total). Uncensored originals are hidden (configured in Settings).
             </span>
           </div>
-          <button
-            onClick={feed.handleToggleOnlyCensored}
-            className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-200 underline hover:no-underline transition ml-3 shrink-0 cursor-pointer"
-          >
-            Show All Media
-          </button>
         </div>
       )}
 

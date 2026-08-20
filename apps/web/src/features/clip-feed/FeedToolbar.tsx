@@ -7,7 +7,6 @@ import {
   Grid2x2,
   SlidersHorizontal,
   Tv,
-  Shield,
 } from "lucide-react";
 import type { GridDensity, SortOption } from "./types";
 
@@ -20,9 +19,6 @@ interface FeedToolbarProps {
   setSortOption: (s: SortOption) => void;
   feedViewMode: "feed" | "grid";
   onChangeFeedViewMode: (m: "feed" | "grid") => void;
-  onlyCensored: boolean;
-  onToggleOnlyCensored: () => void;
-  censoredCount: number;
   onShuffle: () => void;
   onRefresh: () => void;
   isLoading: boolean;
@@ -37,9 +33,6 @@ export function FeedToolbar({
   setSortOption,
   feedViewMode,
   onChangeFeedViewMode,
-  onlyCensored,
-  onToggleOnlyCensored,
-  censoredCount,
   onShuffle,
   onRefresh,
   isLoading,
@@ -147,30 +140,6 @@ export function FeedToolbar({
             Grid
           </button>
         </div>
-
-        {/* Censored Only Global Mode Toggle */}
-        <button
-          onClick={onToggleOnlyCensored}
-          aria-pressed={onlyCensored}
-          title={onlyCensored ? "Shield Mode: Displaying ONLY censored images" : "Toggle Shield: Display ONLY censored images (hide uncensored originals)"}
-          className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[0.72rem] transition-all active:scale-95 cursor-pointer ${
-            onlyCensored
-              ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.35)] font-semibold"
-              : "border-white/[0.08] bg-white/[0.03] text-white/60 hover:text-white hover:bg-white/[0.06]"
-          }`}
-        >
-          <Shield className={`h-3.5 w-3.5 ${onlyCensored ? "text-cyan-400 animate-pulse" : "text-white/40"}`} aria-hidden="true" />
-          <span>Censored Only</span>
-          {censoredCount > 0 && (
-            <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
-                onlyCensored ? "bg-cyan-500/30 text-cyan-200" : "bg-white/10 text-white/50"
-              }`}
-            >
-              {censoredCount}
-            </span>
-          )}
-        </button>
 
         {/* Shuffle */}
         <button

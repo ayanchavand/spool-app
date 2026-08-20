@@ -54,6 +54,7 @@ export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
 export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 export const defaultCensorStyleKey = "reference-vault.default-censor-style";
+export const onlyCensoredKey = "rv_clip_feed_only_censored";
 
 interface SettingsProps {
   videoLibraryPath: string;
@@ -156,9 +157,25 @@ export function Settings({
   const [defaultCensorStyle, setDefaultCensorStyle] = useState<CensorStyle>(
     () => (localStorage.getItem(defaultCensorStyleKey) as CensorStyle) || "blur"
   );
+  const [onlyCensoredMode, setOnlyCensoredMode] = useState<boolean>(
+    () => localStorage.getItem(onlyCensoredKey) === "true"
+  );
   const [censorStatus, setCensorStatus] = useState<CensorStatusResponse | null>(null);
   const [isCheckingCensorStatus, setIsCheckingCensorStatus] = useState(false);
   const [batchCensorStyle, setBatchCensorStyle] = useState<CensorStyle>("blur");
+
+  const handleToggleOnlyCensoredMode = () => {
+    const next = !onlyCensoredMode;
+    setOnlyCensoredMode(next);
+    localStorage.setItem(onlyCensoredKey, String(next));
+    showToast({
+      type: "info",
+      title: next ? "Strict Privacy Mode Enabled" : "Strict Privacy Mode Disabled",
+      message: next
+        ? "Only censored image copies (*_censored.*) will be loaded in the feed."
+        : "All original reference images and videos are now visible.",
+    });
+  };
   const [isBatchCensoring, setIsBatchCensoring] = useState(false);
   const [batchResultSummary, setBatchResultSummary] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{
@@ -1660,6 +1677,39 @@ export function Settings({
                 </p>
               </div>
             )}
+
+            {/* Strict Privacy Mode Toggle */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.08] bg-white/[0.02]">
+              <div className="space-y-1 max-w-xl">
+                <div className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-cyan-400" />
+                  <p className="text-xs font-bold text-white">Strict Privacy Mode (Display Censored Copies Only)</p>
+                  {onlyCensoredMode && (
+                    <Badge variant="accent" className="font-mono text-[9px] bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
+                      Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  When enabled, Reference Vault will globally hide all raw uncensored images across the Media Wall and strictly load only protected censored copies (<code className="text-cyan-400">*_censored.ext</code>).
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={onlyCensoredMode}
+                onClick={handleToggleOnlyCensoredMode}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  onlyCensoredMode ? "bg-cyan-500 shadow-[0_0_12px_rgba(6,182,212,0.5)]" : "bg-white/20"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                    onlyCensoredMode ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
 
             {/* Default Censoring Style Selector */}
             <div className="space-y-3">

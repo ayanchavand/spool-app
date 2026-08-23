@@ -126,3 +126,128 @@ func TestCensoredFileSidecarInheritance(t *testing.T) {
 		t.Errorf("Original sidecar was accidentally deleted when removing censored file")
 	}
 }
+
+func TestMarkExplicitStatus(t *testing.T) {
+	tempDir := t.TempDir()
+	origFile := filepath.Join(tempDir, "sample.jpg")
+	_ = os.WriteFile(origFile, []byte("image bytes"), 0644)
+
+	// Mark not explicit
+	if err := MarkExplicitStatus(origFile, false); err != nil {
+		t.Fatalf("MarkExplicitStatus(false) failed: %v", err)
+	}
+
+	meta, err := ReadSidecar(origFile)
+	if err != nil {
+		t.Fatalf("ReadSidecar failed: %v", err)
+	}
+	if meta.Explicit == nil || *meta.Explicit != false {
+		t.Errorf("Expected Explicit to be false, got: %v", meta.Explicit)
+	}
+	if meta.CustomData["censor_status"] != "not_explicit" {
+		t.Errorf("Expected censor_status to be 'not_explicit', got: %v", meta.CustomData["censor_status"])
+	}
+
+	// Mark explicit
+	if err := MarkExplicitStatus(origFile, true); err != nil {
+		t.Fatalf("MarkExplicitStatus(true) failed: %v", err)
+	}
+
+	meta2, err := ReadSidecar(origFile)
+	if err != nil {
+		t.Fatalf("ReadSidecar failed: %v", err)
+	}
+	if meta2.Explicit == nil || *meta2.Explicit != true {
+		t.Errorf("Expected Explicit to be true, got: %v", meta2.Explicit)
+	}
+	if meta2.CustomData["censor_status"] != "explicit" {
+		t.Errorf("Expected censor_status to be 'explicit', got: %v", meta2.CustomData["censor_status"])
+	}
+}
+
+func TestCensoredFileCaseInsensitive(t *testing.T) {
+	tempDir := t.TempDir()
+	origFile := filepath.Join(tempDir, "ANIME_IMAGE.JPG")
+	censoredFile := filepath.Join(tempDir, "ANIME_IMAGE_CENSORED.JPG")
+
+	_ = os.WriteFile(origFile, []byte("orig"), 0644)
+	_ = os.WriteFile(censoredFile, []byte("censored"), 0644)
+
+	tags := []string{"illustration", "digital"}
+	if err := WriteSidecar(origFile, &SidecarMetadata{Tags: tags}); err != nil {
+		t.Fatalf("WriteSidecar failed: %v", err)
+	}
+
+	if !IsCensoredFile(censoredFile) {
+		t.Errorf("Expected IsCensoredFile to return true for uppercase CENSORED")
+	}
+
+	if orig := GetOriginalMediaPath(censoredFile); orig != origFile {
+		t.Errorf("Expected GetOriginalMediaPath(%q) = %q, got %q", censoredFile, origFile, orig)
+	}
+
+	censoredMeta, err := ReadSidecar(censoredFile)
+	if err != nil || !reflect.DeepEqual(censoredMeta.Tags, tags) {
+		t.Errorf("Expected censored image to inherit tags %v, got %v (err: %v)", tags, censoredMeta.Tags, err)
+	}
+}
+
+func TestRenameOriginalMovesCompanionCensored(t *testing.T) {
+	tempDir := t.TempDir()
+	origFile := filepath.Join(tempDir, "character.png")
+	censoredFile := filepath.Join(tempDir, "character_censored.png")
+	newOrigFile := filepath.Join(tempDir, "character_renamed.png")
+	expectedNewCensored := filepath.Join(tempDir, "character_renamed_censored.png")
+
+	_ = os.WriteFile(origFile, []byte("character"), 0644)
+	_ = os.WriteFile(censoredFile, []byte("censored character"), 0644)
+
+	tags := []string{"rpg", "hero"}
+	_ = WriteSidecar(origFile, &SidecarMetadata{Tags: tags})
+
+	_ = os.Rename(origFile, newOrigFile)
+	if err := RenameSidecar(origFile, newOrigFile); err != nil {
+		t.Fatalf("RenameSidecar failed: %v", err)
+	}
+
+	// Verify new sidecar exists and has tags
+	meta, err := ReadSidecar(newOrigFile)
+	if err != nil || !reflect.DeepEqual(meta.Tags, tags) {
+		t.Errorf("Expected renamed original sidecar to have tags %v, got %v (err: %v)", tags, meta.Tags, err)
+	}
+
+	// Verify companion censored file was moved alongside
+	if _, err := os.Stat(expectedNewCensored); os.IsNotExist(err) {
+		t.Errorf("Expected companion censored file at %s to exist", expectedNewCensored)
+	}
+}
+
+func TestRenameCensoredDoesNotMoveOriginalSidecar(t *testing.T) {
+	tempDir := t.TempDir()
+	origFile := filepath.Join(tempDir, "bg.jpg")
+	censoredFile := filepath.Join(tempDir, "bg_censored.jpg")
+	movedCensored := filepath.Join(tempDir, "bg_censored_moved.jpg")
+
+	_ = os.WriteFile(origFile, []byte("bg"), 0644)
+	_ = os.WriteFile(censoredFile, []byte("bg censored"), 0644)
+
+	tags := []string{"environment", "cyberpunk"}
+	_ = WriteSidecar(origFile, &SidecarMetadata{Tags: tags})
+
+	_ = os.Rename(censoredFile, movedCensored)
+	if err := RenameSidecar(censoredFile, movedCensored); err != nil {
+		t.Fatalf("RenameSidecar failed: %v", err)
+	}
+
+	// Verify original sidecar still exists intact
+	if _, err := os.Stat(GetSidecarPath(origFile)); os.IsNotExist(err) {
+		t.Errorf("Original sidecar was accidentally moved when moving censored copy")
+	}
+
+	meta, err := ReadSidecar(origFile)
+	if err != nil || !reflect.DeepEqual(meta.Tags, tags) {
+		t.Errorf("Expected original sidecar to retain tags %v, got %v", tags, meta.Tags)
+	}
+}
+
+

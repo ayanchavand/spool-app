@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import {
   Shield,
-  Eye,
   Image as ImageIcon,
   Check,
   Loader2,
@@ -12,6 +11,7 @@ import {
   Dialog,
   Button,
   Badge,
+  BeforeAfterSlider,
   useToast,
 } from "../../components/ui";
 import { applyCensor, generateCensorShowcase, fetchCensorStatus } from "../../lib/api";
@@ -36,6 +36,7 @@ export const CENSOR_STYLES: { id: CensorStyle; name: string; desc: string; icon:
   { id: "glitch", name: "Cyber Glitch", desc: "Cyberpunk RGB channel split & slice", icon: "⚡" },
   { id: "halftone", name: "Manga Halftone", desc: "Comic book / manga dot matrix", icon: "📰" },
   { id: "neon", name: "Cyber Neon", desc: "Glowing cyan & magenta shield", icon: "🛡️" },
+  { id: "debug", name: "Debug Overlay", desc: "Raw boxes, peaks & areola contours", icon: "🎯" },
 ];
 
 interface CensorModalProps {
@@ -68,7 +69,6 @@ export function CensorModal({
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [showOriginal, setShowOriginal] = useState(false);
   const [showcaseGridUrl, setShowcaseGridUrl] = useState<string | null>(null);
   const [isShowcaseOpen, setIsShowcaseOpen] = useState(false);
   const [detectionsCount, setDetectionsCount] = useState<number | null>(null);
@@ -140,6 +140,43 @@ export function CensorModal({
         type: "error",
         title: "Censoring Failed",
         message: err?.message || "Censoring operation failed",
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handlePreviewOnly = async () => {
+    setIsProcessing(true);
+    try {
+      const res = await applyCensor({
+        rootPath,
+        mediaRelativePath,
+        style: selectedStyle,
+        shape: selectedShape,
+        targets: selectedTargets,
+        scale,
+        margin,
+        feather,
+        adaptive,
+        saveAsNew: true,
+        styleOptions,
+      });
+
+      setDetectionsCount(res.detectionsCount);
+      setElapsedMs(res.elapsedMs);
+
+      const timestamp = Date.now();
+      const newMediaUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+        res.censoredRelativePath
+      )}&t=${timestamp}`;
+
+      setPreviewUrl(newMediaUrl);
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Preview Failed",
+        message: err?.message || "Generating preview failed",
       });
     } finally {
       setIsProcessing(false);
@@ -247,21 +284,14 @@ export function CensorModal({
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5" />
-                  {showOriginal || !previewUrl ? "Source Image" : "Censored Preview"}
+                  {previewUrl ? "Before / After Comparison" : "Source Image"}
                 </span>
 
                 <div className="flex items-center gap-2">
                   {previewUrl && (
-                    <button
-                      type="button"
-                      onMouseDown={() => setShowOriginal(true)}
-                      onMouseUp={() => setShowOriginal(false)}
-                      onTouchStart={() => setShowOriginal(true)}
-                      onTouchEnd={() => setShowOriginal(false)}
-                      className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--text-primary)] flex items-center gap-1 transition-colors select-none"
-                    >
-                      <Eye className="w-3 h-3 text-cyan-400" /> Hold to Compare
-                    </button>
+                    <span className="text-[10px] text-[var(--text-tertiary)] font-mono">
+                      Drag slider to compare
+                    </span>
                   )}
                   {detectionsCount !== null && (
                     <span className="text-[11px] text-[var(--text-tertiary)]">
@@ -271,30 +301,71 @@ export function CensorModal({
                 </div>
               </div>
 
-              {/* Image Container */}
-              <div className="flex-1 min-h-[280px] max-h-[400px] rounded-lg bg-black/40 border border-[var(--border-subtle)] flex items-center justify-center p-2 overflow-hidden relative">
-                <img
-                  src={showOriginal || !previewUrl ? mediaUrl : previewUrl}
-                  alt="Censor Preview"
-                  className="max-w-full max-h-[380px] object-contain rounded shadow-md transition-all duration-150"
-                />
+              {/* Image Container — slider when censored preview exists, plain image otherwise */}
+              <div className="flex-1 min-h-[280px] max-h-[400px] rounded-lg bg-black/40 border border-[var(--border-subtle)] flex items-center justify-center p-2 overflow-hidden relative group">
+                {previewUrl ? (
+                  <BeforeAfterSlider
+                    beforeSrc={mediaUrl}
+                    afterSrc={previewUrl}
+                    beforeLabel="Original"
+                    afterLabel="Censored"
+                    maxHeight="380px"
+                    className="w-full h-full"
+                  />
+                ) : (
+                  <>
+                    <img
+                      src={mediaUrl}
+                      alt="Source Image"
+                      className="max-w-full max-h-[380px] object-contain rounded shadow-md"
+                    />
+                    {!isProcessing && (
+                      <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2 p-4 text-center">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={handlePreviewOnly}
+                          className="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold shadow-lg flex items-center gap-2 px-4 py-2 text-xs"
+                        >
+                          <Shield className="w-4 h-4" />
+                          Generate Before / After Comparison Slider
+                        </Button>
+                        <p className="text-[11px] text-white/70 max-w-xs">
+                          Select a style on the right and click to preview detection with the interactive comparison slider.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
 
                 {isProcessing && (
-                  <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-3">
+                  <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-3 z-20 rounded-lg">
                     <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
                     <p className="text-xs text-white font-medium">Running EraX YOLO11 Model...</p>
                   </div>
                 )}
               </div>
 
-              {/* Showcase Grid Quick Trigger */}
-              <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between">
+              {/* Action Triggers */}
+              <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handlePreviewOnly}
+                    disabled={isProcessing}
+                    className="flex-1 text-xs text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10 flex items-center justify-center gap-1.5"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    {previewUrl ? "Update Comparison Slider" : "Generate Comparison Slider"}
+                  </Button>
+                </div>
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={handleGenerateShowcase}
                   disabled={isProcessing}
-                  className="w-full text-xs text-cyan-300 flex items-center justify-center gap-2"
+                  className="w-full text-xs text-[var(--text-secondary)] hover:text-white flex items-center justify-center gap-2"
                 >
                   <Grid className="w-3.5 h-3.5" />
                   Generate 11-Style Comparison Showcase Grid

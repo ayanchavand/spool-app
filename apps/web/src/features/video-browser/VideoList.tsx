@@ -501,6 +501,7 @@ export interface VideoListProps {
   error: string | null;
   libraryConfig?: LibraryConfig;
   onRescan?(): void;
+  onRefresh?(): void;
 }
 
 export function VideoList({
@@ -513,6 +514,7 @@ export function VideoList({
   error,
   libraryConfig,
   onRescan,
+  onRefresh,
 }: VideoListProps) {
   const { showToast } = useToast();
 
@@ -680,7 +682,9 @@ export function VideoList({
         message: `Updated title to "${renameInput.trim()}".`,
       });
       setRenamingVideo(null);
-      if (onRescan) {
+      if (onRefresh) {
+        onRefresh();
+      } else if (onRescan) {
         onRescan();
       }
     } catch {

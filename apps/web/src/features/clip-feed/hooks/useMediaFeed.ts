@@ -270,17 +270,21 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   // Total number of censored items in library
   const censoredCount = useMemo(() => items.filter(isCensoredMediaItem).length, [items]);
 
-  // All unique tags across items (filtered by onlyCensored if active)
+  // All unique tags across items (filtered by onlyCensored mode)
   const allTags = useMemo(() => {
-    const baseItems = onlyCensored ? items.filter(isCensoredMediaItem) : items;
+    const baseItems = onlyCensored
+      ? items.filter(isCensoredMediaItem)
+      : items.filter((item) => !isCensoredMediaItem(item));
     const set = new Set<string>();
     baseItems.forEach((item) => item.tags.forEach((t) => set.add(t)));
     return Array.from(set).sort();
   }, [items, onlyCensored]);
 
-  // Counts per type (filtered by onlyCensored if active)
+  // Counts per type (filtered by onlyCensored mode)
   const counts = useMemo(() => {
-    const baseItems = onlyCensored ? items.filter(isCensoredMediaItem) : items;
+    const baseItems = onlyCensored
+      ? items.filter(isCensoredMediaItem)
+      : items.filter((item) => !isCensoredMediaItem(item));
     const c = { all: baseItems.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0 };
     baseItems.forEach((item) => {
       if (item.mediaType in c) c[item.mediaType as keyof typeof c]++;
@@ -289,10 +293,14 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     return c;
   }, [items, favorites, onlyCensored]);
 
-  // Filtered & sorted items (uses debounced search + onlyCensored global filter)
+  // Filtered & sorted items (when onlyCensored is off, hides all *_censored.* derivative files)
   const filteredItems = useMemo(() => {
     let result = items.filter((item) => {
-      if (onlyCensored && !isCensoredMediaItem(item)) return false;
+      if (onlyCensored) {
+        if (!isCensoredMediaItem(item)) return false;
+      } else {
+        if (isCensoredMediaItem(item)) return false;
+      }
       if (onlyFavorites && !favorites.has(item.id)) return false;
       if (filterType !== "all" && item.mediaType !== filterType) return false;
       if (selectedTag && !item.tags.includes(selectedTag)) return false;

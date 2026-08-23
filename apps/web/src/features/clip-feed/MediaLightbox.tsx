@@ -41,6 +41,27 @@ interface MediaLightboxProps {
   onOpenTagEditor?: (item: FeedMediaItem) => void;
 }
 
+function isCensoredPath(path: string): boolean {
+  const ext = path.split('.').pop() || '';
+  const stem = path.slice(0, -(ext.length + 1));
+  return stem.toLowerCase().endsWith('_censored');
+}
+
+function getOriginalCompanionPath(path: string): string {
+  if (!isCensoredPath(path)) return path;
+  const ext = path.split('.').pop() || '';
+  const stem = path.slice(0, -(ext.length + 1));
+  const cleanStem = stem.replace(/(_censored)+$/i, '');
+  return `${cleanStem}.${ext}`;
+}
+
+function getCensoredCompanionPath(path: string): string {
+  const ext = path.split('.').pop() || '';
+  const stem = path.slice(0, -(ext.length + 1));
+  const cleanStem = stem.replace(/(_censored)+$/i, '');
+  return `${cleanStem}_censored.${ext}`;
+}
+
 const PLAYBACK_RATES = [0.5, 1, 1.25, 1.5, 2];
 
 export function MediaLightbox({
@@ -65,6 +86,20 @@ export function MediaLightbox({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [isCensorOpen, setIsCensorOpen] = useState(false);
+  const [activeMediaPath, setActiveMediaPath] = useState(item.mediaPath);
+  const [activeMediaUrl, setActiveMediaUrl] = useState(item.mediaUrl);
+
+  useEffect(() => {
+    setActiveMediaPath(item.mediaPath);
+    setActiveMediaUrl(item.mediaUrl);
+  }, [item.mediaPath, item.mediaUrl]);
+
+  const isCurrentCensored = isCensoredPath(activeMediaPath);
+  const originalCompanionPath = getOriginalCompanionPath(activeMediaPath);
+  const censoredCompanionPath = getCensoredCompanionPath(activeMediaPath);
+
+  const originalUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(originalCompanionPath)}`;
+  const censoredUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(censoredCompanionPath)}`;
 
   // Image zoom/pan state
   const [zoom, setZoom] = useState(1);
@@ -173,9 +208,46 @@ export function MediaLightbox({
 
         {/* Action icons top right */}
         <div className="flex items-center gap-2">
+          {/* Censored vs Original Tabs */}
+          <div className="flex items-center rounded-lg bg-white/[0.06] border border-white/10 p-0.5 font-mono text-[0.7rem] mr-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMediaPath(originalCompanionPath);
+                setActiveMediaUrl(originalUrl);
+              }}
+              className={`px-2.5 py-1 rounded transition-all cursor-pointer ${
+                !isCurrentCensored
+                  ? "bg-amber-400 text-black font-bold shadow-sm"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              Original
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (isCurrentCensored) {
+                  setActiveMediaPath(censoredCompanionPath);
+                  setActiveMediaUrl(censoredUrl);
+                } else {
+                  setIsCensorOpen(true);
+                }
+              }}
+              className={`px-2.5 py-1 rounded flex items-center gap-1 transition-all cursor-pointer ${
+                isCurrentCensored
+                  ? "bg-cyan-500 text-white font-bold shadow-sm"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              <Shield className="h-3 w-3 text-cyan-200" />
+              <span>{isCurrentCensored ? "Censored" : "Censor"}</span>
+            </button>
+          </div>
+
           {/* Zoom controls for images */}
           {isImage && (
-            <div className="flex items-center gap-1 rounded-lg bg-white/[0.06] p-1 border border-white/10 mr-2">
+            <div className="flex items-center gap-1 rounded-lg bg-white/[0.06] p-1 border border-white/10 mr-1">
               <button
                 onClick={handleZoomOut}
                 disabled={zoom <= 1}
@@ -272,7 +344,8 @@ export function MediaLightbox({
           {isVideoOrClip ? (
             <video
               ref={videoRef}
-              src={item.mediaUrl}
+              key={activeMediaUrl}
+              src={activeMediaUrl}
               controls
               autoPlay
               className="max-h-[62vh] w-full object-contain"
@@ -280,7 +353,8 @@ export function MediaLightbox({
             />
           ) : (
             <img
-              src={item.mediaUrl}
+              key={activeMediaUrl}
+              src={activeMediaUrl}
               alt={item.title}
               draggable={false}
               className="max-h-[62vh] max-w-full object-contain transition-transform duration-150 select-none"

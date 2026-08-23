@@ -618,9 +618,20 @@ func SyncMediaCache(libraryRoot string) error {
 			return nil
 		}
 
+		if IsSidecarFile(d.Name()) {
+			if strings.Contains(d.Name(), "_censored") {
+				_ = os.Remove(path)
+			}
+			return nil
+		}
+
 		mType := inferMediaType(d.Name())
 		if mType == "" {
 			return nil
+		}
+
+		if IsCensoredFile(path) {
+			PurgeCensoredSidecar(path)
 		}
 
 		relPath, _ := filepath.Rel(libraryRoot, path)

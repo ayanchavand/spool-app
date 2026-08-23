@@ -480,7 +480,8 @@ export type CensorStyle =
   | "star"
   | "glitch"
   | "halftone"
-  | "neon";
+  | "neon"
+  | "debug";
 
 export type CensorShape = "ellipse" | "circle" | "rect";
 export type CensorTarget = "all" | "genitals" | "nipples" | "anus";
@@ -496,6 +497,7 @@ export interface CensorStatusResponse {
   device?: string;
   gpuName?: string;
   cudaAvailable?: boolean;
+  nvencAvailable?: boolean;
   model?: string;
   modelFile?: string;
   availableStyles?: CensorStyle[];
@@ -606,9 +608,62 @@ export interface BatchCensorItemResult {
 export interface BatchCensorResponse {
   success: boolean;
   processedCount: number;
+  censoredCount?: number;
+  cleanCount?: number;
   totalDetections: number;
   elapsedMs: number;
   items?: BatchCensorItemResult[];
 }
+
+export interface PurgeCensoredMediaRequest {
+  rootPath: string;
+}
+
+export interface PurgeCensoredMediaResponse {
+  success: boolean;
+  removedCount: number;
+  freedBytes: number;
+}
+
+export interface CensorVideoRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  jobId?: string;
+  style?: CensorStyle;
+  shape?: CensorShape;
+  targets?: CensorTarget[];
+  scale?: number;
+  margin?: number;
+  feather?: number;
+  adaptive?: boolean;
+  styleOptions?: CensorStyleOptions;
+}
+
+export interface CensorVideoProgress {
+  jobId: string;
+  status: "pending" | "processing" | "completed" | "failed";
+  phase?: "waiting" | "inferencing" | "remuxing" | "finalizing" | "done" | "error" | string;
+  currentFrame: number;
+  totalFrames: number;
+  percent: number;
+  detectionsCount: number;
+  fps: number;
+  elapsedSec: number;
+  etaSec: number;
+  error?: string | null;
+}
+
+export interface CensorVideoResponse {
+  success: boolean;
+  censoredRelativePath: string;
+  detectionsCount: number;
+  totalFrames: number;
+  durationSec: number;
+  elapsedMs: number;
+  jobId?: string;
+}
+
+
+
 
 

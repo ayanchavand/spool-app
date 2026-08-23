@@ -54,6 +54,7 @@ export const DEFAULT_STYLE_OPTIONS: Record<CensorStyle, CensorStyleOptions> = {
     neonSecondaryColor: "#ff00ff",
     glowIntensity: 25,
   },
+  debug: {},
 };
 
 interface CensorStyleCustomizerProps {

@@ -35,10 +35,11 @@ import {
   regenerateThumbnails,
   fetchCensorStatus,
   batchCensorMedia,
+  purgeCensoredMedia,
   scanMedia,
   scanLibrary,
 } from "../../lib/api";
-import { Button, Input, Badge, Card, IconButton, useToast } from "../../components/ui";
+import { Button, Input, Badge, Card, IconButton, Dialog, useToast } from "../../components/ui";
 import { ThemeSelector } from "../../components/ui/ThemeSelector";
 import type {
   LibraryConfig,
@@ -241,6 +242,8 @@ export function Settings({
     statusText: string;
   } | null>(null);
   const cancelBatchRef = useRef<boolean>(false);
+  const [isPurgingCensored, setIsPurgingCensored] = useState(false);
+  const [isPurgeConfirmOpen, setIsPurgeConfirmOpen] = useState(false);
 
   const checkCensorEngine = async () => {
     setIsCheckingCensorStatus(true);
@@ -329,6 +332,8 @@ export function Settings({
 
       const total = imageItems.length;
       let processed = 0;
+      let censored = 0;
+      let clean = 0;
       let totalDetections = 0;
       let failed = 0;
       const CHUNK_SIZE = 8;
@@ -376,6 +381,8 @@ export function Settings({
           });
 
           processed += res.processedCount;
+          censored += res.censoredCount ?? (res.totalDetections > 0 ? res.processedCount : 0);
+          clean += res.cleanCount ?? (res.totalDetections === 0 ? res.processedCount : 0);
           totalDetections += res.totalDetections;
           if (res.processedCount < chunk.length) {
             failed += chunk.length - res.processedCount;
@@ -396,12 +403,12 @@ export function Settings({
           currentItemName,
           totalDetections,
           failedCount: failed,
-          statusText: `Censored ${processed} / ${total} images...`,
+          statusText: `Processed ${processed} / ${total} images (${censored} censored, ${clean} not explicit)...`,
         });
       }
 
       const wasCancelled = cancelBatchRef.current;
-      const summary = `${wasCancelled ? "Stopped" : "Finished"}: censored ${processed} of ${total} images (${totalDetections} sensitive regions detected${failed > 0 ? `, ${failed} errors/skipped` : ""}).`;
+      const summary = `${wasCancelled ? "Stopped" : "Finished"}: processed ${processed} of ${total} images (${censored} censored copies created with ${totalDetections} sensitive regions, ${clean} marked as not explicit with 0 duplicates${failed > 0 ? `, ${failed} errors/skipped` : ""}).`;
       setBatchResultSummary(summary);
 
       showToast({
@@ -417,6 +424,32 @@ export function Settings({
       });
     } finally {
       setIsBatchCensoring(false);
+    }
+  };
+
+  const handlePurgeAllCensored = async () => {
+    if (!videoLibraryPath) return;
+    setIsPurgingCensored(true);
+    try {
+      const res = await purgeCensoredMedia({ rootPath: videoLibraryPath });
+      setIsPurgeConfirmOpen(false);
+      const mb = (res.freedBytes / (1024 * 1024)).toFixed(2);
+      showToast({
+        type: res.removedCount > 0 ? "success" : "info",
+        title: res.removedCount > 0 ? "Censored Copies Removed" : "No Censored Copies Found",
+        message:
+          res.removedCount > 0
+            ? `Successfully removed ${res.removedCount} censored image copies (freed ${mb} MB). Originals remain intact.`
+            : "No censored image copies (*_censored.ext) were found in this library.",
+      });
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Purge Failed",
+        message: err?.message || "Failed to remove censored copies.",
+      });
+    } finally {
+      setIsPurgingCensored(false);
     }
   };
 
@@ -1865,16 +1898,28 @@ export function Settings({
 
               <div className="flex flex-wrap items-center gap-3">
                 {!isBatchCensoring ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={!videoLibraryPath}
-                    onClick={handleRunBatchCensorProject}
-                    className="bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-2 cursor-pointer"
-                  >
-                    <Shield className="h-4 w-4" />
-                    <span>Run Batch Censor with {defaultCensorStyle.replace("_", " ")}</span>
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={!videoLibraryPath}
+                      onClick={handleRunBatchCensorProject}
+                      className="bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-2 cursor-pointer"
+                    >
+                      <Shield className="h-4 w-4" />
+                      <span>Run Batch Censor with {defaultCensorStyle.replace("_", " ")}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={!videoLibraryPath || isPurgingCensored}
+                      onClick={() => setIsPurgeConfirmOpen(true)}
+                      className="border-red-500/30 text-red-300 hover:bg-red-500/10 hover:border-red-500/50 flex items-center gap-1.5 cursor-pointer text-xs"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remove All Censored Copies</span>
+                    </Button>
+                  </>
                 ) : (
                   <Button
                     type="button"
@@ -1888,6 +1933,47 @@ export function Settings({
                   </Button>
                 )}
               </div>
+
+              {/* Confirmation Dialog for Purging Censored Images */}
+              {isPurgeConfirmOpen && (
+                <Dialog
+                  open={isPurgeConfirmOpen}
+                  onClose={() => setIsPurgeConfirmOpen(false)}
+                  title="Remove All Censored Image Copies?"
+                  maxWidth="480px"
+                  footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setIsPurgeConfirmOpen(false)}
+                        disabled={isPurgingCensored}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={handlePurgeAllCensored}
+                        disabled={isPurgingCensored}
+                        className="bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5"
+                      >
+                        {isPurgingCensored ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        <span>Delete Censored Copies</span>
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div className="space-y-3 text-sm text-[var(--text-secondary)]">
+                    <p>
+                      This will permanently delete all generated censored image copies (<code className="text-cyan-300">*_censored.ext</code>) across this reference library to free up storage space.
+                    </p>
+                    <p className="text-xs text-green-300/90 font-medium">
+                      ✓ Your original raw images and their sidecar metadata will remain completely untouched.
+                    </p>
+                  </div>
+                </Dialog>
+              )}
 
               {/* Active Live Progress Card */}
               {isBatchCensoring && batchProgress && (

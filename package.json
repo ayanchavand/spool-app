@@ -10,7 +10,9 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "reload": "bash scripts/reload.sh",
+    "censor:server": "bash erax-censor-cli/run.sh"
   },
   "engines": {
     "node": ">=22"

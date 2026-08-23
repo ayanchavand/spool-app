@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,10 +18,11 @@ import (
 	"sync"
 	"time"
 
+	"reference-vault/server/pkg/db"
 	"reference-vault/server/pkg/models"
 )
 
-var censoredSuffixRegex = regexp.MustCompile(`(_censored)+$`)
+var censoredSuffixRegex = regexp.MustCompile(`(?i)(_censored)+$`)
 
 func GetCensoredOutputPath(filePath string) string {
 	ext := filepath.Ext(filePath)
@@ -30,7 +33,10 @@ func GetCensoredOutputPath(filePath string) string {
 
 var (
 	censorClient = &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: 30 * time.Second,
+	}
+	videoCensorClient = &http.Client{
+		Timeout: 0, // Governed by request context timeout (e.g. 30 minutes)
 	}
 	sidecarMu   sync.Mutex
 	sidecarCmd  *exec.Cmd
@@ -282,20 +288,35 @@ func CensorImage(canonicalRoot string, req models.CensorImageRequest) (models.Ce
 				Style           string  `json:"style"`
 			}
 			if err := json.NewDecoder(resp.Body).Decode(&sidecarRes); err == nil && sidecarRes.Success {
-				if sidecarRes.CensoredBase64 != "" {
-					if dec, err := base64.StdEncoding.DecodeString(sidecarRes.CensoredBase64); err == nil {
-						_ = os.WriteFile(absOutput, dec, 0644)
+				if sidecarRes.DetectionsCount > 0 {
+					if sidecarRes.CensoredBase64 != "" {
+						if dec, err := base64.StdEncoding.DecodeString(sidecarRes.CensoredBase64); err == nil {
+							_ = os.WriteFile(absOutput, dec, 0644)
+						}
 					}
+					_ = MarkExplicitStatus(absInput, true)
+					relOut, _ := filepath.Rel(canonicalRoot, absOutput)
+					_ = SyncMediaCache(canonicalRoot)
+					return models.CensorImageResponse{
+						Success:              true,
+						CensoredRelativePath: filepath.ToSlash(relOut),
+						DetectionsCount:      sidecarRes.DetectionsCount,
+						ElapsedMs:            sidecarRes.ElapsedMs,
+						Style:                style,
+					}, nil
+				} else {
+					// 0 detections: mark not explicit in sidecar, do not create duplicate
+					_ = MarkExplicitStatus(absInput, false)
+					relIn, _ := filepath.Rel(canonicalRoot, absInput)
+					_ = SyncMediaCache(canonicalRoot)
+					return models.CensorImageResponse{
+						Success:              true,
+						CensoredRelativePath: filepath.ToSlash(relIn),
+						DetectionsCount:      0,
+						ElapsedMs:            sidecarRes.ElapsedMs,
+						Style:                style,
+					}, nil
 				}
-				relOut, _ := filepath.Rel(canonicalRoot, absOutput)
-				_ = SyncMediaCache(canonicalRoot)
-				return models.CensorImageResponse{
-					Success:              true,
-					CensoredRelativePath: filepath.ToSlash(relOut),
-					DetectionsCount:      sidecarRes.DetectionsCount,
-					ElapsedMs:            sidecarRes.ElapsedMs,
-					Style:                style,
-				}, nil
 			}
 		}
 	}
@@ -520,7 +541,7 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", getCensorApiBaseUrl()+"/api/censor/batch", bytes.NewReader(bodyBytes))
 	if err == nil {
 		httpReq.Header.Set("Content-Type", "application/json")
-		resp, err := censorClient.Do(httpReq)
+		resp, err := videoCensorClient.Do(httpReq)
 		if err == nil && resp.StatusCode == 200 {
 			defer resp.Body.Close()
 			var sidecarRes struct {
@@ -537,46 +558,58 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 				} `json:"items"`
 			}
 			if err := json.NewDecoder(resp.Body).Decode(&sidecarRes); err == nil && sidecarRes.Success {
-				// Map each relative path to its target container output path
+				// Map each relative path to its target container output path and input file path
 				outputPathMap := make(map[string]string)
+				inputAbsPathMap := make(map[string]string)
 				for i, absPath := range validFiles {
 					relIn, _ := filepath.Rel(canonicalRoot, absPath)
-					outputPathMap[filepath.ToSlash(relIn)] = validOutputs[i]
+					slashRel := filepath.ToSlash(relIn)
+					outputPathMap[slashRel] = validOutputs[i]
+					inputAbsPathMap[slashRel] = absPath
 				}
 
-				writtenCount := 0
+				censoredCount := 0
+				cleanCount := 0
 				totalDets := 0
 				for _, item := range sidecarRes.Items {
 					if item.Success {
-						if targetOut, exists := outputPathMap[item.Path]; exists {
-							if item.CensoredBase64 != "" {
+						targetOut, exists := outputPathMap[item.Path]
+						origAbs, origExists := inputAbsPathMap[item.Path]
+						if !origExists {
+							origAbs = filepath.Join(canonicalRoot, filepath.FromSlash(item.Path))
+						}
+
+						if item.Detections > 0 {
+							// Explicit anatomy detected: write censored copy
+							if exists && item.CensoredBase64 != "" {
 								if dec, err := base64.StdEncoding.DecodeString(item.CensoredBase64); err == nil {
 									_ = os.WriteFile(targetOut, dec, 0644)
-									writtenCount++
+									censoredCount++
 									totalDets += item.Detections
 								}
-							} else {
-								writtenCount++
+							} else if exists {
+								censoredCount++
 								totalDets += item.Detections
 							}
+							_ = MarkExplicitStatus(origAbs, true)
+						} else {
+							// 0 detections: clean / not explicit / already censored!
+							// DO NOT write duplicate file to disk. Mark in sidecar JSON.
+							_ = MarkExplicitStatus(origAbs, false)
+							cleanCount++
 						}
 					}
 				}
 
-				if writtenCount > 0 {
+				processedCount := censoredCount + cleanCount
+				if processedCount > 0 {
 					_ = SyncMediaCache(canonicalRoot)
 					return models.BatchCensorResponse{
 						Success:         true,
-						ProcessedCount:  writtenCount,
+						ProcessedCount:  processedCount,
+						CensoredCount:   censoredCount,
+						CleanCount:      cleanCount,
 						TotalDetections: totalDets,
-						ElapsedMs:       sidecarRes.ElapsedMs,
-					}, nil
-				} else if sidecarRes.ProcessedCount > 0 {
-					_ = SyncMediaCache(canonicalRoot)
-					return models.BatchCensorResponse{
-						Success:         true,
-						ProcessedCount:  sidecarRes.ProcessedCount,
-						TotalDetections: sidecarRes.TotalDetections,
 						ElapsedMs:       sidecarRes.ElapsedMs,
 					}, nil
 				}
@@ -585,7 +618,8 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 	}
 
 	// Sequential fallback if sidecar fails
-	processed := 0
+	censoredCount := 0
+	cleanCount := 0
 	dets := 0
 	t0 := time.Now()
 	var lastErr error
@@ -601,13 +635,20 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 			SaveAsNew:         true,
 		})
 		if err == nil && singleRes.Success {
-			processed++
-			dets += singleRes.DetectionsCount
+			if singleRes.DetectionsCount > 0 {
+				censoredCount++
+				dets += singleRes.DetectionsCount
+				_ = MarkExplicitStatus(f, true)
+			} else {
+				cleanCount++
+				_ = MarkExplicitStatus(f, false)
+			}
 		} else if err != nil {
 			lastErr = err
 		}
 	}
 
+	processed := censoredCount + cleanCount
 	if processed == 0 && len(validFiles) > 0 {
 		if lastErr != nil {
 			return models.BatchCensorResponse{}, fmt.Errorf("batch censor failed on all %d images: %w", len(validFiles), lastErr)
@@ -619,7 +660,375 @@ func BatchCensor(canonicalRoot string, req models.BatchCensorRequest) (models.Ba
 	return models.BatchCensorResponse{
 		Success:         true,
 		ProcessedCount:  processed,
+		CensoredCount:   censoredCount,
+		CleanCount:      cleanCount,
 		TotalDetections: dets,
 		ElapsedMs:       float64(time.Since(t0).Milliseconds()),
 	}, nil
 }
+
+// PurgeAllCensoredCopies removes all generated censored copies (*_censored.*) from the library while keeping originals intact.
+func PurgeAllCensoredCopies(canonicalRoot string) (models.PurgeCensoredMediaResponse, error) {
+	mediaRootDir := filepath.Join(canonicalRoot, "refvault_media")
+	if _, err := os.Stat(mediaRootDir); os.IsNotExist(err) {
+		alt := filepath.Join(canonicalRoot, "refVault_Media")
+		if info, err := os.Stat(alt); err == nil && info.IsDir() {
+			mediaRootDir = alt
+		} else {
+			mediaRootDir = canonicalRoot
+		}
+	}
+
+	removedCount := 0
+	var freedBytes int64 = 0
+
+	err := filepath.WalkDir(mediaRootDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".vault" || name == "node_modules" || name == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if IsCensoredFile(path) {
+			info, statErr := d.Info()
+			if statErr == nil {
+				freedBytes += info.Size()
+			}
+			if removeErr := os.Remove(path); removeErr == nil {
+				removedCount++
+				PurgeCensoredSidecar(path)
+			}
+		}
+		return nil
+	})
+
+	if err != nil {
+		return models.PurgeCensoredMediaResponse{}, fmt.Errorf("failed walking media directory: %w", err)
+	}
+
+	_ = SyncMediaCache(canonicalRoot)
+
+	return models.PurgeCensoredMediaResponse{
+		Success:      true,
+		RemovedCount: removedCount,
+		FreedBytes:   freedBytes,
+	}, nil
+}
+
+func resolveVideoFile(canonicalRoot, relPath string) (string, error) {
+	relPath = strings.TrimSpace(relPath)
+	if relPath == "" {
+		return "", errors.New("media relative path is required")
+	}
+
+	// 0. URL-decode if needed
+	if unescaped, err := url.QueryUnescape(relPath); err == nil && unescaped != "" {
+		relPath = unescaped
+	}
+
+	// 1. Direct check if relPath is already an existing absolute or relative path
+	if info, err := os.Stat(relPath); err == nil && !info.IsDir() {
+		absP, _ := filepath.Abs(relPath)
+		return absP, nil
+	}
+
+	// Clean slash representations
+	forwardRel := filepath.ToSlash(relPath)
+	cleanRel := strings.TrimPrefix(forwardRel, "/")
+
+	// 2. Direct join candidates with canonicalRoot and common directory structures
+	var candidates []string
+
+	prefixes := []string{
+		"",
+		"Reference Library",
+		"Reference Library/refvault",
+		"Reference Library/refvault/refVault_Videos",
+		"Reference Library/refvault/refVault_Media",
+		"refvault",
+		"refvault_videos",
+		"refVault_Videos",
+		"refvault/refvault_videos",
+		"refvault/refVault_Videos",
+		"refvault_media",
+		"refVault_Media",
+		"refvault/refvault_media",
+		"refvault/refVault_Media",
+		"media",
+	}
+
+	for _, pfx := range prefixes {
+		candidates = append(candidates, filepath.Join(canonicalRoot, filepath.FromSlash(pfx), filepath.FromSlash(cleanRel)))
+	}
+
+	// Strip common redundant prefixes from cleanRel if present
+	for _, pfx := range []string{
+		"refvault_videos/", "refVault_Videos/", "refvault/refvault_videos/", "refvault/refVault_Videos/",
+		"refvault_media/", "refVault_Media/", "refvault/refvault_media/", "refvault/refVault_Media/",
+		"media/", "refvault/", "Reference Library/",
+	} {
+		if strings.HasPrefix(strings.ToLower(cleanRel), strings.ToLower(pfx)) {
+			noPrefix := cleanRel[len(pfx):]
+			for _, sub := range prefixes {
+				candidates = append(candidates, filepath.Join(canonicalRoot, filepath.FromSlash(sub), filepath.FromSlash(noPrefix)))
+			}
+		}
+	}
+
+	for _, cand := range candidates {
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			absP, _ := filepath.Abs(cand)
+			return absP, nil
+		}
+	}
+
+	// 3. Query SQLite vault database
+	if database, err := db.GetVaultDb(canonicalRoot); err == nil {
+		var foundRel string
+		queries := []string{
+			"SELECT media_path FROM clips WHERE media_path = ? OR media_path LIKE ? LIMIT 1",
+			"SELECT main_video_path FROM videos WHERE main_video_path = ? OR relative_path = ? OR main_video_path LIKE ? LIMIT 1",
+			"SELECT relative_path FROM media_items WHERE relative_path = ? OR relative_path LIKE ? LIMIT 1",
+		}
+		for _, q := range queries {
+			errRow := database.QueryRow(q, cleanRel, "%/"+cleanRel).Scan(&foundRel)
+			if errRow == nil && foundRel != "" {
+				cand := filepath.Join(canonicalRoot, filepath.FromSlash(foundRel))
+				if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+					absP, _ := filepath.Abs(cand)
+					return absP, nil
+				}
+				for _, sub := range prefixes {
+					subCand := filepath.Join(canonicalRoot, filepath.FromSlash(sub), filepath.FromSlash(foundRel))
+					if info, err := os.Stat(subCand); err == nil && !info.IsDir() {
+						absP, _ := filepath.Abs(subCand)
+						return absP, nil
+					}
+				}
+			}
+		}
+	}
+
+	// 4. Suffix-matching WalkDir search across canonicalRoot (prioritize matching clip directory + filename)
+	fileName := filepath.Base(cleanRel)
+	clipParent := filepath.Base(filepath.Dir(cleanRel))
+	videoParent := filepath.Base(filepath.Dir(filepath.Dir(cleanRel)))
+
+	var exactSuffixMatch string
+	var clipDirMatch string
+	var baseMatch string
+
+	_ = filepath.WalkDir(canonicalRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "node_modules" || name == ".vault" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if strings.EqualFold(d.Name(), fileName) {
+			slashP := filepath.ToSlash(p)
+			if videoParent != "." && videoParent != "" && strings.Contains(strings.ToLower(slashP), strings.ToLower(videoParent)) {
+				exactSuffixMatch = p
+				return filepath.SkipAll
+			}
+			if clipParent != "." && clipParent != "" && strings.Contains(strings.ToLower(slashP), strings.ToLower(clipParent)) {
+				clipDirMatch = p
+			} else if baseMatch == "" {
+				baseMatch = p
+			}
+		}
+		return nil
+	})
+
+	if exactSuffixMatch != "" {
+		absP, _ := filepath.Abs(exactSuffixMatch)
+		return absP, nil
+	}
+	if clipDirMatch != "" {
+		absP, _ := filepath.Abs(clipDirMatch)
+		return absP, nil
+	}
+	if baseMatch != "" {
+		absP, _ := filepath.Abs(baseMatch)
+		return absP, nil
+	}
+
+	return "", fmt.Errorf("video file not found: %s", relPath)
+}
+
+// GetVideoCensorProgress queries the sidecar for live video censoring progress of a given jobId.
+func GetVideoCensorProgress(jobId string) (models.CensorVideoProgress, error) {
+	if jobId == "" {
+		return models.CensorVideoProgress{}, errors.New("jobId is required")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	reqUrl := fmt.Sprintf("%s/api/censor/video/progress?jobId=%s", getCensorApiBaseUrl(), url.QueryEscape(jobId))
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", reqUrl, nil)
+	if err != nil {
+		return models.CensorVideoProgress{}, err
+	}
+
+	resp, err := censorClient.Do(httpReq)
+	if err != nil {
+		return models.CensorVideoProgress{
+			JobId:  jobId,
+			Status: "processing",
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	var progress models.CensorVideoProgress
+	if err := json.NewDecoder(resp.Body).Decode(&progress); err != nil {
+		return models.CensorVideoProgress{
+			JobId:  jobId,
+			Status: "processing",
+		}, nil
+	}
+
+	return progress, nil
+}
+
+// CensorVideo runs NSFW detection on a video file and produces a censored companion copy.
+func CensorVideo(canonicalRoot string, req models.CensorVideoRequest) (models.CensorVideoResponse, error) {
+	EnsureSidecarRunning()
+
+	absInput, err := resolveVideoFile(canonicalRoot, req.MediaRelativePath)
+	if err != nil {
+		return models.CensorVideoResponse{}, err
+	}
+
+	jobId := req.JobId
+	if jobId == "" {
+		jobId = fmt.Sprintf("job_%d", time.Now().UnixNano()/1000000)
+	}
+
+	absOutput := GetCensoredOutputPath(absInput)
+	style := req.Style
+	if style == "" {
+		style = "blur"
+	}
+
+	scale := req.Scale
+	if scale <= 0 {
+		scale = 1.0
+	}
+	margin := req.Margin
+	if margin <= 0 {
+		margin = 0.12
+	}
+	feather := req.Feather
+	if feather <= 0 {
+		feather = 0.25
+	}
+
+	relPath, _ := filepath.Rel(canonicalRoot, absInput)
+	if relPath == "" || relPath == "." {
+		relPath = req.MediaRelativePath
+	}
+
+	payload := map[string]interface{}{
+		"jobId":           jobId,
+		"videoPath":       absInput,
+		"outputPath":      absOutput,
+		"relativePath":    filepath.ToSlash(relPath),
+		"hostLibraryPath": os.Getenv("HOST_LIBRARY_PATH"),
+		"style":           style,
+		"scale":           scale,
+		"margin":          margin,
+		"feather":         feather,
+		"adaptive":        req.Adaptive,
+	}
+	if len(req.Targets) > 0 {
+		payload["targets"] = req.Targets
+	}
+	if req.Shape != "" {
+		payload["shape"] = req.Shape
+	}
+	if req.StyleOptions != nil {
+		payload["styleOptions"] = req.StyleOptions
+	}
+
+	bodyBytes, _ := json.Marshal(payload)
+
+	// Up to 30 minutes timeout for video censoring
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", getCensorApiBaseUrl()+"/api/censor/video", bytes.NewReader(bodyBytes))
+	if err != nil {
+		return models.CensorVideoResponse{}, fmt.Errorf("failed creating HTTP request: %w", err)
+	}
+
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := videoCensorClient.Do(httpReq)
+	if err != nil {
+		return models.CensorVideoResponse{}, fmt.Errorf("video censor API request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		var errRes struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&errRes)
+		if errRes.Error != "" {
+			return models.CensorVideoResponse{}, fmt.Errorf("video censor failed: %s", errRes.Error)
+		}
+		return models.CensorVideoResponse{}, fmt.Errorf("video censor returned status %d", resp.StatusCode)
+	}
+
+	var sidecarRes struct {
+		Success         bool    `json:"success"`
+		OutputPath      string  `json:"outputPath"`
+		DetectionsCount int     `json:"detectionsCount"`
+		TotalFrames     int     `json:"totalFrames"`
+		DurationSec     float64 `json:"durationSec"`
+		ElapsedMs       float64 `json:"elapsedMs"`
+		JobId           string  `json:"jobId"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&sidecarRes); err != nil {
+		return models.CensorVideoResponse{}, fmt.Errorf("failed to decode censor response: %w", err)
+	}
+
+	if sidecarRes.OutputPath != "" && sidecarRes.OutputPath != absOutput {
+		if info, err := os.Stat(sidecarRes.OutputPath); err == nil && !info.IsDir() {
+			absOutput = sidecarRes.OutputPath
+		}
+	}
+
+	if sidecarRes.DetectionsCount > 0 {
+		_ = MarkExplicitStatus(absInput, true)
+	} else {
+		_ = MarkExplicitStatus(absInput, false)
+	}
+
+	relOut, _ := filepath.Rel(canonicalRoot, absOutput)
+	_ = SyncMediaCache(canonicalRoot)
+	_ = SyncVaultCache(canonicalRoot)
+
+	return models.CensorVideoResponse{
+		Success:              true,
+		CensoredRelativePath: filepath.ToSlash(relOut),
+		DetectionsCount:      sidecarRes.DetectionsCount,
+		TotalFrames:          sidecarRes.TotalFrames,
+		DurationSec:          sidecarRes.DurationSec,
+		ElapsedMs:            sidecarRes.ElapsedMs,
+		JobId:                jobId,
+	}, nil
+}
+
+

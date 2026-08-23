@@ -413,6 +413,7 @@ type CensorStatusResponse struct {
 	Device          string   `json:"device,omitempty"`
 	GpuName         string   `json:"gpuName,omitempty"`
 	CudaAvailable   bool     `json:"cudaAvailable"`
+	NvencAvailable  bool     `json:"nvencAvailable,omitempty"`
 	Model           string   `json:"model,omitempty"`
 	ModelFile       string   `json:"modelFile,omitempty"`
 	AvailableStyles []string `json:"availableStyles,omitempty"`
@@ -485,10 +486,63 @@ type BatchCensorItemResult struct {
 type BatchCensorResponse struct {
 	Success         bool                    `json:"success"`
 	ProcessedCount  int                     `json:"processedCount"`
+	CensoredCount   int                     `json:"censoredCount"`
+	CleanCount      int                     `json:"cleanCount"`
 	TotalDetections int                     `json:"totalDetections"`
 	ElapsedMs       float64                 `json:"elapsedMs"`
 	Items           []BatchCensorItemResult `json:"items,omitempty"`
 }
+
+type PurgeCensoredMediaRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type PurgeCensoredMediaResponse struct {
+	Success      bool  `json:"success"`
+	RemovedCount int   `json:"removedCount"`
+	FreedBytes   int64 `json:"freedBytes"`
+}
+
+type CensorVideoRequest struct {
+	RootPath          string                 `json:"rootPath"`
+	MediaRelativePath string                 `json:"mediaRelativePath"`
+	JobId             string                 `json:"jobId,omitempty"`
+	Style             string                 `json:"style,omitempty"`
+	Shape             string                 `json:"shape,omitempty"`
+	Targets           []string               `json:"targets,omitempty"`
+	Scale             float64                `json:"scale,omitempty"`
+	Margin            float64                `json:"margin,omitempty"`
+	Feather           float64                `json:"feather,omitempty"`
+	Adaptive          bool                   `json:"adaptive,omitempty"`
+	StyleOptions      map[string]interface{} `json:"styleOptions,omitempty"`
+}
+
+type CensorVideoProgress struct {
+	JobId           string                 `json:"jobId"`
+	Status          string                 `json:"status"`
+	Phase           string                 `json:"phase,omitempty"`
+	CurrentFrame    int                    `json:"currentFrame"`
+	TotalFrames     int                    `json:"totalFrames"`
+	Percent         float64                `json:"percent"`
+	DetectionsCount int                    `json:"detectionsCount"`
+	Fps             float64                `json:"fps"`
+	ElapsedSec      float64                `json:"elapsedSec"`
+	EtaSec          float64                `json:"etaSec"`
+	Error           *string                `json:"error,omitempty"`
+	Result          map[string]interface{} `json:"result,omitempty"`
+}
+
+type CensorVideoResponse struct {
+	Success              bool    `json:"success"`
+	CensoredRelativePath string  `json:"censoredRelativePath"`
+	DetectionsCount      int     `json:"detectionsCount"`
+	TotalFrames          int     `json:"totalFrames"`
+	DurationSec          float64 `json:"durationSec"`
+	ElapsedMs            float64 `json:"elapsedMs"`
+	JobId                string  `json:"jobId,omitempty"`
+}
+
+
 
 
 

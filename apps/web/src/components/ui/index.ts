@@ -20,3 +20,4 @@ export { ErrorBoundary } from './ErrorBoundary';
 export { ViewSkeleton } from './ViewSkeleton';
 export { ToastProvider, useToast } from './ToastProvider';
 export type { ToastItem, ToastType } from './ToastProvider';
+export { BeforeAfterSlider } from './BeforeAfterSlider';

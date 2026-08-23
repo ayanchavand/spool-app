@@ -11,7 +11,9 @@ import json
 import os
 import re
 import sys
+import threading
 import time
+import urllib.parse
 from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -50,14 +52,159 @@ from censor import (
     process_image,
     run_showcase,
     process_batch,
+    process_video,
+    check_nvenc_available,
 )
 
-# Global model state
+# Global model state & job progress tracking
 GLOBAL_MODEL = None
 GLOBAL_DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 GLOBAL_GPU_NAME = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
 GLOBAL_MODEL_NAME = "medium"
 GLOBAL_MODEL_PATH = None
+
+GLOBAL_LIBRARY_DIR: Optional[Path] = None
+ACTIVE_JOBS: Dict[str, dict] = {}
+JOBS_LOCK = threading.Lock()
+
+
+def _resolve_path(
+    p_str: str,
+    rel_path: Optional[str] = None,
+    host_library: Optional[str] = None,
+) -> Path:
+    if not p_str and not rel_path:
+        return Path("")
+
+    p_str = urllib.parse.unquote(p_str or "").strip()
+    p = Path(p_str)
+    if p.exists() and p.is_file():
+        return p
+
+    # 1. WSL /mnt/c/ -> Windows C:/ conversion
+    if p_str.startswith("/mnt/"):
+        parts = p_str.strip("/").split("/")
+        if len(parts) >= 2:
+            drive_letter = parts[1].upper()
+            rest = "/".join(parts[2:])
+            win_p = Path(f"{drive_letter}:/{rest}")
+            if win_p.exists() and win_p.is_file():
+                return win_p
+
+    # 2. Windows C:/ -> WSL /mnt/c/ conversion
+    if len(p_str) >= 2 and p_str[1] == ":":
+        drive_letter = p_str[0].lower()
+        rest = p_str[2:].lstrip("/\\").replace("\\", "/")
+        wsl_p = Path(f"/mnt/{drive_letter}/{rest}")
+        if wsl_p.exists() and wsl_p.is_file():
+            return wsl_p
+
+    # 3. Dynamic Search Roots Discovery (Zero hardcoded paths)
+    clean_p = p_str.replace("\\", "/")
+    stripped_p = re.sub(r"^/?library/", "", clean_p)
+    clean_rel = (rel_path or "").replace("\\", "/").lstrip("/")
+
+    search_roots: List[Path] = []
+
+    # Priority A: Host library path passed explicitly in request
+    if host_library and Path(host_library).exists():
+        search_roots.append(Path(host_library))
+
+    # Priority B: Global library directory specified via CLI flag --library-dir
+    if GLOBAL_LIBRARY_DIR and GLOBAL_LIBRARY_DIR.exists():
+        search_roots.append(GLOBAL_LIBRARY_DIR)
+
+    # Priority C: Standard environment variables
+    for env_var in ("REFVAULT_LIBRARY_PATH", "REFVAULT_COMPOSE_DIR", "LIBRARY_PATH"):
+        val = os.environ.get(env_var)
+        if val and Path(val).exists():
+            search_roots.append(Path(val))
+
+    # Priority D: Current working directory where sidecar was executed
+    search_roots.append(Path.cwd())
+
+    # Priority E: Sidecar repository workspace and sibling folders in the parent project tree
+    ws_root = Path(__file__).resolve().parent.parent
+    search_roots.append(ws_root)
+    if ws_root.parent.exists():
+        try:
+            for sibling in ws_root.parent.iterdir():
+                if sibling.is_dir() and sibling.name not in ("node_modules", ".git", ".venv", "dist", "__pycache__"):
+                    search_roots.append(sibling)
+        except OSError:
+            pass
+
+    # Priority F: System media mount locations (Linux /run/media/$USER or /media/$USER)
+    try:
+        user_name = os.environ.get("USER") or os.environ.get("USERNAME")
+        for media_base in ("/run/media", "/media"):
+            if user_name and Path(media_base).exists():
+                user_media = Path(media_base) / user_name
+                if user_media.exists():
+                    search_roots.append(user_media)
+                    for mount in user_media.iterdir():
+                        if mount.is_dir():
+                            search_roots.append(mount)
+    except Exception:
+        pass
+
+    sub_dirs = [
+        "",
+        "Reference Library",
+        "Reference Library/refvault",
+        "Reference Library/refvault/refVault_Videos",
+        "Reference Library/refvault/refVault_Media",
+        "refvault",
+        "refvault_videos",
+        "refvault_media",
+        "refVault_Videos",
+        "refVault_Media",
+        "library",
+    ]
+
+    targets = [target for target in [clean_rel, stripped_p, clean_p.lstrip("/")] if target]
+
+    for s_root in search_roots:
+        if not s_root.exists():
+            continue
+        for tgt in targets:
+            cand = s_root / tgt
+            if cand.exists() and cand.is_file():
+                return cand
+            for sub in sub_dirs:
+                if not sub:
+                    continue
+                cand_sub = s_root / sub / tgt
+                if cand_sub.exists() and cand_sub.is_file():
+                    return cand_sub
+
+    # 4. Suffix-based search across workspace and search roots
+    fname = Path(clean_rel or clean_p).name
+    clip_parent = Path(clean_rel or clean_p).parent.name
+    video_parent = Path(clean_rel or clean_p).parent.parent.name
+
+    best_match = None
+    if fname:
+        for s_root in search_roots:
+            if not s_root.exists():
+                continue
+            for root, dirs, files in os.walk(s_root):
+                dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", ".venv", "__pycache__", ".vault", "dist", "build")]
+                for f in files:
+                    if f.lower() == fname.lower():
+                        full_p = Path(root) / f
+                        parts_lower = [part.lower() for part in full_p.parts]
+                        if video_parent and video_parent != "." and video_parent.lower() in parts_lower:
+                            return full_p
+                        if clip_parent and clip_parent != "." and clip_parent.lower() in parts_lower:
+                            best_match = full_p
+                        elif best_match is None:
+                            best_match = full_p
+
+    if best_match:
+        return best_match
+
+    return p
 
 
 def init_engine(model_variant: str = "medium", device: str = "auto"):
@@ -90,15 +237,18 @@ def init_engine(model_variant: str = "medium", device: str = "auto"):
 
 class CensorApiHandler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, data: dict):
-        response_bytes = json.dumps(data).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(response_bytes)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
-        self.wfile.write(response_bytes)
+        try:
+            response_bytes = json.dumps(data).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_bytes)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+            self.wfile.write(response_bytes)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # Client disconnected early (e.g. timeout or cancelled)
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -115,11 +265,36 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 "device": GLOBAL_DEVICE,
                 "gpuName": GLOBAL_GPU_NAME,
                 "cudaAvailable": torch.cuda.is_available(),
+                "nvencAvailable": check_nvenc_available(),
                 "model": GLOBAL_MODEL_NAME,
                 "modelFile": GLOBAL_MODEL_PATH.name if GLOBAL_MODEL_PATH else "",
                 "availableStyles": AVAILABLE_STYLES,
                 "availableClasses": CLASS_NAMES,
             })
+            return
+        elif parsed.path in ("/api/censor/video/progress", "/censor/video/progress"):
+            qs = parse_qs(parsed.query)
+            job_id = qs.get("jobId", [""])[0] or qs.get("job_id", [""])[0]
+            if not job_id:
+                self._send_json(400, {"error": "Missing jobId parameter"})
+                return
+            with JOBS_LOCK:
+                job_data = ACTIVE_JOBS.get(job_id)
+            if not job_data:
+                self._send_json(200, {
+                    "jobId": job_id,
+                    "status": "pending",
+                    "phase": "waiting",
+                    "currentFrame": 0,
+                    "totalFrames": 0,
+                    "percent": 0.0,
+                    "detectionsCount": 0,
+                    "fps": 0.0,
+                    "elapsedSec": 0.0,
+                    "etaSec": 0.0,
+                })
+                return
+            self._send_json(200, job_data)
             return
 
         self._send_json(404, {"error": "Endpoint not found"})
@@ -141,6 +316,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
             self._handle_showcase(req_data)
         elif parsed.path in ("/api/censor/batch", "/censor/batch", "/batch"):
             self._handle_batch(req_data)
+        elif parsed.path in ("/api/censor/video", "/censor/video", "/video"):
+            self._handle_video(req_data)
         else:
             self._send_json(404, {"error": f"Unknown endpoint: {parsed.path}"})
 
@@ -393,25 +570,26 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                                 adaptive_areola=adaptive,
                                 style_options=itm_opts,
                             )
+
+                            ext_dot = f".{itm_format}" if itm_format in ("jpg", "jpeg", "png", "webp") else ".jpg"
+                            if ext_dot in (".jpg", ".jpeg"):
+                                encode_params = [cv2.IMWRITE_JPEG_QUALITY, 100]
+                            elif ext_dot == ".webp":
+                                encode_params = [cv2.IMWRITE_WEBP_QUALITY, 100]
+                            elif ext_dot == ".png":
+                                encode_params = [cv2.IMWRITE_PNG_COMPRESSION, 1]
+                            else:
+                                encode_params = [cv2.IMWRITE_JPEG_QUALITY, 100]
+
+                            ok, buf = cv2.imencode(ext_dot, censored_img, encode_params)
+                            if not ok:
+                                items_out.append({"path": itm_path, "success": False, "error": "encode error"})
+                                continue
+
+                            censored_b64 = base64.b64encode(buf).decode("utf-8")
                         else:
-                            censored_img = img
+                            censored_b64 = ""
 
-                        ext_dot = f".{itm_format}" if itm_format in ("jpg", "jpeg", "png", "webp") else ".jpg"
-                        if ext_dot in (".jpg", ".jpeg"):
-                            encode_params = [cv2.IMWRITE_JPEG_QUALITY, 100]
-                        elif ext_dot == ".webp":
-                            encode_params = [cv2.IMWRITE_WEBP_QUALITY, 100]
-                        elif ext_dot == ".png":
-                            encode_params = [cv2.IMWRITE_PNG_COMPRESSION, 1]
-                        else:
-                            encode_params = [cv2.IMWRITE_JPEG_QUALITY, 100]
-
-                        ok, buf = cv2.imencode(ext_dot, censored_img, encode_params)
-                        if not ok:
-                            items_out.append({"path": itm_path, "success": False, "error": "encode error"})
-                            continue
-
-                        censored_b64 = base64.b64encode(buf).decode("utf-8")
                         item_el = time.perf_counter() - t_item0
 
                         processed_count += 1
@@ -487,14 +665,124 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send_json(500, {"error": f"Batch censoring failed: {str(e)}"})
 
+    def _handle_video(self, req: dict):
+        video_path = req.get("videoPath") or req.get("video_path")
+        output_path = req.get("outputPath") or req.get("output_path")
+        rel_path = req.get("relativePath") or req.get("relative_path")
+        host_lib = req.get("hostLibraryPath") or req.get("host_library_path")
+        job_id = req.get("jobId") or req.get("job_id") or f"job_{int(time.time()*1000)}"
+        style = req.get("style", "blur")
+        scale = float(req.get("scale", 1.0))
+        margin = float(req.get("margin", 0.12))
+        shape = req.get("shape", "ellipse")
+        feather = float(req.get("feather", 0.25))
+        blur_radius = int(req.get("blurRadius") or req.get("blur_radius", 35))
+        pixel_size = int(req.get("pixelSize") or req.get("pixel_size", 18))
+        conf_thresh = float(req.get("conf", 0.15))
+        targets = req.get("targets", ["all"])
+        classes = req.get("classes", None)
+        adaptive = bool(req.get("adaptive", False))
+        style_options = req.get("styleOptions") or req.get("style_options") or {}
+
+        if not video_path and not rel_path:
+            self._send_json(400, {"error": "Missing videoPath or relativePath parameter"})
+            return
+
+        in_p = _resolve_path(video_path, rel_path=rel_path, host_library=host_lib)
+        if not in_p.exists():
+            with JOBS_LOCK:
+                ACTIVE_JOBS[job_id] = {
+                    "jobId": job_id,
+                    "status": "failed",
+                    "phase": "error",
+                    "error": f"Video file not found: {video_path or rel_path}",
+                }
+            self._send_json(404, {"error": f"Video file not found: {video_path or rel_path}"})
+            return
+
+        if not output_path:
+            clean_stem = re.sub(r'(_censored)+$', '', in_p.stem, flags=re.IGNORECASE)
+            out_p = in_p.parent / f"{clean_stem}_censored{in_p.suffix}"
+        else:
+            clean_out = urllib.parse.unquote(output_path).strip()
+            out_p = Path(clean_out)
+            if not out_p.parent.exists():
+                clean_stem = re.sub(r'(_censored)+$', '', in_p.stem, flags=re.IGNORECASE)
+                out_p = in_p.parent / f"{clean_stem}_censored{in_p.suffix}"
+
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+
+        def _on_progress(prog_dict: dict):
+            with JOBS_LOCK:
+                ACTIVE_JOBS[job_id] = {
+                    "jobId": job_id,
+                    **prog_dict,
+                }
+
+        try:
+            res = process_video(
+                input_path=in_p,
+                output_path=out_p,
+                model=GLOBAL_MODEL,
+                targets=targets,
+                classes=classes,
+                style=style,
+                shape=shape,
+                scale=scale,
+                margin=margin,
+                feather=feather,
+                blur_radius=blur_radius,
+                pixel_size=pixel_size,
+                conf_threshold=conf_thresh,
+                device=GLOBAL_DEVICE,
+                adaptive_areola=adaptive,
+                style_options=style_options,
+                progress_cb=_on_progress,
+            )
+            res["outputPath"] = str(out_p)
+            res["jobId"] = job_id
+            with JOBS_LOCK:
+                ACTIVE_JOBS[job_id] = {
+                    "jobId": job_id,
+                    "status": "completed",
+                    "phase": "done",
+                    "currentFrame": res.get("totalFrames", 0),
+                    "totalFrames": res.get("totalFrames", 0),
+                    "percent": 100.0,
+                    "detectionsCount": res.get("detectionsCount", 0),
+                    "elapsedSec": round(res.get("elapsedMs", 0) / 1000.0, 2),
+                    "etaSec": 0.0,
+                    "result": res,
+                }
+            self._send_json(200, res)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # Client disconnected early (e.g. timeout or closed tab)
+        except Exception as e:
+            with JOBS_LOCK:
+                ACTIVE_JOBS[job_id] = {
+                    "jobId": job_id,
+                    "status": "failed",
+                    "phase": "error",
+                    "error": str(e),
+                }
+            self._send_json(500, {"error": f"Video censoring failed: {str(e)}"})
+
+
 
 def main():
+    global GLOBAL_LIBRARY_DIR
+
     parser = argparse.ArgumentParser(description="EraX NSFW Censor Sidecar HTTP API Server")
     parser.add_argument("--port", type=int, default=4315, help="HTTP Port (default: 4315)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="HTTP Host (default: 127.0.0.1)")
     parser.add_argument("--model", type=str, default="medium", help="Model variant (nano, small, medium)")
     parser.add_argument("--device", type=str, default="auto", help="Device (auto, cuda, cpu)")
+    parser.add_argument("--library-dir", "--library", type=str, default=None, help="Host path to reference library")
     args = parser.parse_args()
+
+    if args.library_dir:
+        GLOBAL_LIBRARY_DIR = Path(args.library_dir).resolve()
+        print(f"Library directory set to: {GLOBAL_LIBRARY_DIR}")
 
     init_engine(model_variant=args.model, device=args.device)
 

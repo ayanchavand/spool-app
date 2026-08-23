@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Shield } from 'lucide-react';
 import type { VideoDetail as VideoDetailType, LibraryConfig, LibraryConfigField } from '@reference-vault/shared';
 import { useLazyThumbnail, usePrefetchOnHover } from '../Uselazythumbnail';
 
@@ -149,6 +150,14 @@ export function ClipCard({
         <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[0.6rem] tabular-nums text-amber-300 backdrop-blur-sm">
           {pad(index)}
         </span>
+        {clip.mediaPath.toLowerCase().includes('_censored') && (
+          <span className="absolute left-1 top-1 flex items-center gap-0.5 rounded bg-cyan-950/85 border border-cyan-500/40 px-1 py-0.5 backdrop-blur-sm">
+            <Shield className="h-2.5 w-2.5 text-cyan-300" />
+            <span className="font-mono text-[0.55rem] uppercase tracking-wider text-cyan-300">
+              censored
+            </span>
+          </span>
+        )}
         {active && (
           <span className="absolute right-1 top-1 flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 backdrop-blur-sm">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--color-accent)]" />

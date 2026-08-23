@@ -14,15 +14,16 @@ type SidecarMetadata struct {
 	Tags       []string               `json:"tags"`
 	Rating     int                    `json:"rating,omitempty"`
 	Notes      string                 `json:"notes,omitempty"`
+	Explicit   *bool                  `json:"explicit,omitempty"`
 	CustomData map[string]interface{} `json:"custom_data,omitempty"`
 	UpdatedAt  int64                  `json:"updated_at_ms,omitempty"`
 }
 
-// IsCensoredFile returns true if the media filename ends with "_censored" before its extension.
+// IsCensoredFile returns true if the media filename ends with "_censored" (case-insensitive) before its extension.
 func IsCensoredFile(mediaPath string) bool {
 	ext := filepath.Ext(mediaPath)
 	stem := strings.TrimSuffix(filepath.Base(mediaPath), ext)
-	return strings.HasSuffix(stem, "_censored")
+	return strings.HasSuffix(strings.ToLower(stem), "_censored")
 }
 
 // GetOriginalMediaPath returns the corresponding raw media path if mediaPath is a censored file.
@@ -47,6 +48,8 @@ func PurgeCensoredSidecar(mediaPath string) {
 	base := filepath.Base(mediaPath)
 	_ = os.Remove(filepath.Join(dir, "."+base+".json"))
 	_ = os.Remove(filepath.Join(dir, base+".json"))
+	_ = os.Remove(filepath.Join(dir, "."+strings.ToLower(base)+".json"))
+	_ = os.Remove(filepath.Join(dir, strings.ToLower(base)+".json"))
 }
 
 // GetSidecarPath returns the hidden dotfile sidecar path for a given media file.
@@ -63,7 +66,7 @@ func GetSidecarPath(mediaPath string) string {
 // IsSidecarFile returns true if the filename represents a sidecar JSON file (hidden or visible).
 func IsSidecarFile(path string) bool {
 	base := filepath.Base(path)
-	if strings.HasSuffix(base, ".json") {
+	if strings.HasSuffix(strings.ToLower(base), ".json") {
 		// e.g. .video.mp4.json or video.mp4.json
 		return true
 	}
@@ -73,12 +76,16 @@ func IsSidecarFile(path string) bool {
 // ReadSidecar reads and parses the sidecar JSON file for a given media file.
 // If mediaPath is a censored copy, it reads metadata from the original parent's sidecar.
 func ReadSidecar(mediaPath string) (*SidecarMetadata, error) {
-	primaryPath := GetSidecarPath(mediaPath)
+	if IsCensoredFile(mediaPath) {
+		PurgeCensoredSidecar(mediaPath)
+	}
+
+	canonicalMedia := GetOriginalMediaPath(mediaPath)
+	primaryPath := GetSidecarPath(canonicalMedia)
 	data, err := os.ReadFile(primaryPath)
 
 	if os.IsNotExist(err) {
 		// Fallback to non-hidden sidecar of original
-		canonicalMedia := GetOriginalMediaPath(mediaPath)
 		fallbackPath := canonicalMedia + ".json"
 		data, err = os.ReadFile(fallbackPath)
 	}
@@ -106,6 +113,11 @@ func WriteSidecar(mediaPath string, meta *SidecarMetadata) error {
 		return errors.New("metadata cannot be nil")
 	}
 
+	if IsCensoredFile(mediaPath) {
+		PurgeCensoredSidecar(mediaPath)
+	}
+
+	canonicalMedia := GetOriginalMediaPath(mediaPath)
 	meta.UpdatedAt = time.Now().UnixMilli()
 	if meta.Tags == nil {
 		meta.Tags = []string{}
@@ -116,13 +128,35 @@ func WriteSidecar(mediaPath string, meta *SidecarMetadata) error {
 		return err
 	}
 
-	sidecarPath := GetSidecarPath(mediaPath)
+	sidecarPath := GetSidecarPath(canonicalMedia)
 	dir := filepath.Dir(sidecarPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
 
 	return os.WriteFile(sidecarPath, data, 0644)
+}
+
+// MarkExplicitStatus updates the sidecar JSON for a given media file to record whether it is explicit or not explicit.
+func MarkExplicitStatus(mediaPath string, isExplicit bool) error {
+	canonicalMedia := GetOriginalMediaPath(mediaPath)
+	meta, err := ReadSidecar(canonicalMedia)
+	if err != nil || meta == nil {
+		meta = &SidecarMetadata{
+			Tags: []string{},
+		}
+	}
+	meta.Explicit = &isExplicit
+	if meta.CustomData == nil {
+		meta.CustomData = make(map[string]interface{})
+	}
+	meta.CustomData["explicit"] = isExplicit
+	if isExplicit {
+		meta.CustomData["censor_status"] = "explicit"
+	} else {
+		meta.CustomData["censor_status"] = "not_explicit"
+	}
+	return WriteSidecar(canonicalMedia, meta)
 }
 
 // RemoveSidecar deletes the sidecar file associated with mediaPath, if it exists.
@@ -143,12 +177,19 @@ func RemoveSidecar(mediaPath string) error {
 
 // RenameSidecar moves/renames the sidecar file when a media file is moved or renamed.
 func RenameSidecar(oldMediaPath, newMediaPath string) error {
+	if IsCensoredFile(oldMediaPath) {
+		// Moving or renaming an individual censored file must NOT touch the original sidecar.
+		PurgeCensoredSidecar(oldMediaPath)
+		PurgeCensoredSidecar(newMediaPath)
+		return nil
+	}
+
 	oldSidecar := GetSidecarPath(oldMediaPath)
 	newSidecar := GetSidecarPath(newMediaPath)
 
 	if _, err := os.Stat(oldSidecar); err == nil {
 		_ = os.MkdirAll(filepath.Dir(newSidecar), 0755)
-		return os.Rename(oldSidecar, newSidecar)
+		_ = os.Rename(oldSidecar, newSidecar)
 	}
 
 	// Fallback check
@@ -156,7 +197,17 @@ func RenameSidecar(oldMediaPath, newMediaPath string) error {
 	newFallback := newMediaPath + ".json"
 	if _, err := os.Stat(oldFallback); err == nil {
 		_ = os.MkdirAll(filepath.Dir(newFallback), 0755)
-		return os.Rename(oldFallback, newFallback)
+		_ = os.Rename(oldFallback, newFallback)
+	}
+
+	// If companion censored file also exists, rename it alongside so it stays with the original
+	oldCensored := GetCensoredOutputPath(oldMediaPath)
+	newCensored := GetCensoredOutputPath(newMediaPath)
+	if _, err := os.Stat(oldCensored); err == nil {
+		_ = os.MkdirAll(filepath.Dir(newCensored), 0755)
+		_ = os.Rename(oldCensored, newCensored)
+		PurgeCensoredSidecar(oldCensored)
+		PurgeCensoredSidecar(newCensored)
 	}
 
 	return nil

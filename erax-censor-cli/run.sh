@@ -1,33 +1,53 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# EraX NSFW Censor CLI - Linux Execution Script
-# Auto-detects virtualenv and runs censorship pipeline
+# erax-censor-server: Start EraX NSFW Censor Resident API Server
 # ==============================================================================
 
-set -e
+set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+CLI_DIR="${ERAX_CLI_DIR:-/run/media/ayan/Windows/Users/Ayan/Desktop/projects/ref/ref-vault/erax-censor-cli}"
 
-# Check if virtual environment exists
-if [ -f "$SCRIPT_DIR/.venv/bin/python" ]; then
-    PYTHON_EXEC="$SCRIPT_DIR/.venv/bin/python"
-elif [ -f "$SCRIPT_DIR/venv/bin/python" ]; then
-    PYTHON_EXEC="$SCRIPT_DIR/venv/bin/python"
+# Color formatting
+CYAN='\033[0;36m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+BOLD='\033[1m'
+NC='\033[0m' # No Color
+
+echo -e "${CYAN}${BOLD}======================================================${NC}"
+echo -e "${CYAN}${BOLD}     EraX YOLO11 Censor API Server (Sidecar)          ${NC}"
+echo -e "${CYAN}${BOLD}======================================================${NC}"
+
+if [[ ! -d "$CLI_DIR" ]]; then
+  echo -e "${RED}[ERROR] EraX CLI directory not found: ${CLI_DIR}${NC}" >&2
+  exit 1
+fi
+
+cd "$CLI_DIR"
+
+# Locate Python environment
+if [[ -f "$CLI_DIR/.venv/bin/python" ]]; then
+    PYTHON_EXEC="$CLI_DIR/.venv/bin/python"
+elif [[ -f "$CLI_DIR/venv/bin/python" ]]; then
+    PYTHON_EXEC="$CLI_DIR/venv/bin/python"
 elif command -v python3 &> /dev/null; then
-    # Fallback to system python3 if no venv
-    PYTHON_EXEC="python3"
+    PYTHON_EXEC="$(command -v python3)"
 else
-    echo -e "\033[0;31mError: Python 3 not found!\033[0m"
-    echo "Please run './setup_arch.sh' first to set up the environment."
+    echo -e "${RED}[ERROR] Python executable not found! Please run setup first.${NC}" >&2
     exit 1
 fi
 
-# If no arguments provided, show help
-if [ $# -eq 0 ]; then
-    exec "$PYTHON_EXEC" "$SCRIPT_DIR/censor.py" --help
-    exit 0
-fi
+echo -e "${GREEN}✓ Using Python:${NC} ${PYTHON_EXEC}"
+echo -e "${GREEN}✓ Working Dir:${NC}  ${CLI_DIR}"
 
-# Execute censor.py with all passed arguments
-exec "$PYTHON_EXEC" "$SCRIPT_DIR/censor.py" "$@"
+# Default parameters if not provided in arguments
+DEFAULT_ARGS=("--port" "4315" "--host" "127.0.0.1" "--model" "medium" "--device" "auto")
+
+if [[ $# -eq 0 ]]; then
+    echo -e "${YELLOW}Starting server on http://127.0.0.1:4315 (model: medium, device: auto)...${NC}\n"
+    exec "$PYTHON_EXEC" "$CLI_DIR/api_server.py" "${DEFAULT_ARGS[@]}"
+else
+    echo -e "${YELLOW}Starting server with custom arguments: $@...${NC}\n"
+    exec "$PYTHON_EXEC" "$CLI_DIR/api_server.py" "$@"
+fi

@@ -52,6 +52,11 @@ import type {
   GenerateShowcaseResponse,
   BatchCensorRequest,
   BatchCensorResponse,
+  PurgeCensoredMediaRequest,
+  PurgeCensoredMediaResponse,
+  CensorVideoRequest,
+  CensorVideoResponse,
+  CensorVideoProgress,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -689,6 +694,96 @@ export async function batchCensorMedia(
   }
   return payload as BatchCensorResponse;
 }
+
+export async function purgeCensoredMedia(
+  request: PurgeCensoredMediaRequest
+): Promise<PurgeCensoredMediaResponse> {
+  const response = await fetch("/api/censor/purge", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Purge censored copies failed.");
+  }
+  return payload as PurgeCensoredMediaResponse;
+}
+
+export async function fetchCensorVideoProgress(
+  jobId: string
+): Promise<CensorVideoProgress> {
+  const response = await fetch(`/api/censor/video/progress?jobId=${encodeURIComponent(jobId)}`);
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to query video censor progress.");
+  }
+  return payload as CensorVideoProgress;
+}
+
+export async function censorVideo(
+  request: CensorVideoRequest,
+  onProgress?: (progress: CensorVideoProgress) => void
+): Promise<CensorVideoResponse> {
+  const jobId = request.jobId || `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const reqWithJob: CensorVideoRequest = {
+    ...request,
+    jobId,
+  };
+
+  let pollInterval: any = null;
+  if (onProgress) {
+    pollInterval = setInterval(async () => {
+      try {
+        const prog = await fetchCensorVideoProgress(jobId);
+        if (prog && onProgress) {
+          onProgress(prog);
+        }
+      } catch {
+        // Ignore background polling errors
+      }
+    }, 250);
+  }
+
+  try {
+    const response = await fetch("/api/censor/video", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(reqWithJob),
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const error = payload as ApiErrorResponse;
+      throw new ApiError(error.message || "Video censoring failed.");
+    }
+
+    const res = payload as CensorVideoResponse;
+    if (onProgress) {
+      onProgress({
+        jobId,
+        status: "completed",
+        phase: "done",
+        currentFrame: res.totalFrames || 0,
+        totalFrames: res.totalFrames || 0,
+        percent: 100,
+        detectionsCount: res.detectionsCount || 0,
+        fps: 0,
+        elapsedSec: (res.elapsedMs || 0) / 1000,
+        etaSec: 0,
+      });
+    }
+
+    return res;
+  } finally {
+    if (pollInterval) {
+      clearInterval(pollInterval);
+    }
+  }
+}
+
+
 
 
 

@@ -258,9 +258,38 @@ function AppContent() {
     [projectsQuery]
   );
 
-  const handleRescanLibrary = useCallback(() => {
-    scanQuery.refetch();
-  }, [scanQuery]);
+  const handleRescanLibrary = useCallback(async () => {
+    try {
+      const result = await scanQuery.refetch();
+      if (result.data) {
+        const videoCount = result.data.videos?.length ?? 0;
+        const totalClips = (result.data.videos || []).reduce(
+          (sum: number, v: ScannedVideo) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
+          0
+        );
+        showToast({
+          type: "success",
+          title: "Library Rescanned",
+          message: `Found ${videoCount} video${videoCount === 1 ? "" : "s"} and ${totalClips} clip${totalClips === 1 ? "" : "s"}.`,
+          duration: 4000,
+        });
+      } else if (result.error) {
+        showToast({
+          type: "error",
+          title: "Scan Failed",
+          message: result.error instanceof Error ? result.error.message : "Failed to scan library directory.",
+          duration: 5000,
+        });
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Scan Failed",
+        message: err instanceof Error ? err.message : "An unexpected error occurred during library scan.",
+        duration: 5000,
+      });
+    }
+  }, [scanQuery, showToast]);
 
   const handleSelectVideo = useCallback(
     (video: ScannedVideo): void => {
@@ -406,11 +435,12 @@ function AppContent() {
                     videos={scanResult.videos || []}
                     totalVideos={(scanResult.videos || []).length}
                     onSelectVideo={handleSelectVideo}
-                    isLoading={scanQuery.isLoading}
+                    isLoading={scanQuery.isLoading || scanQuery.isFetching}
                     openingVideoPath={videoDetailQuery.isFetching ? activeVideoPath : null}
                     error={scanQuery.error ? (scanQuery.error as Error).message : null}
                     libraryConfig={libraryConfig}
                     onRescan={handleRescanLibrary}
+                    onRefresh={() => scanQuery.refetch()}
                   />
                 </div>
               )}

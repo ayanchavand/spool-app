@@ -31,6 +31,7 @@ AVAILABLE_STYLES = [
     "glitch",
     "halftone",
     "neon",
+    "debug",
 ]
 
 
@@ -54,8 +55,8 @@ def hex_to_bgr(hex_str: Optional[str], default: Tuple[int, int, int] = (0, 0, 0)
 def detect_areola_boundary(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
-    min_scale: float = 0.35,
-    max_scale: float = 0.95,
+    min_scale: float = 0.20,
+    max_scale: float = 0.65,
 ) -> Tuple[Tuple[int, int], Tuple[int, int], float]:
     """
     Finds the exact center of peak chrominance (nipple tip) and areola contour
@@ -72,7 +73,7 @@ def detect_areola_boundary(
     h = y2 - y1
 
     fallback_center = (int((x1 + x2) / 2), int((y1 + y2) / 2))
-    fallback_size = (max(4, int(w * 0.75)), max(4, int(h * 0.75)))
+    fallback_size = (max(4, int(w * 0.45)), max(4, int(h * 0.45)))
     fallback_angle = 0.0
 
     if w < 6 or h < 6:
@@ -89,8 +90,8 @@ def detect_areola_boundary(
     b_chan = lab[:, :, 2].astype(np.float32)
     cr_chan = ycrcb[:, :, 1].astype(np.float32)
 
-    # Suppress deep shadow artifacts
-    shadow_mask = l_chan < 30
+    # Suppress deep shadow artifacts (raised threshold to catch mid-shadow regions)
+    shadow_mask = l_chan < 45
     # Chroma combines redness (a* and Cr) with slight warmth (b*)
     chroma = (a_chan * 0.55) + (cr_chan * 0.35) + (b_chan * 0.10)
     chroma[shadow_mask] = chroma.min()
@@ -103,14 +104,30 @@ def detect_areola_boundary(
     yy, xx = np.ogrid[:h, :w]
     norm_dist = np.sqrt(((xx - rcx) / (w / 2.0 + 1e-5)) ** 2 + ((yy - rcy) / (h / 2.0 + 1e-5)) ** 2)
 
-    center_score = chroma_smooth - norm_dist * (chroma_smooth.max() - chroma_smooth.min() + 1e-5) * 0.35
+    # Stronger center bias (0.55) to trust the YOLO box center and resist edge outliers
+    center_score = chroma_smooth - norm_dist * (chroma_smooth.max() - chroma_smooth.min() + 1e-5) * 0.55
     peak_y, peak_x = np.unravel_index(np.argmax(center_score), center_score.shape)
+
+    # Refine peak with local gaussian-weighted centroid to stabilize position
+    refine_r = max(3, min(w, h) // 6)
+    py0 = max(0, peak_y - refine_r)
+    py1 = min(h, peak_y + refine_r + 1)
+    px0 = max(0, peak_x - refine_r)
+    px1 = min(w, peak_x + refine_r + 1)
+    local_score = center_score[py0:py1, px0:px1]
+    local_score = local_score - local_score.min()
+    local_sum = local_score.sum()
+    if local_sum > 1e-5:
+        lyy, lxx = np.mgrid[:local_score.shape[0], :local_score.shape[1]]
+        peak_x = int(round(np.clip(px0 + (lxx * local_score).sum() / local_sum, 0, w - 1)))
+        peak_y = int(round(np.clip(py0 + (lyy * local_score).sum() / local_sum, 0, h - 1)))
 
     peak_color = lab[peak_y, peak_x].astype(np.float32)
     color_dist = np.sqrt(np.sum((lab.astype(np.float32) - peak_color) ** 2, axis=2))
     r_dist = np.sqrt(((xx - peak_x) / (w / 2.0 + 1e-5)) ** 2 + ((yy - peak_y) / (h / 2.0 + 1e-5)) ** 2)
 
-    areola_mask = (color_dist < np.percentile(color_dist, 42)) & (r_dist < 0.90)
+    # Tighter areola mask to stay closer to core nipple/areola region
+    areola_mask = (color_dist < np.percentile(color_dist, 25)) & (r_dist < 0.70)
 
     if np.sum(areola_mask) > 8:
         mask_u8 = (areola_mask * 255).astype(np.uint8)
@@ -119,14 +136,18 @@ def detect_areola_boundary(
             largest = max(cnts, key=cv2.contourArea)
             if len(largest) >= 5 and cv2.contourArea(largest) > 6:
                 (ecx, ecy), (ew, eh), angle = cv2.fitEllipse(largest)
-                ew = float(np.clip(ew * 1.05, max(4.0, w * min_scale), w * max_scale))
-                eh = float(np.clip(eh * 1.05, max(4.0, h * min_scale), h * max_scale))
-                abs_cx = int(np.clip(x1 + ecx, x1, x2))
-                abs_cy = int(np.clip(y1 + ecy, y1, y2))
+                ew = float(np.clip(ew * 1.02, max(4.0, w * min_scale), w * max_scale))
+                eh = float(np.clip(eh * 1.02, max(4.0, h * min_scale), h * max_scale))
+                # Blend ellipse center with chroma peak (60% peak, 40% ellipse)
+                # to prevent partial contours from dragging center off-nipple
+                blend_x = peak_x * 0.6 + ecx * 0.4
+                blend_y = peak_y * 0.6 + ecy * 0.4
+                abs_cx = int(np.clip(x1 + blend_x, x1, x2))
+                abs_cy = int(np.clip(y1 + blend_y, y1, y2))
                 return (abs_cx, abs_cy), (int(ew), int(eh)), float(angle)
 
-    ew = max(4, int(w * 0.75))
-    eh = max(4, int(h * 0.75))
+    ew = max(4, int(w * 0.45))
+    eh = max(4, int(h * 0.45))
     abs_cx = int(np.clip(x1 + peak_x, x1, x2))
     abs_cy = int(np.clip(y1 + peak_y, y1, y2))
     return (abs_cx, abs_cy), (ew, eh), 0.0
@@ -694,6 +715,193 @@ def apply_neon(
     return image
 
 
+def apply_debug(
+    image: np.ndarray,
+    box: Tuple[int, int, int, int],
+    cls_name: str = "",
+    conf: float = 0.0,
+    raw_box: Optional[Tuple[int, int, int, int]] = None,
+    adaptive_areola: bool = True,
+) -> np.ndarray:
+    """12. Debug Diagnostic Overlay — visualizes detection boundaries for tuning.
+
+    Draws:
+    - Raw YOLO detection box (blue dashed)
+    - Active censor box (yellow)
+    - Chroma peak point (red crosshair)
+    - Areola/genital contour mask outline (green)
+    - Fitted ellipse boundary (cyan)
+    - Final blended center (magenta dot)
+    - Class name, confidence, and computed angle label
+    """
+    h_img, w_img = image.shape[:2]
+    det_box = raw_box if raw_box else box
+
+    # --- 1. Raw YOLO box (blue dashed) ---
+    bx1, by1, bx2, by2 = det_box
+    # Simulate dashes by drawing short segments
+    dash_len = max(4, min(bx2 - bx1, by2 - by1) // 12)
+    for edge_pts in [
+        ((bx1, by1), (bx2, by1)),  # top
+        ((bx2, by1), (bx2, by2)),  # right
+        ((bx2, by2), (bx1, by2)),  # bottom
+        ((bx1, by2), (bx1, by1)),  # left
+    ]:
+        p0, p1 = edge_pts
+        length = max(abs(p1[0] - p0[0]), abs(p1[1] - p0[1]))
+        n_dashes = max(1, length // (dash_len * 2))
+        for d in range(n_dashes):
+            t0 = d / n_dashes
+            t1 = min(1.0, (d + 0.5) / n_dashes)
+            sp = (int(p0[0] + (p1[0] - p0[0]) * t0), int(p0[1] + (p1[1] - p0[1]) * t0))
+            ep = (int(p0[0] + (p1[0] - p0[0]) * t1), int(p0[1] + (p1[1] - p0[1]) * t1))
+            cv2.line(image, sp, ep, (255, 160, 40), 1, cv2.LINE_AA)
+
+    # --- 2. Active censor box (yellow solid) ---
+    ax1, ay1, ax2, ay2 = box
+    cv2.rectangle(image, (ax1, ay1), (ax2, ay2), (0, 255, 255), 2, cv2.LINE_AA)
+
+    # --- 3. Run boundary detection and draw diagnostics ---
+    angle = 0.0
+    peak_abs = ((det_box[0] + det_box[2]) // 2, (det_box[1] + det_box[3]) // 2)
+    center_abs = peak_abs
+    ellipse_info = None
+    contour_pts = None
+
+    if adaptive_areola and cls_name == "nipple":
+        # Re-run areola boundary internals for visualization
+        dx1, dy1, dx2, dy2 = det_box
+        dx1, dy1 = max(0, dx1), max(0, dy1)
+        dx2, dy2 = min(w_img, dx2), min(h_img, dy2)
+        dw, dh = dx2 - dx1, dy2 - dy1
+
+        if dw >= 6 and dh >= 6:
+            roi = image[dy1:dy2, dx1:dx2]
+            lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
+            ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
+
+            l_chan = lab[:, :, 0].astype(np.float32)
+            a_chan = lab[:, :, 1].astype(np.float32)
+            b_chan = lab[:, :, 2].astype(np.float32)
+            cr_chan = ycrcb[:, :, 1].astype(np.float32)
+
+            shadow_mask = l_chan < 45
+            chroma = (a_chan * 0.55) + (cr_chan * 0.35) + (b_chan * 0.10)
+            chroma[shadow_mask] = chroma.min()
+
+            k = max(3, int(min(dw, dh) * 0.15) | 1)
+            chroma_smooth = cv2.GaussianBlur(chroma, (k, k), 0)
+
+            rcx, rcy = dw // 2, dh // 2
+            yy, xx = np.ogrid[:dh, :dw]
+            norm_dist = np.sqrt(((xx - rcx) / (dw / 2.0 + 1e-5)) ** 2 + ((yy - rcy) / (dh / 2.0 + 1e-5)) ** 2)
+            center_score = chroma_smooth - norm_dist * (chroma_smooth.max() - chroma_smooth.min() + 1e-5) * 0.55
+            raw_peak_y, raw_peak_x = np.unravel_index(np.argmax(center_score), center_score.shape)
+
+            # Draw raw peak (small red dot)
+            cv2.circle(image, (dx1 + raw_peak_x, dy1 + raw_peak_y), 3, (0, 0, 255), -1, cv2.LINE_AA)
+
+            # Local centroid refinement
+            refine_r = max(3, min(dw, dh) // 6)
+            py0 = max(0, raw_peak_y - refine_r)
+            py1 = min(dh, raw_peak_y + refine_r + 1)
+            px0 = max(0, raw_peak_x - refine_r)
+            px1 = min(dw, raw_peak_x + refine_r + 1)
+            local_score = center_score[py0:py1, px0:px1]
+            local_score = local_score - local_score.min()
+            local_sum = local_score.sum()
+            peak_x, peak_y = raw_peak_x, raw_peak_y
+            if local_sum > 1e-5:
+                lyy, lxx = np.mgrid[:local_score.shape[0], :local_score.shape[1]]
+                peak_x = int(round(np.clip(px0 + (lxx * local_score).sum() / local_sum, 0, dw - 1)))
+                peak_y = int(round(np.clip(py0 + (lyy * local_score).sum() / local_sum, 0, dh - 1)))
+
+            # Draw refined peak (red crosshair)
+            peak_abs = (dx1 + peak_x, dy1 + peak_y)
+            cross_r = max(4, min(dw, dh) // 8)
+            cv2.line(image, (peak_abs[0] - cross_r, peak_abs[1]), (peak_abs[0] + cross_r, peak_abs[1]), (0, 0, 255), 2, cv2.LINE_AA)
+            cv2.line(image, (peak_abs[0], peak_abs[1] - cross_r), (peak_abs[0], peak_abs[1] + cross_r), (0, 0, 255), 2, cv2.LINE_AA)
+
+            # Areola contour
+            peak_color = lab[peak_y, peak_x].astype(np.float32)
+            color_dist = np.sqrt(np.sum((lab.astype(np.float32) - peak_color) ** 2, axis=2))
+            r_dist = np.sqrt(((xx - peak_x) / (dw / 2.0 + 1e-5)) ** 2 + ((yy - peak_y) / (dh / 2.0 + 1e-5)) ** 2)
+            areola_mask = (color_dist < np.percentile(color_dist, 25)) & (r_dist < 0.70)
+
+            if np.sum(areola_mask) > 8:
+                mask_u8 = (areola_mask * 255).astype(np.uint8)
+                cnts, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if cnts:
+                    largest = max(cnts, key=cv2.contourArea)
+                    # Draw areola contour (green) offset to absolute coords
+                    shifted = largest.copy()
+                    shifted[:, :, 0] += dx1
+                    shifted[:, :, 1] += dy1
+                    cv2.drawContours(image, [shifted], -1, (0, 255, 0), 1, cv2.LINE_AA)
+                    contour_pts = shifted
+
+                    if len(largest) >= 5 and cv2.contourArea(largest) > 6:
+                        (ecx, ecy), (ew, eh), angle = cv2.fitEllipse(largest)
+
+                        # Draw fitted ellipse (cyan)
+                        abs_ecx = int(dx1 + ecx)
+                        abs_ecy = int(dy1 + ecy)
+                        cv2.ellipse(image, (abs_ecx, abs_ecy), (int(ew / 2), int(eh / 2)), angle, 0, 360, (255, 255, 0), 1, cv2.LINE_AA)
+                        ellipse_info = (abs_ecx, abs_ecy, ew, eh, angle)
+
+                        # Draw blended center (magenta)
+                        blend_x = peak_x * 0.6 + ecx * 0.4
+                        blend_y = peak_y * 0.6 + ecy * 0.4
+                        center_abs = (int(np.clip(dx1 + blend_x, dx1, dx2)), int(np.clip(dy1 + blend_y, dy1, dy2)))
+                        cv2.circle(image, center_abs, 5, (255, 0, 255), -1, cv2.LINE_AA)
+                        cv2.circle(image, center_abs, 7, (255, 255, 255), 1, cv2.LINE_AA)
+
+    elif adaptive_areola and cls_name in ("vagina", "penis", "anus"):
+        (gcx, gcy), (gw, gh), angle = detect_genital_boundary(image, det_box)
+        center_abs = (gcx, gcy)
+        # Draw genital boundary ellipse (cyan)
+        cv2.ellipse(image, (gcx, gcy), (max(2, gw // 2), max(2, gh // 2)), angle, 0, 360, (255, 255, 0), 1, cv2.LINE_AA)
+        cv2.circle(image, center_abs, 5, (255, 0, 255), -1, cv2.LINE_AA)
+
+    # --- 4. Label ---
+    label_parts = [cls_name.upper()]
+    if conf > 0:
+        label_parts.append(f"{conf:.2f}")
+    if angle != 0:
+        label_parts.append(f"{angle:.0f}°")
+    label = " | ".join(label_parts)
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.35, min(ax2 - ax1, ay2 - ay1) / 200.0)
+    t_thick = max(1, int(font_scale * 1.5))
+    (tw, th), _ = cv2.getTextSize(label, font, font_scale, t_thick)
+
+    # Background bar for readability
+    lx = ax1
+    ly = max(0, ay1 - th - 8)
+    cv2.rectangle(image, (lx, ly), (lx + tw + 6, ly + th + 6), (0, 0, 0), -1)
+    cv2.putText(image, label, (lx + 3, ly + th + 3), font, font_scale, (0, 255, 255), t_thick, cv2.LINE_AA)
+
+    # --- 5. Legend (bottom-left of active box) ---
+    legend_items = [
+        ((255, 160, 40), "YOLO Box"),
+        ((0, 255, 255), "Active Box"),
+        ((0, 0, 255), "Chroma Peak"),
+        ((0, 255, 0), "Contour"),
+        ((255, 255, 0), "Fit Ellipse"),
+        ((255, 0, 255), "Blend Center"),
+    ]
+    legend_y = ay2 + 14
+    for color, name in legend_items:
+        if legend_y + 12 > h_img:
+            break
+        cv2.circle(image, (ax1 + 6, legend_y), 3, color, -1, cv2.LINE_AA)
+        cv2.putText(image, name, (ax1 + 14, legend_y + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.30, color, 1, cv2.LINE_AA)
+        legend_y += 14
+
+    return image
+
+
 # ==============================================================================
 # MAIN APPLY CENSOR ROUTER
 # ==============================================================================
@@ -733,8 +941,8 @@ def apply_censor(
         angle = 0.0
         if adaptive_areola and cls_name == "nipple":
             (cx, cy), (aw, ah), angle = detect_areola_boundary(image, raw_box)
-            adj_w = max(4, int(aw * scale * (1.0 + margin * 2)))
-            adj_h = max(4, int(ah * scale * (1.0 + margin * 2)))
+            adj_w = max(4, int(aw * (1.0 + margin * 2)))
+            adj_h = max(4, int(ah * (1.0 + margin * 2)))
 
             x1 = max(0, cx - adj_w // 2)
             y1 = max(0, cy - adj_h // 2)
@@ -743,8 +951,8 @@ def apply_censor(
             active_box = (x1, y1, x2, y2)
         elif adaptive_areola and cls_name in ("vagina", "penis", "anus"):
             (cx, cy), (gw, gh), angle = detect_genital_boundary(image, raw_box)
-            adj_w = max(6, int(gw * scale * (1.0 + margin * 2)))
-            adj_h = max(8, int(gh * scale * (1.0 + margin * 2)))
+            adj_w = max(6, int(gw * (1.0 + margin * 2)))
+            adj_h = max(8, int(gh * (1.0 + margin * 2)))
 
             x1 = max(0, cx - adj_w // 2)
             y1 = max(0, cy - adj_h // 2)
@@ -801,6 +1009,8 @@ def apply_censor(
             ne_sec = hex_to_bgr(opts.get("neonSecondaryColor"), (255, 0, 255))
             ne_glow = int(opts.get("glowIntensity", 25))
             output = apply_neon(output, active_box, shape_type=shape, angle=angle, primary_color=ne_prim, secondary_color=ne_sec, glow_radius=ne_glow)
+        elif style_clean in ("debug", "diag", "diagnostic"):
+            output = apply_debug(output, active_box, cls_name=cls_name, conf=det.get("conf", 0.0), raw_box=raw_box, adaptive_areola=adaptive_areola)
         else:
             output = apply_blur(output, active_box, radius=eff_blur_radius, shape_type=shape, angle=angle, feather=eff_feather)
 

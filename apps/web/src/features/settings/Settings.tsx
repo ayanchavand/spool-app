@@ -27,6 +27,10 @@ import {
   Shield,
   ShieldAlert,
   Grid,
+  FolderPlus,
+  ArrowRight,
+  Filter,
+  RotateCcw,
 } from "lucide-react";
 import {
   ApiError,
@@ -38,6 +42,8 @@ import {
   purgeCensoredMedia,
   scanMedia,
   scanLibrary,
+  sortMediaByAspects,
+  rebuildSidecars,
 } from "../../lib/api";
 import { Button, Input, Badge, Card, IconButton, Dialog, useToast } from "../../components/ui";
 import { ThemeSelector } from "../../components/ui/ThemeSelector";
@@ -52,6 +58,11 @@ import type {
   CensorStyleOptions,
   CensorPreset,
   CensorPresetConfig,
+  SortMediaAspectPreset,
+  SortMediaByAspectsRequest,
+  SortMediaByAspectsResponse,
+  RebuildSidecarsRequest,
+  RebuildSidecarsResponse,
 } from "@reference-vault/shared";
 import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
 import { CENSOR_STYLES } from "../censor/CensorModal";
@@ -111,6 +122,73 @@ const PRESET_SCHEMAS: PresetSchema[] = [
     isMulti: true,
     values: ["Teal & Orange", "Monochrome / B&W", "Warm Film Grain", "Desaturated Noir", "Vibrant Cyber", "Pastel Soft"],
     description: "Color grade, mood, and aesthetic signatures",
+  },
+];
+
+interface SortPresetOption {
+  id: SortMediaAspectPreset;
+  title: string;
+  badge: string;
+  defaultFolder: string;
+  icon: string;
+  description: string;
+  ruleSummary: string;
+}
+
+const SORT_PRESET_OPTIONS: SortPresetOption[] = [
+  {
+    id: "breast_only",
+    title: "Breast Only Nudity",
+    badge: "Topless",
+    defaultFolder: "breast_only",
+    icon: "👙",
+    description: "Detects topless / breast nudity only (nipple present, zero genital or sexual detections).",
+    ruleSummary: "nipple ONLY (no vagina, penis, anus, make_love)",
+  },
+  {
+    id: "breast_and_vagina",
+    title: "Breast & Vagina Only",
+    badge: "Solo Female",
+    defaultFolder: "breast_and_vagina",
+    icon: "🌸",
+    description: "Detects female full nudity with both breasts and vagina (no male genitals or sexual act).",
+    ruleSummary: "nipple + vagina ONLY (no penis, anus, make_love)",
+  },
+  {
+    id: "breast_and_penis",
+    title: "Breast & Penis",
+    badge: "Hetero / Trans",
+    defaultFolder: "breast_and_penis",
+    icon: "⚡",
+    description: "Detects nudity containing both breasts and penis (no vagina or sexual act).",
+    ruleSummary: "nipple + penis ONLY (no vagina, anus, make_love)",
+  },
+  {
+    id: "genitals_only",
+    title: "Genitals Only",
+    badge: "Bottom Nude",
+    defaultFolder: "genitals_only",
+    icon: "🍑",
+    description: "Detects lower-body genital nudity (vagina, penis, or anus present, no breasts/nipples).",
+    ruleSummary: "vagina / penis / anus (no nipple)",
+  },
+  {
+    id: "sexual_acts",
+    title: "Sexual Activity",
+    badge: "Intercourse",
+    defaultFolder: "sexual_acts",
+    icon: "🔞",
+    description: "Detects explicit sexual interaction, intercourse, or contact poses.",
+    ruleSummary: "make_love detection",
+  },
+  {
+    id: "custom",
+    title: "Custom Anatomy Filter",
+    badge: "Advanced",
+    defaultFolder: "custom_sorted",
+    icon: "⚙️",
+    description: "Specify custom combinations of required and excluded anatomical classes.",
+    ruleSummary: "Custom multi-class rules & match mode",
   },
 ];
 
@@ -285,6 +363,157 @@ export function Settings({
   const cancelBatchRef = useRef<boolean>(false);
   const [isPurgingCensored, setIsPurgingCensored] = useState(false);
   const [isPurgeConfirmOpen, setIsPurgeConfirmOpen] = useState(false);
+
+  // Sidecar Rebuild state
+  const [isRebuildingSidecars, setIsRebuildingSidecars] = useState(false);
+  const [isRebuildConfirmOpen, setIsRebuildConfirmOpen] = useState(false);
+  const [rebuildResultSummary, setRebuildResultSummary] = useState<string | null>(null);
+
+  const handleRebuildSidecars = async () => {
+    if (!videoLibraryPath) return;
+    setIsRebuildingSidecars(true);
+    setRebuildResultSummary(null);
+    try {
+      const res = await rebuildSidecars({ rootPath: videoLibraryPath });
+      const sec = (res.elapsedMs / 1000).toFixed(2);
+      const msg = `Purged ${res.purgedCount} sidecar file(s) and repopulated ${res.repopulatedCount} clean metadata sidecars in ${sec}s.`;
+      setRebuildResultSummary(msg);
+      setIsRebuildConfirmOpen(false);
+      showToast({
+        type: "success",
+        title: "Sidecars Rebuilt Successfully",
+        message: msg,
+      });
+      // Force rescan media so UI reflects newly populated tags
+      await scanMedia(videoLibraryPath, { force: true });
+      window.dispatchEvent(new CustomEvent("rv-media-sorted"));
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Rebuild Sidecars Failed",
+        message: err?.message || "Failed to rebuild sidecars.",
+      });
+    } finally {
+      setIsRebuildingSidecars(false);
+    }
+  };
+
+  // Media Sorter states
+  const [selectedSortPreset, setSelectedSortPreset] = useState<SortMediaAspectPreset>("breast_only");
+  const [customRequiredClasses, setCustomRequiredClasses] = useState<string[]>(["nipple"]);
+  const [customExcludedClasses, setCustomExcludedClasses] = useState<string[]>(["vagina", "penis", "anus", "make_love"]);
+  const [customMatchMode, setCustomMatchMode] = useState<"exact" | "contains_all" | "contains_any">("exact");
+  const [sortScopeMode, setSortScopeMode] = useState<"root_only" | "all_subfolders" | "specific_subfolder">("root_only");
+  const [sortSourceSubfolder, setSortSourceSubfolder] = useState<string>("");
+  const [sortFolderName, setSortFolderName] = useState<string>("breast_only");
+  const [isSortingMedia, setIsSortingMedia] = useState<boolean>(false);
+  const [sortResultSummary, setSortResultSummary] = useState<string | null>(null);
+  const [sortProgress, setSortProgress] = useState<SortMediaByAspectsResponse | null>(null);
+
+  const handleSelectSortPreset = (preset: SortPresetOption) => {
+    setSelectedSortPreset(preset.id);
+    setSortFolderName(preset.defaultFolder);
+    if (preset.id === "breast_only") {
+      setCustomRequiredClasses(["nipple"]);
+      setCustomExcludedClasses(["vagina", "penis", "anus", "make_love"]);
+      setCustomMatchMode("exact");
+    } else if (preset.id === "breast_and_vagina") {
+      setCustomRequiredClasses(["nipple", "vagina"]);
+      setCustomExcludedClasses(["penis", "anus", "make_love"]);
+      setCustomMatchMode("exact");
+    } else if (preset.id === "breast_and_penis") {
+      setCustomRequiredClasses(["nipple", "penis"]);
+      setCustomExcludedClasses(["vagina", "anus", "make_love"]);
+      setCustomMatchMode("exact");
+    } else if (preset.id === "genitals_only") {
+      setCustomRequiredClasses(["vagina"]);
+      setCustomExcludedClasses(["nipple"]);
+      setCustomMatchMode("contains_any");
+    } else if (preset.id === "sexual_acts") {
+      setCustomRequiredClasses(["make_love"]);
+      setCustomExcludedClasses([]);
+      setCustomMatchMode("contains_any");
+    }
+  };
+
+  const handleToggleCustomClass = (clsName: string, isRequired: boolean) => {
+    if (isRequired) {
+      setCustomRequiredClasses((prev) =>
+        prev.includes(clsName) ? prev.filter((c) => c !== clsName) : [...prev, clsName]
+      );
+      setCustomExcludedClasses((prev) => prev.filter((c) => c !== clsName));
+    } else {
+      setCustomExcludedClasses((prev) =>
+        prev.includes(clsName) ? prev.filter((c) => c !== clsName) : [...prev, clsName]
+      );
+      setCustomRequiredClasses((prev) => prev.filter((c) => c !== clsName));
+    }
+  };
+
+  const handleRunSortMedia = async () => {
+    if (!videoLibraryPath) return;
+    const cleanFolder = sortFolderName.trim();
+    if (!cleanFolder) {
+      showToast({
+        type: "warning",
+        title: "Folder Name Required",
+        message: "Please enter a target folder name for sorting.",
+      });
+      return;
+    }
+
+    setIsSortingMedia(true);
+    setSortResultSummary(null);
+    setSortProgress(null);
+
+    try {
+      const res = await sortMediaByAspects({
+        rootPath: videoLibraryPath,
+        folderName: cleanFolder,
+        preset: selectedSortPreset,
+        requiredClasses: selectedSortPreset === "custom" ? customRequiredClasses : undefined,
+        excludedClasses: selectedSortPreset === "custom" ? customExcludedClasses : undefined,
+        matchMode: selectedSortPreset === "custom" ? customMatchMode : undefined,
+        includeSubfolders: sortScopeMode === "all_subfolders",
+        sourceSubfolder: sortScopeMode === "specific_subfolder" ? sortSourceSubfolder : undefined,
+      });
+
+      setSortProgress(res);
+      const elapsedSec = (res.elapsedMs / 1000).toFixed(2);
+
+      if (res.movedCount > 0) {
+        const summary = `Successfully organized ${res.movedCount} of ${res.totalScanned} scanned image(s) into "refvault_media/images/${res.targetFolder}/" in ${elapsedSec}s.`;
+        setSortResultSummary(summary);
+        showToast({
+          type: "success",
+          title: "Images Sorted & Moved",
+          message: summary,
+        });
+
+        // Trigger cache rescan to sync tags and directory trees in the UI
+        try {
+          await scanMedia(videoLibraryPath, { force: true });
+          window.dispatchEvent(new CustomEvent("rv-media-sorted"));
+        } catch {}
+      } else {
+        const summary = `Scanned ${res.totalScanned} image(s), but found 0 matches for "${selectedSortPreset.replace("_", " ")}". No files were moved.`;
+        setSortResultSummary(summary);
+        showToast({
+          type: "info",
+          title: "No Matches Found",
+          message: summary,
+        });
+      }
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Media Sorting Failed",
+        message: err?.message || "Failed to sort media by aspects.",
+      });
+    } finally {
+      setIsSortingMedia(false);
+    }
+  };
 
   const checkCensorEngine = async () => {
     setIsCheckingCensorStatus(true);
@@ -907,10 +1136,10 @@ export function Settings({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all shrink-0 ${
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all shrink-0 cursor-pointer ${
                 isActive
-                  ? "bg-amber-400 text-black font-semibold shadow-md shadow-amber-400/10"
-                  : "text-white/70 hover:text-white hover:bg-white/[0.06]"
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-sm)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -918,7 +1147,7 @@ export function Settings({
               {tab.badge !== undefined && (
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-mono ${
-                    isActive ? "bg-black/20 text-black" : "bg-white/10 text-white/70"
+                    isActive ? "bg-black/20 text-current" : "bg-[var(--surface-3)] text-[var(--text-tertiary)]"
                   }`}
                 >
                   {tab.badge}
@@ -1383,6 +1612,92 @@ export function Settings({
                   )}
                 </>
               )}
+
+              {/* Reset & Repopulate Sidecars Card */}
+              <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.03] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <RotateCcw className="h-4 w-4 text-amber-400" />
+                      <h4 className="text-sm font-bold text-white">Reset & Repopulate All Sidecar JSON Files</h4>
+                    </div>
+                    <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                      Purges all companion <code className="text-amber-300">.*.json</code> sidecar metadata files across this library to remove stale or obsolete tags, then immediately re-scans the directory tree to generate fresh sidecars populated from folder names.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!videoLibraryPath || isRebuildingSidecars}
+                    onClick={() => setIsRebuildConfirmOpen(true)}
+                    className="border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/50 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    {isRebuildingSidecars ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                        <span>Rebuilding Sidecars...</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-4 w-4 text-amber-300" />
+                        <span>Rebuild All Sidecars</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                {/* Rebuild confirmation dialog */}
+                {isRebuildConfirmOpen && (
+                  <Dialog
+                    open={isRebuildConfirmOpen}
+                    onClose={() => setIsRebuildConfirmOpen(false)}
+                    title="Reset & Repopulate All Sidecar Files?"
+                    maxWidth="480px"
+                    footer={
+                      <div className="flex items-center justify-end gap-2 w-full">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setIsRebuildConfirmOpen(false)}
+                          disabled={isRebuildingSidecars}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={handleRebuildSidecars}
+                          disabled={isRebuildingSidecars}
+                          className="bg-amber-500 hover:bg-amber-400 text-black font-bold flex items-center gap-1.5"
+                        >
+                          {isRebuildingSidecars ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                          <span>Purge & Recreate Sidecars</span>
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <div className="space-y-3 text-sm text-[var(--text-secondary)]">
+                      <p>
+                        This will permanently delete all existing companion <code className="text-amber-300">.*.json</code> sidecar metadata files in this library and re-extract clean tags based on current directory and folder structures.
+                      </p>
+                      <p className="text-xs text-amber-300/90 font-medium">
+                        ✓ Ideal for purging stale, test, or leftover tags. Your original media files will remain completely untouched.
+                      </p>
+                    </div>
+                  </Dialog>
+                )}
+
+                {/* Result Summary */}
+                {rebuildResultSummary && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-start gap-2.5 animate-[rv-fade-in_0.2s_ease-out]">
+                    <Check className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-white">Sidecars Reset & Rebuilt</p>
+                      <p className="text-amber-200/90 font-mono text-[11px] leading-relaxed">{rebuildResultSummary}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -2078,6 +2393,319 @@ export function Settings({
                   <div className="space-y-0.5">
                     <p className="font-semibold text-green-200">Batch Processing Summary</p>
                     <p className="text-green-300/80 font-mono text-[11px] leading-relaxed">{batchResultSummary}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 5B: AI Media Sorter & Categorizer
+                ───────────────────────────────────────────────────────────── */}
+            <div className="border-t border-white/10 pt-6 space-y-5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold flex items-center gap-2">
+                    <FolderPlus className="h-4 w-4 text-amber-400" />
+                    <span>AI Media Sorter & Categorizer (Sort Media into Subfolders)</span>
+                  </label>
+                  <Badge variant="accent" className="text-[10px] bg-amber-500/10 text-amber-400 border-amber-500/30">
+                    EraX YOLO11 Multi-Class
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                  Automatically scan all reference images in <code className="text-amber-300">refvault_media/images/</code> using EraX AI detection, and move matching images into a custom subfolder.
+                </p>
+              </div>
+
+              {/* Aspect Preset Selection Grid */}
+              <div className="space-y-2.5">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-white/60 font-semibold block">
+                  1. Select Anatomy / Nudity Aspect Rule
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {SORT_PRESET_OPTIONS.map((preset) => {
+                    const isSelected = selectedSortPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectSortPreset(preset)}
+                        className={`flex flex-col justify-between p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-amber-400/15 border-amber-400 text-white shadow-lg shadow-amber-500/10 scale-[1.01]"
+                            : "bg-surface-2/80 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-sm flex items-center gap-1.5 font-bold">
+                              <span>{preset.icon}</span>
+                              <span className="truncate">{preset.title}</span>
+                            </span>
+                            <Badge
+                              variant={isSelected ? "accent" : "default"}
+                              className="text-[9px] font-mono py-0 px-1.5"
+                            >
+                              {preset.badge}
+                            </Badge>
+                          </div>
+                          <p className="text-[11px] text-[var(--text-tertiary)] leading-snug line-clamp-2">
+                            {preset.description}
+                          </p>
+                        </div>
+                        <div className="mt-3 pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] font-mono text-white/50">
+                          <span className="truncate text-amber-300/80">{preset.ruleSummary}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Filter Controls if "custom" is active */}
+              {selectedSortPreset === "custom" && (
+                <div className="p-4 rounded-2xl border border-white/10 bg-black/40 space-y-4 animate-[rv-fade-in_0.2s_ease-out]">
+                  <div className="flex items-center gap-2">
+                    <Filter className="h-4 w-4 text-purple-400" />
+                    <span className="text-xs font-bold text-white">Custom Anatomy Rule Builder</span>
+                  </div>
+
+                  {/* Required Classes Selection */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[10px] uppercase text-white/60 block">
+                      Required Classes (Must be detected)
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {["nipple", "vagina", "penis", "anus", "make_love"].map((cls) => {
+                        const isReq = customRequiredClasses.includes(cls);
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() => handleToggleCustomClass(cls, true)}
+                            className={`px-3 py-1.5 rounded-xl font-mono text-xs border transition ${
+                              isReq
+                                ? "bg-purple-500/20 border-purple-400 text-purple-200 font-bold"
+                                : "bg-white/5 border-white/10 text-white/50 hover:text-white"
+                            }`}
+                          >
+                            + {cls}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Excluded Classes Selection */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[10px] uppercase text-white/60 block">
+                      Excluded Classes (Must NOT be detected)
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {["nipple", "vagina", "penis", "anus", "make_love"].map((cls) => {
+                        const isEx = customExcludedClasses.includes(cls);
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() => handleToggleCustomClass(cls, false)}
+                            className={`px-3 py-1.5 rounded-xl font-mono text-xs border transition ${
+                              isEx
+                                ? "bg-red-500/20 border-red-400 text-red-200 font-bold"
+                                : "bg-white/5 border-white/10 text-white/50 hover:text-white"
+                            }`}
+                          >
+                            ✕ {cls}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Match Mode Selection */}
+                  <div className="space-y-1.5">
+                    <span className="font-mono text-[10px] uppercase text-white/60 block">Match Mode</span>
+                    <div className="flex gap-2 flex-wrap">
+                      {[
+                        { id: "exact" as const, label: "Exact Match (Only required classes present)" },
+                        { id: "contains_all" as const, label: "Contains All Required" },
+                        { id: "contains_any" as const, label: "Contains Any Required" },
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => setCustomMatchMode(mode.id)}
+                          className={`px-3 py-1.5 rounded-xl font-mono text-xs border transition ${
+                            customMatchMode === mode.id
+                              ? "bg-amber-400/20 border-amber-400 text-amber-200 font-bold"
+                              : "bg-white/5 border-white/10 text-white/50 hover:text-white"
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Source Scope & Subfolder Filter */}
+              <div className="p-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-mono text-[11px] uppercase tracking-wider text-white/60 font-semibold block">
+                      2. Source Scan Scope & Subfolder Filter
+                    </label>
+                    <Badge variant="default" className="font-mono text-[9px] text-white/50">
+                      {sortScopeMode === "root_only" ? "Root Folder Only" : sortScopeMode === "all_subfolders" ? "Recursive" : "Specific Subfolder"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--text-tertiary)]">
+                    Choose whether to scan only unorganized images in the top-level <code className="text-amber-300">images/</code> folder (skipping existing subfolders) or scan all subfolders.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    {[
+                      {
+                        id: "root_only" as const,
+                        label: "Root Folder Only",
+                        desc: "Skips all existing subfolders",
+                        icon: "📁",
+                      },
+                      {
+                        id: "all_subfolders" as const,
+                        label: "All Subfolders",
+                        desc: "Scans entire images tree recursively",
+                        icon: "🗂️",
+                      },
+                      {
+                        id: "specific_subfolder" as const,
+                        label: "Specific Subfolder",
+                        desc: "Target one specific directory",
+                        icon: "📂",
+                      },
+                    ].map((mode) => {
+                      const isSelected = sortScopeMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => setSortScopeMode(mode.id)}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                            isSelected
+                              ? "bg-amber-400/15 border-amber-400 text-white font-semibold shadow-sm"
+                              : "bg-surface-2/60 border-white/[0.08] hover:border-white/20 text-white/70 hover:text-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span>{mode.icon}</span>
+                            <span className="text-xs">{mode.label}</span>
+                          </div>
+                          <span className="text-[10px] text-white/40 mt-1 font-mono">{mode.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {sortScopeMode === "specific_subfolder" && (
+                    <div className="pt-2 space-y-1 animate-[rv-fade-in_0.2s_ease-out]">
+                      <span className="font-mono text-[10px] uppercase text-white/50 block">Source Subfolder Relative Path</span>
+                      <Input
+                        value={sortSourceSubfolder}
+                        onChange={(e) => setSortSourceSubfolder(e.target.value)}
+                        placeholder="e.g. raw_imports or unorganized"
+                        className="bg-black/40 border-white/15 focus:border-amber-400 font-mono text-xs"
+                      />
+                      <span className="text-[10px] font-mono text-white/40 block">
+                        Will scan: <code className="text-amber-300">refvault_media/images/{sortSourceSubfolder.trim() || "<subfolder>"}/</code>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Target Folder Name Input & Path Preview */}
+              <div className="p-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] space-y-3">
+                <div className="space-y-1.5">
+                  <label className="font-mono text-[11px] uppercase tracking-wider text-white/60 font-semibold block">
+                    3. Destination Subfolder Name
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={sortFolderName}
+                      onChange={(e) => setSortFolderName(e.target.value.replace(/[^a-zA-Z0-9_\- ]/g, "_"))}
+                      placeholder="e.g. breast_only"
+                      disabled={isSortingMedia}
+                      className="bg-black/40 border-white/15 focus:border-amber-400 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-white/50 pt-1">
+                    <span className="text-amber-400 font-semibold">Target Path:</span>
+                    <span className="text-white bg-black/40 px-2 py-0.5 rounded border border-white/10">
+                      refvault_media/images/{sortFolderName.trim() || "<folder_name>"}/
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Button & Feedback */}
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={!videoLibraryPath || isSortingMedia || !sortFolderName.trim()}
+                  onClick={handleRunSortMedia}
+                  className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/10 px-5"
+                >
+                  {isSortingMedia ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-black" />
+                      <span>Scanning & Sorting Images...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4 text-black" />
+                      <span>Scan & Sort Images into "{sortFolderName.trim() || "subfolder"}"</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {/* Live Sorting Progress Box */}
+              {isSortingMedia && (
+                <div className="rounded-2xl border border-amber-500/40 bg-amber-950/20 p-4 space-y-3 shadow-xl animate-[rv-fade-in_0.2s_ease-out]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <Loader2 className="h-4 w-4 text-amber-400 animate-spin shrink-0" />
+                      <span className="text-xs font-semibold text-amber-200">
+                        Running EraX AI classification on library images...
+                      </span>
+                    </div>
+                    <Badge variant="accent" className="text-[10px] font-mono bg-amber-400/20 text-amber-300">
+                      Processing
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] font-mono text-white/50">
+                    Inspecting anatomical classes and moving matching files into <code className="text-amber-300">refvault_media/images/{sortFolderName.trim()}/</code>...
+                  </p>
+                </div>
+              )}
+
+              {/* Result Summary Card */}
+              {!isSortingMedia && sortResultSummary && (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-3 animate-[rv-fade-in_0.2s_ease-out]">
+                  <Check className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold text-white text-sm">Media Sorting Complete</p>
+                    <p className="text-amber-200/90 font-mono text-[11px] leading-relaxed">{sortResultSummary}</p>
+                    {sortProgress && sortProgress.movedCount > 0 && (
+                      <div className="pt-2 flex items-center gap-2 font-mono text-[10px] text-white/60">
+                        <span>✓ Scanned: <strong>{sortProgress.totalScanned}</strong></span>
+                        <span>• Matched: <strong className="text-amber-300">{sortProgress.matchedCount}</strong></span>
+                        <span>• Moved: <strong className="text-emerald-400">{sortProgress.movedCount}</strong></span>
+                        <span>• Folder: <code className="text-cyan-300">{sortProgress.targetRelativeDir}</code></span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

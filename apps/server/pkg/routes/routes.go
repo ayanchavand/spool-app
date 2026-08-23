@@ -942,24 +942,51 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 						database.Exec("DELETE FROM videos WHERE relative_path = ?", filepath.ToSlash(parentRel))
 					}
 				} else {
-					_ = os.RemoveAll(targetPath)
-					_ = services.RemoveSidecar(targetPath)
-					if !services.IsCensoredFile(targetPath) {
-						// If original was deleted, also clean up companion censored copy if present
-						censoredPath := services.GetCensoredOutputPath(targetPath)
-						_ = os.Remove(censoredPath)
-						services.PurgeCensoredSidecar(censoredPath)
-						if database, err := db.GetVaultDb(canonicalRoot); err == nil {
-							censoredRel := services.GetCensoredOutputPath(req.MediaRelativePath)
-							database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(censoredRel))
-						}
-					}
+					origRel := services.GetOriginalMediaPath(req.MediaRelativePath)
+					origAbs := filepath.Join(canonicalRoot, origRel)
+
+					censoredRel := services.GetCensoredOutputPath(origRel)
+					censoredAbs := filepath.Join(canonicalRoot, censoredRel)
+
+					// 1. Delete original file & its sidecar
+					_ = os.Remove(origAbs)
+					_ = services.RemoveSidecar(origAbs)
+
+					// 2. Delete companion censored copy & any legacy sidecars
+					_ = os.Remove(censoredAbs)
+					services.PurgeCensoredSidecar(censoredAbs)
+					_ = services.RemoveSidecar(censoredAbs)
+
+					// 3. Clean up database records for both original and censored copy
 					if database, err := db.GetVaultDb(canonicalRoot); err == nil {
-						database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(req.MediaRelativePath))
+						database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path = ?",
+							filepath.ToSlash(origRel),
+							filepath.ToSlash(censoredRel),
+						)
 					}
 				}
 
 				sendJSON(w, http.StatusOK, models.DeleteMediaResponse{Success: true})
+			})
+
+			// POST /api/media/rebuild-sidecars
+			r.Post("/rebuild-sidecars", func(w http.ResponseWriter, r *http.Request) {
+				var req models.RebuildSidecarsRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				res, err := services.ResetAndRepopulateSidecars(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "REBUILD_SIDECARS_FAILED", err.Error(), "")
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
 			})
 
 			// POST /api/media/categorize
@@ -1879,6 +1906,26 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				res, err := services.PurgeAllCensoredCopies(canonicalRoot)
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "PURGE_CENSORED_FAILED", err.Error(), "")
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
+			})
+
+			// POST /api/censor/sort
+			r.Post("/sort", func(w http.ResponseWriter, r *http.Request) {
+				var req models.SortMediaByAspectsRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_SORT_REQUEST", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				res, err := services.SortMediaByAspects(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "SORT_MEDIA_FAILED", err.Error(), "")
 					return
 				}
 				sendJSON(w, http.StatusOK, res)

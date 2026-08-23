@@ -7,13 +7,14 @@ import { Input } from '../../../components/ui/Input';
 import { Textarea } from '../../../components/ui/Textarea';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
-import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff, Shield } from 'lucide-react';
+import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff, Shield, X, User, Check } from 'lucide-react';
 
 interface MetadataPanelProps {
   rootPath: string;
   video: VideoDetailType;
   selectedMediaPath: string;
   globalTags: string[];
+  globalArtists?: string[];
   onUpdateVideoDetail(updatedVideo: VideoDetailType): void;
   onDeleteVideo(): void;
   onSelectMainVideo(): void;
@@ -21,6 +22,8 @@ interface MetadataPanelProps {
   onCensorClip?: () => void;
   isCensoringClip?: boolean;
   censorProgress?: CensorVideoProgress | null;
+  className?: string;
+  onClose?: () => void;
 }
 
 function extractTags(metadata?: JsonObject): string[] {
@@ -31,11 +34,182 @@ function extractTags(metadata?: JsonObject): string[] {
   return [];
 }
 
+// ─── Google Maps Style Artist Autocomplete ─────────────────────────────────────
+
+interface ArtistAutocompleteProps {
+  value: string;
+  onChange: (value: string) => void;
+  suggestions: string[];
+  label?: string;
+  placeholder?: string;
+}
+
+function ArtistAutocomplete({
+  value,
+  onChange,
+  suggestions,
+  label = 'Artist / Creator',
+  placeholder = 'Director, Animator, Studio...',
+}: ArtistAutocompleteProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filteredSuggestions = useMemo(() => {
+    const q = value.toLowerCase().trim();
+    if (!q) return suggestions;
+    return suggestions.filter((s) => s.toLowerCase().includes(q));
+  }, [suggestions, value]);
+
+  // Click outside to close dropdown
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelect = (artistName: string) => {
+    onChange(artistName);
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        setIsOpen(true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        prev < filteredSuggestions.length - 1 ? prev + 1 : 0
+      );
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        prev > 0 ? prev - 1 : filteredSuggestions.length - 1
+      );
+    } else if (e.key === 'Enter') {
+      if (highlightedIndex >= 0 && highlightedIndex < filteredSuggestions.length) {
+        e.preventDefault();
+        const selected = filteredSuggestions[highlightedIndex];
+        if (selected) {
+          handleSelect(selected);
+        }
+      } else {
+        setIsOpen(false);
+      }
+    } else if (e.key === 'Escape') {
+      setIsOpen(false);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="space-y-1 relative">
+      {label && <label className="rv-label">{label}</label>}
+      <div className="relative">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none">
+          <User className="h-4 w-4" />
+        </div>
+        <input
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setIsOpen(true);
+            setHighlightedIndex(-1);
+          }}
+          onFocus={() => setIsOpen(true)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          className="rv-input w-full pl-9 pr-8"
+          role="combobox"
+          aria-expanded={isOpen && filteredSuggestions.length > 0}
+          aria-autocomplete="list"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              inputRef.current?.focus();
+            }}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+            title="Clear artist"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Google Maps Style Suggestions Dropdown */}
+      {isOpen && filteredSuggestions.length > 0 && (
+        <div
+          className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-xl bg-[var(--surface-3)] border border-[var(--border-default)] shadow-2xl backdrop-blur-xl py-1 text-xs animate-[rv-fade-in_0.15s_ease-out]"
+          role="listbox"
+        >
+          <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-ghost)] border-b border-[var(--border-subtle)] mb-1">
+            Existing Artists in Vault ({filteredSuggestions.length})
+          </div>
+          {filteredSuggestions.map((item, idx) => {
+            const isHighlighted = idx === highlightedIndex;
+            const isExactMatch = item.toLowerCase() === value.toLowerCase();
+            return (
+              <div
+                key={item}
+                role="option"
+                aria-selected={isExactMatch}
+                onClick={() => handleSelect(item)}
+                onMouseEnter={() => setHighlightedIndex(idx)}
+                className={`px-3 py-2 cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                  isHighlighted
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)]'
+                    : isExactMatch
+                    ? 'bg-[var(--accent-muted)] text-[var(--accent)] font-semibold'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--surface-4)]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`h-6 w-6 rounded-full flex items-center justify-center shrink-0 ${
+                      isHighlighted
+                        ? 'bg-black/20 text-current'
+                        : 'bg-[var(--surface-2)] text-[var(--accent)]'
+                    }`}
+                  >
+                    <User className="h-3 w-3" />
+                  </div>
+                  <span className="font-medium truncate">{item}</span>
+                </div>
+                {isExactMatch && !isHighlighted && (
+                  <span className="text-[10px] font-mono text-[var(--accent)] px-1.5 py-0.5 rounded bg-[var(--surface-2)]">
+                    Selected
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MetadataPanel({
   rootPath,
   video,
   selectedMediaPath,
   globalTags,
+  globalArtists,
   onUpdateVideoDetail,
   onDeleteVideo,
   onSelectMainVideo,
@@ -43,6 +217,8 @@ export function MetadataPanel({
   onCensorClip,
   isCensoringClip,
   censorProgress,
+  className = '',
+  onClose,
 }: MetadataPanelProps) {
   const isMainVideo = selectedMediaPath === video.mainVideoPath;
 
@@ -85,6 +261,24 @@ export function MetadataPanel({
   const tagSuggestions = useMemo(() => {
     return Array.from(new Set([...allLibraryTags, ...globalTags])).sort();
   }, [allLibraryTags, globalTags]);
+
+  // Suggestions for Artist Autocomplete
+  const allLibraryArtists = useMemo(() => {
+    const set = new Set<string>();
+    if (typeof video.metadata?.artist === 'string' && video.metadata.artist.trim()) {
+      set.add(video.metadata.artist.trim());
+    }
+    video.clips.forEach((c) => {
+      const a = c.metadata?.artist;
+      if (typeof a === 'string' && a.trim()) {
+        set.add(a.trim());
+      }
+    });
+    (globalArtists || []).forEach((a) => {
+      if (typeof a === 'string' && a.trim()) set.add(a.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [video, globalArtists]);
 
   // Initialize state when target video/clip changes
   useEffect(() => {
@@ -257,39 +451,53 @@ export function MetadataPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)]">
+    <div className={`flex flex-col gap-4 p-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] ${className}`}>
       {/* Header & Status Indicator */}
       <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-3">
-        <div>
+        <div className="min-w-0 flex-1 pr-2">
           <span className="font-mono text-[0.62rem] uppercase tracking-widest text-[var(--color-accent)] font-semibold">
             {isMainVideo ? 'Video Metadata' : `Clip Metadata (${activeClip?.mediaPath.split('/').pop()})`}
           </span>
-          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate max-w-[200px]">
+          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
             {isMainVideo
               ? (typeof video.metadata?.title === 'string' ? video.metadata.title : video.relativePath.split('/').pop())
               : 'Clip Details'}
           </h3>
         </div>
 
-        {/* Auto-save Status Pill */}
-        <div className="flex items-center gap-1.5 font-mono text-[0.68rem]">
-          {saveStatus === 'saving' && (
-            <span className="inline-flex items-center gap-1 text-[var(--color-accent)]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Saving...</span>
-            </span>
-          )}
-          {saveStatus === 'saved' && (
-            <span className="inline-flex items-center gap-1 text-[var(--color-success)]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Auto-saved ✓</span>
-            </span>
-          )}
-          {saveStatus === 'error' && (
-            <span className="inline-flex items-center gap-1 text-[var(--color-danger)]">
-              <AlertCircle className="h-3.5 w-3.5" />
-              <span>Error saving</span>
-            </span>
+        {/* Auto-save Status Pill & Close Button */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 font-mono text-[0.68rem]">
+            {saveStatus === 'saving' && (
+              <span className="inline-flex items-center gap-1 text-[var(--color-accent)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Saving...</span>
+              </span>
+            )}
+            {saveStatus === 'saved' && (
+              <span className="inline-flex items-center gap-1 text-[var(--color-success)]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Auto-saved ✓</span>
+              </span>
+            )}
+            {saveStatus === 'error' && (
+              <span className="inline-flex items-center gap-1 text-[var(--color-danger)]">
+                <AlertCircle className="h-3.5 w-3.5" />
+                <span>Error saving</span>
+              </span>
+            )}
+          </div>
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer"
+              title="Close panel"
+              aria-label="Close panel"
+            >
+              <X className="h-4 w-4" />
+            </button>
           )}
         </div>
       </div>
@@ -339,16 +547,15 @@ export function MetadataPanel({
           label="Tags"
         />
 
-        {/* Artist (Video Level Only) */}
+        {/* Artist / Creator with Google Maps Style Autocomplete Dropdown (Video Level Only) */}
         {isMainVideo && (
-          <Input
-            label="Artist / Creator"
+          <ArtistAutocomplete
             value={artist}
-            onChange={(e) => {
-              setArtist(e.target.value);
-              triggerAutoSave(tags, e.target.value, notes, rating, structuredFields);
+            onChange={(newArtist) => {
+              setArtist(newArtist);
+              triggerAutoSave(tags, newArtist, notes, rating, structuredFields);
             }}
-            placeholder="Director, Animator, Studio..."
+            suggestions={allLibraryArtists}
           />
         )}
 

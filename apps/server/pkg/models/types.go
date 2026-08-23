@@ -574,7 +574,55 @@ type SampleVideoCensorResponse struct {
 	Samples     []VideoSampleFrame `json:"samples"`
 }
 
+type SortMediaByAspectsRequest struct {
+	RootPath           string   `json:"rootPath"`
+	FolderName         string   `json:"folderName"`
+	Preset             string   `json:"preset,omitempty"`
+	RequiredClasses    []string `json:"requiredClasses,omitempty"`
+	ExcludedClasses    []string `json:"excludedClasses,omitempty"`
+	MatchMode          string   `json:"matchMode,omitempty"`
+	MediaRelativePaths []string `json:"mediaRelativePaths,omitempty"`
+	ConfThreshold      *float64 `json:"confThreshold,omitempty"`
+	IncludeSubfolders  *bool    `json:"includeSubfolders,omitempty"`
+	SourceSubfolder    string   `json:"sourceSubfolder,omitempty"`
+}
 
+type SortMediaByAspectsResponse struct {
+	Success           bool     `json:"success"`
+	TotalScanned      int      `json:"totalScanned"`
+	MatchedCount      int      `json:"matchedCount"`
+	MovedCount        int      `json:"movedCount"`
+	TargetFolder      string   `json:"targetFolder"`
+	TargetRelativeDir string   `json:"targetRelativeDir"`
+	MovedFiles        []string `json:"movedFiles,omitempty"`
+	ElapsedMs         float64  `json:"elapsedMs"`
+}
 
+type ClassifyImageItem struct {
+	Path            string                   `json:"path"`
+	Success         bool                     `json:"success"`
+	Classes         []string                 `json:"classes"`
+	DetectionsCount int                      `json:"detectionsCount"`
+	Detections      []map[string]interface{} `json:"detections,omitempty"`
+	ElapsedSec      float64                  `json:"elapsedSec,omitempty"`
+	Error           string                   `json:"error,omitempty"`
+}
 
+type ClassifyResponse struct {
+	Success    bool                `json:"success"`
+	TotalCount int                 `json:"totalCount"`
+	ElapsedMs  float64             `json:"elapsedMs"`
+	Items      []ClassifyImageItem `json:"items"`
+}
+
+type RebuildSidecarsRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type RebuildSidecarsResponse struct {
+	Success          bool    `json:"success"`
+	PurgedCount      int     `json:"purgedCount"`
+	RepopulatedCount int     `json:"repopulatedCount"`
+	ElapsedMs        float64 `json:"elapsedMs"`
+}
 

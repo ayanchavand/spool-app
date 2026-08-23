@@ -59,6 +59,10 @@ import type {
   CensorVideoProgress,
   SampleVideoCensorRequest,
   SampleVideoCensorResponse,
+  SortMediaByAspectsRequest,
+  SortMediaByAspectsResponse,
+  RebuildSidecarsRequest,
+  RebuildSidecarsResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -801,12 +805,35 @@ export async function sampleVideoCensor(
   return payload as SampleVideoCensorResponse;
 }
 
+export async function sortMediaByAspects(
+  request: SortMediaByAspectsRequest
+): Promise<SortMediaByAspectsResponse> {
+  const response = await fetch("/api/censor/sort", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to sort media by aspects.");
+  }
+  return payload as SortMediaByAspectsResponse;
+}
 
-
-
-
-
-
-
-
+export async function rebuildSidecars(
+  request: RebuildSidecarsRequest
+): Promise<RebuildSidecarsResponse> {
+  const response = await fetch("/api/media/rebuild-sidecars", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to rebuild sidecar metadata files.");
+  }
+  return payload as RebuildSidecarsResponse;
+}
 

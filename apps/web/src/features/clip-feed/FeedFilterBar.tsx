@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from "react";
-import { Star, Filter, X } from "lucide-react";
+import { Star, Filter, X, Folder } from "lucide-react";
 import type { FeedMediaType } from "./types";
 
 interface Counts {
@@ -9,6 +9,7 @@ interface Counts {
   image: number;
   gif: number;
   favorites: number;
+  uncategorized?: number;
 }
 
 interface FeedFilterBarProps {
@@ -121,8 +122,8 @@ export function FeedFilterBar({
         </div>
       </div>
 
-      {/* Tag filter pills */}
-      {allTags.length > 0 && (
+      {/* Folder filter pills */}
+      {(allTags.length > 0 || (counts.uncategorized !== undefined && counts.uncategorized > 0)) && (
         <div className="relative">
           {/* Left fade */}
           {canScrollLeft && (
@@ -137,11 +138,11 @@ export function FeedFilterBar({
             ref={tagBarRef}
             className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-none"
             role="group"
-            aria-label="Filter by tag"
+            aria-label="Filter by folder category"
           >
             <span className="text-[0.65rem] font-mono text-white/40 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Filter className="h-3 w-3" aria-hidden="true" />
-              Tags:
+              <Folder className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+              Folders:
             </span>
 
             <button
@@ -149,25 +150,47 @@ export function FeedFilterBar({
               aria-pressed={selectedTag === null}
               className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
                 selectedTag === null
-                  ? "bg-amber-400 text-black font-semibold"
+                  ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
                   : "bg-white/[0.05] text-white/60 hover:bg-white/[0.1] hover:text-white"
               }`}
             >
               All
             </button>
 
-            {allTags.map((tag) => (
+            {/* Uncategorized (Root Folder) */}
+            {(counts.uncategorized === undefined || counts.uncategorized > 0) && (
               <button
-                key={tag}
-                onClick={() => { setSelectedTag(selectedTag === tag ? null : tag); onResetVisibleLimit(); }}
-                aria-pressed={selectedTag === tag}
-                className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
-                  selectedTag === tag
-                    ? "bg-amber-400 text-black font-semibold"
+                onClick={() => {
+                  setSelectedTag(selectedTag === "Uncategorized" ? null : "Uncategorized");
+                  onResetVisibleLimit();
+                }}
+                aria-pressed={selectedTag === "Uncategorized"}
+                className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
+                  selectedTag === "Uncategorized"
+                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
+                    : "bg-white/[0.05] text-amber-300/90 hover:bg-white/[0.1] hover:text-amber-200 border border-amber-400/20"
+                }`}
+                title="Show files located directly in the root folder (not organized into any subfolder)"
+              >
+                <span>📂 Uncategorized</span>
+                {counts.uncategorized !== undefined && (
+                  <span className="opacity-70 text-[0.6rem]">({counts.uncategorized})</span>
+                )}
+              </button>
+            )}
+
+            {allTags.map((folder) => (
+              <button
+                key={folder}
+                onClick={() => { setSelectedTag(selectedTag === folder ? null : folder); onResetVisibleLimit(); }}
+                aria-pressed={selectedTag === folder}
+                className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
+                  selectedTag === folder
+                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
                     : "bg-white/[0.05] text-white/60 hover:bg-white/[0.1] hover:text-white"
                 }`}
               >
-                #{tag}
+                <span>{folder}</span>
               </button>
             ))}
           </div>
@@ -203,8 +226,9 @@ export function FeedFilterBar({
 
           {selectedTag && (
             <span className="flex items-center gap-1 rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[0.7rem]">
-              Tag: #{selectedTag}
-              <button onClick={() => setSelectedTag(null)} aria-label={`Remove tag filter ${selectedTag}`} className="hover:text-white ml-0.5">
+              <Folder className="h-3 w-3 text-amber-400" />
+              Folder: {selectedTag === "Uncategorized" ? "Uncategorized (Root Folder)" : selectedTag}
+              <button onClick={() => setSelectedTag(null)} aria-label={`Remove folder filter ${selectedTag}`} className="hover:text-white ml-0.5">
                 <X className="h-3 w-3" />
               </button>
             </span>

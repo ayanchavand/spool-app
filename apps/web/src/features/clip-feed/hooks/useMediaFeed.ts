@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { scanMedia, scanLibrary, ApiError } from "../../../lib/api";
 import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
-import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache } from "../utils";
+import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache, extractFolderCategories } from "../utils";
 
 export const INITIAL_BATCH_SIZE = 60;
 export const BATCH_INCREMENT = 36;
@@ -270,14 +270,17 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   // Total number of censored items in library
   const censoredCount = useMemo(() => items.filter(isCensoredMediaItem).length, [items]);
 
-  // All unique tags across items (filtered by onlyCensored mode)
+  // All unique folder categories across items (filtered by onlyCensored mode)
   const allTags = useMemo(() => {
     const baseItems = onlyCensored
       ? items.filter(isCensoredMediaItem)
       : items.filter((item) => !isCensoredMediaItem(item));
     const set = new Set<string>();
-    baseItems.forEach((item) => item.tags.forEach((t) => set.add(t)));
-    return Array.from(set).sort();
+    baseItems.forEach((item) => {
+      const folders = extractFolderCategories(item.mediaPath);
+      folders.forEach((f) => set.add(f));
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [items, onlyCensored]);
 
   // Counts per type (filtered by onlyCensored mode)
@@ -285,10 +288,12 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     const baseItems = onlyCensored
       ? items.filter(isCensoredMediaItem)
       : items.filter((item) => !isCensoredMediaItem(item));
-    const c = { all: baseItems.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0 };
+    const c = { all: baseItems.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0, uncategorized: 0 };
     baseItems.forEach((item) => {
       if (item.mediaType in c) c[item.mediaType as keyof typeof c]++;
       if (favorites.has(item.id)) c.favorites++;
+      const folders = extractFolderCategories(item.mediaPath);
+      if (folders.length === 0) c.uncategorized++;
     });
     return c;
   }, [items, favorites, onlyCensored]);
@@ -303,7 +308,14 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       }
       if (onlyFavorites && !favorites.has(item.id)) return false;
       if (filterType !== "all" && item.mediaType !== filterType) return false;
-      if (selectedTag && !item.tags.includes(selectedTag)) return false;
+      if (selectedTag) {
+        const folders = extractFolderCategories(item.mediaPath);
+        if (selectedTag === "Uncategorized" || selectedTag === "__uncategorized__") {
+          if (folders.length > 0) return false;
+        } else {
+          if (!folders.includes(selectedTag)) return false;
+        }
+      }
       if (debouncedSearchQuery.trim()) {
         const q = debouncedSearchQuery.toLowerCase();
         const matchesTitle = item.title.toLowerCase().includes(q);

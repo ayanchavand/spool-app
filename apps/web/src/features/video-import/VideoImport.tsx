@@ -337,31 +337,29 @@ export function VideoImport({
   }, [files]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full relative p-4">
+    <div className="flex flex-col gap-5 max-w-5xl mx-auto w-full relative p-4">
       {/* Header bar */}
-      <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between border-white/10 shadow-xl">
+      <div className="flex flex-col gap-4 p-4 sm:p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0 shadow-[var(--shadow-glow-sm)]" />
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-bold">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent)] font-bold">
               03 · Add reference
             </p>
-            <p className="font-mono text-xs text-white/60 mt-0.5">
-              {importType === "video" ? "Import video reference" : "Import media asset directly"}
+            <p className="font-mono text-xs text-[var(--text-secondary)] mt-0.5">
+              {importType === "video" ? "Import video reference to vault" : "Import media asset directly"}
             </p>
           </div>
         </div>
 
         {/* Type Toggle */}
-        <div className="flex bg-surface-2 p-1 rounded-lg border border-white/10">
+        <div className="flex bg-[var(--surface-2)] p-1 rounded-xl border border-[var(--border-default)]">
           <Button
             type="button"
             variant={importType === "video" ? "primary" : "ghost"}
             size="sm"
             onClick={() => {
               setImportType("video");
-              setFiles([]);
-              setVideoPreviewUrl(null);
               setErrorMessage(null);
             }}
             className="font-mono text-xs"
@@ -374,8 +372,6 @@ export function VideoImport({
             size="sm"
             onClick={() => {
               setImportType("media");
-              setFiles([]);
-              setVideoPreviewUrl(null);
               setErrorMessage(null);
             }}
             className="font-mono text-xs"
@@ -383,20 +379,20 @@ export function VideoImport({
             Media Asset
           </Button>
         </div>
-      </Card>
+      </div>
 
       {errorMessage && (
-        <div className="flex items-center gap-2 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-mono">
-          <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+        <div className="rv-error-banner text-xs font-mono">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {/* Main Form */}
-      <form onSubmit={handleSubmit} className={importType === "video" ? "grid gap-6 md:grid-cols-[1fr_0.9fr]" : "flex flex-col gap-5 max-w-2xl mx-auto w-full"}>
+      <form onSubmit={handleSubmit} className={importType === "video" ? "grid gap-5 md:grid-cols-[1fr_0.9fr]" : "flex flex-col gap-5 max-w-2xl mx-auto w-full"}>
         {/* Left Side: Drag & Drop Zone */}
-        <div className="flex flex-col gap-3">
-          <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+        <div className="flex flex-col gap-2.5">
+          <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
             {importType === "video" ? "Reference Video File" : "Media Asset Files"}
           </label>
           <input
@@ -414,18 +410,18 @@ export function VideoImport({
             onDragLeave={onDragLeaveHandler}
             onDrop={onDropHandler}
             onClick={files.length === 0 && !isImporting ? handleAreaClick : undefined}
-            className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-3xl border-2 transition-all duration-300 backdrop-blur-xl ${
+            className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-2xl border-2 transition-all duration-200 backdrop-blur-xl ${
               files.length > 0 
-                ? "border-white/10 bg-white/[0.02]" 
-                : "border-dashed border-white/20 bg-white/[0.02] hover:border-amber-400/60 hover:bg-amber-500/5 hover:shadow-[0_0_30px_rgba(245,158,11,0.15)] cursor-pointer"
-            } ${isDragOver ? "border-amber-400 bg-amber-500/10 scale-[0.99] shadow-[0_0_40px_rgba(245,158,11,0.3)] animate-pulse" : ""}`}
+                ? "border-[var(--border-default)] bg-[var(--surface-1)]" 
+                : "border-dashed border-[var(--border-default)] bg-[var(--surface-1)] hover:border-[var(--accent)] hover:bg-[var(--accent-muted)] hover:shadow-[var(--shadow-glow-sm)] cursor-pointer"
+            } ${isDragOver ? "border-[var(--accent)] bg-[var(--accent-muted)] scale-[0.99] shadow-[var(--shadow-glow-md)]" : ""}`}
           >
             {files.length > 0 ? (
-              <div className="w-full h-full flex flex-col p-4 gap-4">
+              <div className="w-full h-full flex flex-col p-4 gap-3">
                 {files.length === 1 ? (
                   <>
                     {videoPreviewUrl ? (
-                      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
+                      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[var(--border-default)] flex items-center justify-center">
                         {isImageOrGif ? (
                           <img
                             src={videoPreviewUrl}
@@ -443,20 +439,21 @@ export function VideoImport({
                           type="button"
                           onClick={handleClearVideo}
                           disabled={isImporting}
-                          className="absolute top-3 right-3 rounded-full bg-black/70 hover:bg-black p-2 text-white/70 hover:text-white transition"
+                          className="absolute top-2.5 right-2.5 rounded-full bg-black/75 hover:bg-black p-1.5 text-white/70 hover:text-white transition cursor-pointer"
                           title="Remove preview"
+                          aria-label="Remove preview"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (
                       <div className="aspect-video w-full flex items-center justify-center bg-black/40 rounded-xl">
-                        <span className="font-mono text-xs text-white/40">Loading preview…</span>
+                        <span className="font-mono text-xs text-[var(--text-ghost)]">Loading preview…</span>
                       </div>
                     )}
-                    <div className="flex flex-col gap-1 border-t border-white/10 pt-3">
-                      <p className="truncate font-semibold text-white text-sm">{files[0]!.name}</p>
-                      <div className="flex justify-between font-mono text-xs text-white/40">
+                    <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-2.5">
+                      <p className="truncate font-semibold text-[var(--text-primary)] text-sm">{files[0]!.name}</p>
+                      <div className="flex justify-between font-mono text-xs text-[var(--text-tertiary)]">
                         <span>{formattedFileSize}</span>
                         <span>{files[0]!.type || "file"}</span>
                       </div>
@@ -464,24 +461,24 @@ export function VideoImport({
                   </>
                 ) : (
                   <div className="flex flex-col flex-1 w-full min-h-[250px] max-h-[400px]">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-3">
-                      <span className="text-xs font-mono text-white/50 uppercase tracking-wider">
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2 mb-3">
+                      <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">
                         Selected Files ({files.length})
                       </span>
                       <div className="flex items-center gap-2">
                         <Button type="button" variant="ghost" size="sm" onClick={handleAreaClick} disabled={isImporting}>
                           <Plus className="w-3.5 h-3.5 mr-1" /> Add
                         </Button>
-                        <Button type="button" variant="ghost" size="sm" onClick={handleClearVideo} disabled={isImporting} className="text-red-400">
+                        <Button type="button" variant="ghost" size="sm" onClick={handleClearVideo} disabled={isImporting} className="text-rose-400">
                           Clear
                         </Button>
                       </div>
                     </div>
-                    <div className="flex flex-col gap-2 overflow-y-auto pr-1 flex-1">
+                    <div className="flex flex-col gap-1.5 overflow-y-auto pr-1 flex-1">
                       {files.map((f, idx) => (
                         <div
                           key={`${f.name}-${idx}`}
-                          className="flex items-center justify-between rounded-xl border border-white/10 bg-surface-1 px-3 py-2 text-xs font-mono text-white/80"
+                          className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-3 py-2 text-xs font-mono text-[var(--text-primary)]"
                         >
                           <span className="truncate flex-1 mr-2">{f.name}</span>
                           <button
@@ -491,7 +488,8 @@ export function VideoImport({
                               e.stopPropagation();
                               handleRemoveFileAtIndex(idx);
                             }}
-                            className="text-white/40 hover:text-red-400 p-1"
+                            className="text-[var(--text-tertiary)] hover:text-rose-400 p-1 cursor-pointer"
+                            aria-label={`Remove ${f.name}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -503,14 +501,14 @@ export function VideoImport({
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3 p-8 text-center pointer-events-none">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                  <UploadCloud className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-[var(--accent-muted)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent)]">
+                  <UploadCloud className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">
                     Drag and drop reference files here
                   </p>
-                  <p className="text-xs text-white/40 font-mono">
+                  <p className="text-xs text-[var(--text-tertiary)] font-mono">
                     or click to browse local files
                   </p>
                 </div>
@@ -521,43 +519,43 @@ export function VideoImport({
 
         {/* Right Side: Metadata Form for Video References */}
         {importType === "video" ? (
-          <Card className="p-6 flex flex-col gap-5 border-white/10">
-            <div className="space-y-1">
-              <h3 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
+          <div className="p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] flex flex-col gap-4">
+            <div className="space-y-0.5">
+              <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold">
                 Metadata Details
               </h3>
-              <p className="text-xs font-mono text-white/40">
+              <p className="text-xs text-[var(--text-tertiary)]">
                 Vault folders and metadata.json are created automatically.
               </p>
             </div>
 
-            <div className="space-y-4 flex-1">
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
-                  Title <span className="text-amber-400">*</span>
+            <div className="space-y-3.5 flex-1">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                  Title <span className="text-[var(--accent)]">*</span>
                 </label>
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Reference title..."
+                  placeholder="Reference title…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Artist / Studio
                 </label>
                 <Input
                   value={artist}
                   onChange={(e) => setArtist(e.target.value)}
-                  placeholder="Creator..."
+                  placeholder="Creator / Studio…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Rating
                 </label>
                 <StarRating
@@ -569,8 +567,8 @@ export function VideoImport({
 
               {/* Custom Structured Fields */}
               {configuredVideoFields.map((field) => (
-                <div key={field.name} className="space-y-1.5">
-                  <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+                <div key={field.name} className="space-y-1">
+                  <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                     {field.name}
                   </label>
                   {field.isMulti ? (
@@ -589,10 +587,10 @@ export function VideoImport({
                                 : [...current, val];
                               setStructuredFields({ ...structuredFields, [field.name]: next });
                             }}
-                            className={`rounded-full border px-3 py-1 text-xs font-mono transition ${
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-mono transition cursor-pointer ${
                               isSelected
-                                ? "border-amber-400 bg-amber-500/20 text-amber-300 font-bold"
-                                : "border-white/10 bg-surface-2 text-white/60 hover:text-white"
+                                ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] font-bold"
+                                : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             }`}
                           >
                             {val}
@@ -605,9 +603,9 @@ export function VideoImport({
                       value={structuredFields[field.name] as string ?? ""}
                       disabled={isImporting}
                       onChange={(e) => setStructuredFields({ ...structuredFields, [field.name]: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-surface-2 px-3 py-2 text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
+                      className="rv-input cursor-pointer"
                     >
-                      <option value="">Select {field.name}...</option>
+                      <option value="">Select {field.name}…</option>
                       {field.values.map((val) => (
                         <option key={val} value={val}>{val}</option>
                       ))}
@@ -616,27 +614,27 @@ export function VideoImport({
                 </div>
               ))}
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Tags (comma separated)
                 </label>
                 <Input
                   value={tagsInput}
                   onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="cinematic, lighting, animation..."
+                  placeholder="cinematic, lighting, animation…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Notes
                 </label>
                 <Textarea
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Observations and details..."
+                  placeholder="Observations and details…"
                   disabled={isImporting}
                 />
               </div>
@@ -646,28 +644,28 @@ export function VideoImport({
               type="submit"
               variant="primary"
               disabled={files.length === 0 || !title.trim() || isImporting}
-              className="w-full justify-center py-3 text-sm font-bold flex items-center gap-2"
+              className="w-full justify-center py-2.5 text-sm font-bold flex items-center gap-2"
             >
               {isImporting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Uploading ({uploadPercent}%)…</span>
                 </>
               ) : (
                 "Import Reference"
               )}
             </Button>
-          </Card>
+          </div>
         ) : (
           <Button
             type="submit"
             variant="primary"
             disabled={files.length === 0 || isImporting}
-            className="w-full justify-center py-3 text-sm font-bold mt-4 flex items-center gap-2"
+            className="w-full justify-center py-3 text-sm font-bold mt-2 flex items-center gap-2"
           >
             {isImporting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-black" />
+                <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Uploading Media ({uploadPercent}%)…</span>
               </>
             ) : (
@@ -679,13 +677,13 @@ export function VideoImport({
 
       {/* ── Import Progress Modal Overlay ────────────────────────────────── */}
       {isImporting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-[rv-fade-in_0.2s_ease-out_both]">
-          <div className="w-full max-w-md p-6 rounded-3xl border border-amber-400/40 bg-[#12141a] shadow-[0_0_60px_rgba(245,158,11,0.3)] flex flex-col gap-5">
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[var(--glass-blur-md)] animate-[rv-fade-in_0.2s_ease-out_both]">
+          <div className="w-full max-w-md p-6 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-4)] shadow-[var(--shadow-2xl)] flex flex-col gap-5 animate-[rv-scale-in_0.2s_var(--ease-spring)]">
             <div className="flex items-center gap-3.5">
-              <div className={`p-3 rounded-2xl border transition-all ${
+              <div className={`p-3 rounded-xl border transition-all ${
                 importStep === "done"
                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
-                  : "bg-amber-500/10 border-amber-500/30 text-amber-400"
+                  : "bg-[var(--accent-muted)] border-[var(--accent-border)] text-[var(--accent)]"
               }`}>
                 {importStep === "done" ? (
                   <CheckCircle className="w-6 h-6 text-emerald-400 animate-in zoom-in-75" />
@@ -694,16 +692,16 @@ export function VideoImport({
                 )}
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-bold text-white truncate">
+                <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
                   {importStep === "done"
                     ? "🎉 Successfully Added!"
                     : importType === "video"
                     ? `Importing "${title}"`
                     : `Uploading ${files.length > 1 ? `File ${uploadingFileIndex + 1}/${files.length}` : files[0]?.name}`}
                 </h3>
-                <p className="text-xs font-mono text-white/60 truncate mt-0.5">
-                  {importStep === "creating_folders" && "Creating vault folder & metadata..."}
-                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)...`)}
+                <p className="text-xs font-mono text-[var(--text-secondary)] truncate mt-0.5">
+                  {importStep === "creating_folders" && "Creating vault folder & metadata…"}
+                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)…`)}
                   {importStep === "done" && `${importType === "video" ? `Video "${title}"` : "Media files"} added to your vault library!`}
                 </p>
               </div>
@@ -712,19 +710,19 @@ export function VideoImport({
             {/* Progress Track */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-white/60">
-                  {importStep === "creating_folders" ? "Preparing..." : importStep === "done" ? "Added to Library ✓" : "Uploading"}
+                <span className="text-[var(--text-secondary)]">
+                  {importStep === "creating_folders" ? "Preparing…" : importStep === "done" ? "Added to Library ✓" : "Uploading"}
                 </span>
-                <span className={`font-bold text-sm ${importStep === "done" ? "text-emerald-400" : "text-amber-400"}`}>
+                <span className={`font-bold text-sm ${importStep === "done" ? "text-emerald-400" : "text-[var(--accent)]"}`}>
                   {uploadPercent}%
                 </span>
               </div>
-              <div className="w-full h-3 rounded-full bg-white/[0.08] overflow-hidden p-0.5 border border-white/10">
+              <div className="w-full h-2.5 rounded-full bg-[var(--surface-2)] overflow-hidden p-0.5 border border-[var(--border-default)]">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
                     importStep === "done"
-                      ? "bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_12px_rgba(16,185,129,0.8)]"
-                      : "bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.8)]"
+                      ? "bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.8)]"
+                      : "bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
                   }`}
                   style={{ width: `${Math.max(uploadPercent, importStep === "creating_folders" ? 12 : 5)}%` }}
                 />

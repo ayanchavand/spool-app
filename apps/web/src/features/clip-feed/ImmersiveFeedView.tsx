@@ -14,6 +14,7 @@ import {
   Maximize2,
   Film,
   Image as ImageIcon,
+  Trash2,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
@@ -29,6 +30,7 @@ interface ImmersiveFeedViewProps {
   onOpenLightbox: (item: FeedMediaItem) => void;
   onCopyPath: (path: string) => void;
   onSelectTag: (tag: string) => void;
+  onDeleteRequest?: (item: FeedMediaItem) => void;
 }
 
 export function ImmersiveFeedView({
@@ -42,6 +44,7 @@ export function ImmersiveFeedView({
   onOpenLightbox,
   onCopyPath,
   onSelectTag,
+  onDeleteRequest,
 }: ImmersiveFeedViewProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -79,6 +82,13 @@ export function ImmersiveFeedView({
     setTimeout(() => setShowPlaySplash(false), 700);
   }, [isPlaying]);
 
+  // Keep activeIndex within bounds if items are removed/deleted
+  useEffect(() => {
+    if (activeIndex >= items.length && items.length > 0) {
+      setActiveIndex(items.length - 1);
+    }
+  }, [items.length, activeIndex]);
+
   // Auto-play on item change
   useEffect(() => {
     if (videoRef.current) {
@@ -87,7 +97,7 @@ export function ImmersiveFeedView({
     }
   }, [activeIndex]);
 
-  // Keyboard navigation
+  // Keyboard navigation & shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const tag = document.activeElement?.tagName;
@@ -97,10 +107,14 @@ export function ImmersiveFeedView({
       else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); handlePrev(); }
       else if (e.key === " ") { e.preventDefault(); togglePlayPause(); }
       else if (e.key === "m") { e.preventDefault(); onToggleGlobalMute(); }
+      else if ((e.key === "Delete" || e.key === "Backspace") && currentItem && onDeleteRequest) {
+        e.preventDefault();
+        onDeleteRequest(currentItem);
+      }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleNext, handlePrev, togglePlayPause, onToggleGlobalMute]);
+  }, [handleNext, handlePrev, togglePlayPause, onToggleGlobalMute, currentItem, onDeleteRequest]);
 
   // Scroll to navigate
   const handleWheel = (e: React.WheelEvent) => {
@@ -242,7 +256,9 @@ export function ImmersiveFeedView({
         <div className="flex items-center gap-1 text-[10px] font-mono text-white/40 bg-black/40 backdrop-blur-xl px-3 py-1.5 rounded-full border border-white/10">
           <span>↑↓ or scroll</span>
           <span className="mx-1 text-white/20">·</span>
-          <span>Space to pause</span>
+          <span>Space pause</span>
+          <span className="mx-1 text-white/20">·</span>
+          <span className="text-rose-400/80">Del delete</span>
         </div>
       </div>
 
@@ -390,6 +406,21 @@ export function ImmersiveFeedView({
             </div>
             <span className="font-mono text-[9px] text-white/50">Copy</span>
           </button>
+
+          {/* Delete media */}
+          {onDeleteRequest && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onDeleteRequest(currentItem); }}
+              aria-label="Delete media (Del key)"
+              title="Delete media (Del / Backspace key)"
+              className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
+            >
+              <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/30 hover:border-rose-400 transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <span className="font-mono text-[9px] text-rose-300/60">Delete</span>
+            </button>
+          )}
         </div>
       </div>
 

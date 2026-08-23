@@ -15,7 +15,6 @@ import { FeedCard } from "./FeedCard";
 import { FeedSkeleton } from "./FeedSkeleton";
 import { ImmersiveFeedView } from "./ImmersiveFeedView";
 import { MediaLightbox } from "./MediaLightbox";
-import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 import { ToastStack } from "./ToastStack";
 import { CensorModal } from "../censor/CensorModal";
 
@@ -52,8 +51,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
   const [censorModalItem, setCensorModalItem] = useState<FeedMediaItem | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<FeedMediaItem | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [globalMuted, setGlobalMuted] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -188,28 +185,165 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     }
   };
 
-  const handleDeleteMediaItem = async (item: FeedMediaItem) => {
-    setIsDeleting(true);
-    try {
-      if (item.mediaType === "clip") {
-        if (!item.videoRelPath) throw new Error("Missing parent video path for clip.");
-        await deleteClip({ rootPath, videoRelativePath: item.videoRelPath, clipMediaPath: item.mediaPath });
-      } else if (item.mediaType === "video") {
-        await deleteVideo({ rootPath, videoRelativePath: item.mediaPath });
-      } else {
-        await deleteMedia({ rootPath, mediaRelativePath: item.mediaPath });
+  // ── Pending deletions queue for instant delete & undo ──
+  interface PendingDeletion {
+    item: FeedMediaItem;
+    companionItems: FeedMediaItem[];
+    index: number;
+    timer: ReturnType<typeof setTimeout>;
+    toastId: number;
+  }
+  const pendingDeletionsRef = useRef<Map<string, PendingDeletion>>(new Map());
+
+  // Function to commit backend delete
+  const commitBackendDelete = useCallback(
+    async (item: FeedMediaItem) => {
+      try {
+        if (item.mediaType === "clip") {
+          if (item.videoRelPath) {
+            await deleteClip({
+              rootPath,
+              videoRelativePath: item.videoRelPath,
+              clipMediaPath: item.mediaPath,
+            });
+          }
+        } else if (item.mediaType === "video") {
+          await deleteVideo({ rootPath, videoRelativePath: item.mediaPath });
+        } else {
+          await deleteMedia({ rootPath, mediaRelativePath: item.mediaPath });
+        }
+      } catch (err) {
+        addToast(
+          err instanceof ApiError ? err.message : "Failed to delete file from disk.",
+          "error"
+        );
       }
-      feed.setItems((prev) => prev.filter((i) => i.id !== item.id));
-      if (activeModalItem?.id === item.id) setActiveModalItem(null);
+    },
+    [rootPath, addToast]
+  );
+
+  // Undo delete handler
+  const handleUndoDelete = useCallback(
+    (itemId: string) => {
+      const pending = pendingDeletionsRef.current.get(itemId);
+      if (!pending) return;
+
+      clearTimeout(pending.timer);
+      dismissToast(pending.toastId);
+      pendingDeletionsRef.current.delete(itemId);
+
+      // Restore items back to feed
+      feed.setItems((prev) => {
+        const newItems = [...prev];
+        const toRestore = [pending.item, ...pending.companionItems];
+        const insertIdx = Math.min(pending.index, newItems.length);
+        newItems.splice(insertIdx, 0, ...toRestore);
+        return newItems;
+      });
+
+      addToast(`Restored "${pending.item.title}"`, "success", 2500);
+    },
+    [dismissToast, addToast, feed]
+  );
+
+  // Instant delete handler
+  const handleInstantDelete = useCallback(
+    (item: FeedMediaItem) => {
+      if (pendingDeletionsRef.current.has(item.id)) return;
+
+      const targetBase = item.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "");
+      let companionItems: FeedMediaItem[] = [];
+      let itemIndex = 0;
+
+      feed.setItems((prev) => {
+        itemIndex = prev.findIndex((i) => i.id === item.id);
+        companionItems = prev.filter(
+          (i) => i.id !== item.id && i.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "") === targetBase
+        );
+        return prev.filter((i) => {
+          if (i.id === item.id) return false;
+          return i.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "") !== targetBase;
+        });
+      });
+
+      if (activeModalItem?.id === item.id) {
+        const fi = feed.filteredItems.filter((i) => i.id !== item.id);
+        if (fi.length > 0) {
+          const nextIdx = Math.min(activeModalIndex, fi.length - 1);
+          setActiveModalItem(fi[nextIdx] || null);
+        } else {
+          setActiveModalItem(null);
+        }
+      }
       if (paletteModalItem?.id === item.id) setPaletteModalItem(null);
-      setDeleteTarget(null);
-      addToast(`Deleted "${item.title}"`, "success");
-    } catch (cause) {
-      addToast(cause instanceof ApiError ? cause.message : "Failed to delete media asset.", "error");
-    } finally {
-      setIsDeleting(false);
+      if (censorModalItem?.id === item.id) setCensorModalItem(null);
+
+      const timer = setTimeout(() => {
+        commitBackendDelete(item);
+        pendingDeletionsRef.current.delete(item.id);
+      }, 6000);
+
+      const toastId = addToast(`Deleted "${item.title}"`, "info", 6000, {
+        label: "Undo",
+        onClick: () => handleUndoDelete(item.id),
+      });
+
+      pendingDeletionsRef.current.set(item.id, {
+        item,
+        companionItems,
+        index: itemIndex >= 0 ? itemIndex : 0,
+        timer,
+        toastId,
+      });
+    },
+    [
+      feed,
+      activeModalItem,
+      paletteModalItem,
+      censorModalItem,
+      activeModalIndex,
+      addToast,
+      handleUndoDelete,
+      commitBackendDelete,
+    ]
+  );
+
+  // Global Ctrl+Z / Cmd+Z shortcut to undo last deletion
+  useEffect(() => {
+    function handleGlobalUndoKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        const tag = document.activeElement?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+        const pendingList = Array.from(pendingDeletionsRef.current.values());
+        if (pendingList.length > 0) {
+          e.preventDefault();
+          const lastPending = pendingList[pendingList.length - 1];
+          if (lastPending) {
+            handleUndoDelete(lastPending.item.id);
+          }
+        }
+      }
     }
-  };
+    window.addEventListener("keydown", handleGlobalUndoKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalUndoKeyDown);
+  }, [handleUndoDelete]);
+
+  // Flush pending deletions on unmount or before page unload
+  useEffect(() => {
+    const flushPending = () => {
+      pendingDeletionsRef.current.forEach((pending) => {
+        clearTimeout(pending.timer);
+        commitBackendDelete(pending.item);
+      });
+      pendingDeletionsRef.current.clear();
+    };
+    window.addEventListener("beforeunload", flushPending);
+    return () => {
+      window.removeEventListener("beforeunload", flushPending);
+      flushPending();
+    };
+  }, [commitBackendDelete]);
 
   // ── Render ──
   return (
@@ -316,6 +450,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                 feed.setSelectedTag(tag);
                 feed.setVisibleLimit(INITIAL_BATCH_SIZE);
               }}
+              onDeleteRequest={handleInstantDelete}
             />
           ) : (
             <div className={densityClasses[feed.gridDensity]}>
@@ -346,9 +481,9 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             <div ref={loadMoreRef} className="flex flex-col items-center justify-center py-10">
               <button
                 onClick={feed.loadMore}
-                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-6 py-2.5 font-mono text-xs text-white/80 hover:bg-white/[0.08] hover:text-white transition shadow-lg"
+                className="flex items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] px-6 py-2.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition shadow-[var(--shadow-md)] cursor-pointer"
               >
-                <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
                 Load More ({feed.filteredItems.length - feed.visibleLimit} remaining)
               </button>
             </div>
@@ -362,7 +497,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           title="Back to Top"
           aria-label="Scroll back to top"
-          className="fixed bottom-6 right-6 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-black shadow-[0_0_20px_rgba(251,191,36,0.4)] transition-all hover:scale-110 active:scale-95"
+          className="fixed bottom-6 right-6 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-md)] transition-all hover:scale-110 active:scale-95 cursor-pointer"
         >
           <ArrowUp className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
         </button>
@@ -383,7 +518,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onToggleFavorite={feed.handleToggleFavorite}
           onCopyPath={handleCopyPath}
           onOpenPalette={(item) => setPaletteModalItem(item)}
-          onDeleteRequest={(item) => setDeleteTarget(item)}
+          onDeleteRequest={handleInstantDelete}
           onSelectTag={(tag) => feed.setSelectedTag(tag)}
           onSetPlaybackRate={setPlaybackRate}
           onOpenTagEditor={handleOpenTagEditor}
@@ -411,17 +546,9 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           }
           imageTitle={paletteModalItem.title}
           onClose={() => setPaletteModalItem(null)}
-          onDeleteMedia={() => handleDeleteMediaItem(paletteModalItem)}
+          onDeleteMedia={() => handleInstantDelete(paletteModalItem)}
         />
       )}
-
-      {/* Delete confirmation dialog */}
-      <DeleteConfirmDialog
-        item={deleteTarget}
-        isDeleting={isDeleting}
-        onConfirm={() => deleteTarget && handleDeleteMediaItem(deleteTarget)}
-        onCancel={() => setDeleteTarget(null)}
-      />
 
       {/* Tag editor dialog */}
       <Dialog
@@ -430,8 +557,8 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         title="Edit Media Sidecar Tags"
       >
         <div className="space-y-4">
-          <p className="text-xs font-mono text-white/50 truncate">
-            Asset: <span className="text-amber-300 font-semibold">{activeTagItem?.mediaPath}</span>
+          <p className="text-xs font-mono text-[var(--text-secondary)] truncate">
+            Asset: <span className="text-[var(--accent)] font-semibold">{activeTagItem?.mediaPath}</span>
           </p>
           <TagInput
             tags={editingTags}
@@ -440,7 +567,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
             placeholder="Type tag name and press Enter..."
             label="Sidecar Tags"
           />
-          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
             <Button variant="ghost" onClick={() => setShowTagModal(false)}>Cancel</Button>
             <Button variant="primary" disabled={isSavingTags} onClick={handleSaveTags}>
               {isSavingTags ? "Saving…" : "Save Tags"}

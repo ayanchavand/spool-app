@@ -72,6 +72,23 @@ export function VideoPlayer({
   const [isPiPActive, setIsPiPActive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  const [intrinsicWidth, setIntrinsicWidth] = useState<number | undefined>(videoWidth);
+  const [intrinsicHeight, setIntrinsicHeight] = useState<number | undefined>(videoHeight);
+
+  useEffect(() => {
+    setIntrinsicWidth(videoWidth);
+    setIntrinsicHeight(videoHeight);
+  }, [videoWidth, videoHeight, selectedMediaPath]);
+
+  const dynamicAspectRatio = useMemo(() => {
+    const w = intrinsicWidth || videoWidth;
+    const h = intrinsicHeight || videoHeight;
+    if (w && h && w > 0 && h > 0) {
+      return `${w} / ${h}`;
+    }
+    return '16 / 9';
+  }, [intrinsicWidth, intrinsicHeight, videoWidth, videoHeight]);
+
   // Parse numeric FPS for frame & SMPTE timecode calculations
   const parsedFps = useMemo(() => {
     if (!framerate) return 24;
@@ -429,9 +446,15 @@ export function VideoPlayer({
   const speedOptions = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-3 group/player">
+    <div ref={containerRef} className="flex flex-col gap-3 group/player w-full">
       {/* Video Viewport with HUD overlays */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-black shadow-2xl group">
+      <div
+        className="relative w-full overflow-hidden rounded-xl bg-black shadow-2xl group mx-auto flex items-center justify-center"
+        style={{
+          aspectRatio: dynamicAspectRatio,
+          maxHeight: 'calc(100vh - 12rem)',
+        }}
+      >
         {/* Shutter Flash Animation Effect */}
         <div
           className={`pointer-events-none absolute inset-0 z-50 bg-white transition-opacity duration-150 ${
@@ -439,21 +462,13 @@ export function VideoPlayer({
           }`}
         />
 
-        {/* Viewfinder Corner Accents */}
-        <div className="pointer-events-none absolute -inset-1 z-10 hidden md:block">
-          <span className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-amber-400/60" />
-          <span className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-amber-400/60" />
-          <span className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-amber-400/60" />
-          <span className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-amber-400/60" />
-        </div>
-
         {/* Top Viewfinder HUD Overlays: Status Pill, Timecode, Resolution */}
         <div className="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-center justify-between gap-2">
           {/* Status Indicator Pill */}
-          <div className="flex items-center gap-2 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[0.7rem] font-mono tracking-wider">
+          <div className="flex items-center gap-2 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[11px] font-mono tracking-wider">
             <span
               className={`h-2 w-2 rounded-full ${
-                isPaused ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                isPaused ? 'bg-[var(--accent)]' : 'bg-emerald-400 animate-pulse'
               }`}
             />
             <span className="font-bold text-white uppercase">
@@ -462,29 +477,35 @@ export function VideoPlayer({
           </div>
 
           {/* Timecode & Resolution HUD */}
-          <div className="flex items-center gap-2 font-mono text-[0.68rem] tracking-wider text-white/80">
-            <div className="hidden sm:flex items-center gap-2 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-amber-300 font-bold">
+          <div className="flex items-center gap-2 font-mono text-[11px] tracking-wider text-white/80">
+            <div className="hidden sm:flex items-center gap-2 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[var(--accent)] font-bold">
               <span>TC {smpteTimecode}</span>
               <span className="text-white/30">|</span>
-              <span className="text-white/60">
+              <span className="text-white/60 font-medium">
                 F#{currentFrameNumber.toLocaleString()} / {totalFramesCount.toLocaleString()}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 rounded-xl bg-black/70 px-3 py-1.5 backdrop-blur-md border border-white/10 text-white/80">
+            <div className="flex items-center gap-1.5 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-white/80">
               <span>{resolutionText}</span>
             </div>
           </div>
         </div>
 
-        {/* Ambilight Ambient Glow Behind Video */}
-        <div className="absolute inset-0 z-0 bg-gradient-to-tr from-amber-500/20 via-purple-500/15 to-cyan-500/20 blur-[100px] rounded-full scale-90 mix-blend-screen opacity-40 pointer-events-none" />
+        {/* Dynamic Theme Ambilight Ambient Glow Behind Video */}
+        <div
+          className="absolute inset-0 z-0 blur-[90px] rounded-full scale-90 mix-blend-screen opacity-30 pointer-events-none"
+          style={{ background: 'var(--gradient-accent)' }}
+        />
 
         {/* HTML5 Video Element */}
-        <div className="relative z-10 h-full w-full bg-black aspect-video">
+        <div className="relative z-10 h-full w-full bg-black flex items-center justify-center">
           <video
             ref={videoRef}
             controls
-            className="h-full w-full bg-black aspect-video object-contain"
+            className="w-full h-full object-contain bg-black"
+            style={{
+              aspectRatio: dynamicAspectRatio,
+            }}
             src={mediaUrl}
             poster={posterUrl}
             preload="auto"
@@ -536,6 +557,8 @@ export function VideoPlayer({
               const w = e.currentTarget.videoWidth;
               const h = e.currentTarget.videoHeight;
               if (w && h) {
+                setIntrinsicWidth(w);
+                setIntrinsicHeight(h);
                 let label = '';
                 if (w === 3840 && h === 2160) label = '4K';
                 else if (h === 2160) label = '2160p';
@@ -556,7 +579,7 @@ export function VideoPlayer({
       {/* Frame Capture Feedback Banner */}
       {(captureResult || captureError) && (
         <div
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[0.7rem] font-mono uppercase tracking-wider shadow-lg animate-[rv-fade-up_0.2s_ease-out] ${
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[11px] font-mono uppercase tracking-wider shadow-lg animate-[rv-fade-up_0.2s_ease-out] ${
             captureResult
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
               : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
@@ -570,47 +593,47 @@ export function VideoPlayer({
       )}
 
       {/* Pro Control Toolbar Panel */}
-      <div className="flex flex-col gap-3 p-3.5 rounded-2xl border border-white/[0.08] bg-surface-1/90 shadow-xl backdrop-blur-xl text-xs">
+      <div className="flex flex-col gap-3 p-3.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] shadow-[var(--shadow-lg)] backdrop-blur-xl text-xs">
         {/* Row 1: Shuttle & Frame Step Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
           {/* NLE Shuttle Buttons (J / K / L) */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleShuttleReverse}
               title="Shuttle Reverse / Slow down (J)"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] hover:border-[var(--border-hover)] transition cursor-pointer"
             >
-              <Rewind className="h-3.5 w-3.5 text-amber-400" />
+              <Rewind className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span className="hidden sm:inline font-bold">J</span>
             </button>
             <button
               type="button"
               onClick={handleShuttlePause}
               title="Pause Playback (K / Space)"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] hover:border-[var(--border-hover)] transition cursor-pointer"
             >
-              {isPaused ? <Play className="h-3.5 w-3.5 text-emerald-400" /> : <Pause className="h-3.5 w-3.5 text-amber-400" />}
+              {isPaused ? <Play className="h-3.5 w-3.5 text-emerald-400" /> : <Pause className="h-3.5 w-3.5 text-[var(--accent)]" />}
               <span className="hidden sm:inline font-bold">K</span>
             </button>
             <button
               type="button"
               onClick={handleShuttleForward}
               title="Shuttle Forward / Speed up (L)"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.7rem] text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] hover:border-[var(--border-hover)] transition cursor-pointer"
             >
-              <FastForward className="h-3.5 w-3.5 text-amber-400" />
+              <FastForward className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span className="hidden sm:inline font-bold">L</span>
             </button>
           </div>
 
           {/* Precise Frame Stepping Buttons */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => stepFrameBackward(5)}
               title="Step 5 Frames Back (Shift + Comma)"
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               -5f
             </button>
@@ -618,7 +641,7 @@ export function VideoPlayer({
               type="button"
               onClick={() => stepFrameBackward(1)}
               title="Step 1 Frame Back (Comma)"
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               ◀ 1f
             </button>
@@ -626,7 +649,7 @@ export function VideoPlayer({
               type="button"
               onClick={() => stepFrameForward(1)}
               title="Step 1 Frame Forward (Period)"
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               1f ▶
             </button>
@@ -634,24 +657,25 @@ export function VideoPlayer({
               type="button"
               onClick={() => stepFrameForward(5)}
               title="Step 5 Frames Forward (Shift + Period)"
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 font-mono text-[0.68rem] text-white/70 hover:border-amber-400/50 hover:text-white transition"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               +5f
             </button>
           </div>
 
           {/* Mute & Volume Control */}
-          <div className="flex items-center gap-2 bg-white/[0.03] border border-white/10 rounded-xl px-2.5 py-1">
+          <div className="flex items-center gap-2 bg-[var(--surface-3)] border border-[var(--border-default)] rounded-lg px-2.5 py-1">
             <button
               type="button"
               onClick={handleToggleMute}
               title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
-              className="text-white/70 hover:text-white transition"
+              className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              aria-label={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="h-3.5 w-3.5 text-rose-400" />
               ) : (
-                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" />
               )}
             </button>
             <input
@@ -661,8 +685,10 @@ export function VideoPlayer({
               step="0.05"
               value={isMuted ? 0 : volume}
               onChange={handleVolumeChange}
-              className="w-16 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer accent-amber-400"
+              className="w-16 h-1 rounded-lg appearance-none cursor-pointer"
+              style={{ accentColor: 'var(--accent)' }}
               title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+              aria-label="Volume slider"
             />
           </div>
         </div>
@@ -671,7 +697,7 @@ export function VideoPlayer({
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Playback Speed Spectrum Buttons */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-            <Gauge className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <Gauge className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
             <div className="flex items-center gap-1">
               {speedOptions.map((rate) => {
                 const isSelected = playRate === rate;
@@ -680,10 +706,10 @@ export function VideoPlayer({
                     key={rate}
                     type="button"
                     onClick={() => changePlayRate(rate)}
-                    className={`rounded-lg px-2 py-1 font-mono text-[0.65rem] transition-all ${
+                    className={`rounded-md px-2 py-1 font-mono text-[10px] transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-amber-400 font-bold text-black shadow-sm shadow-amber-400/20'
-                        : 'border border-white/10 bg-white/[0.02] text-white/70 hover:bg-white/[0.06] hover:text-white'
+                        ? 'bg-[var(--accent)] font-bold text-[var(--accent-text)] shadow-xs'
+                        : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {rate}x
@@ -699,10 +725,10 @@ export function VideoPlayer({
             <button
               type="button"
               onClick={() => setIsLooping(!isLooping)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition cursor-pointer ${
                 isLooping
-                  ? 'bg-amber-400/10 border border-amber-400 text-amber-300 font-bold'
-                  : 'border border-white/10 bg-white/[0.03] text-white/70 hover:text-white'
+                  ? 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold'
+                  : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Repeat className="h-3.5 w-3.5" />
@@ -715,10 +741,10 @@ export function VideoPlayer({
               onClick={handleCaptureFrame}
               disabled={isCapturing || !isPaused}
               title={!isPaused ? 'Pause video first to capture frame (C)' : 'Capture frame snapshot (C)'}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 font-mono text-[0.65rem] uppercase tracking-wider text-amber-300 hover:bg-amber-400/20 transition disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Camera className="h-3.5 w-3.5" />
-              <span>{isCapturing ? 'Saving...' : 'Capture (C)'}</span>
+              <span>{isCapturing ? 'Saving…' : 'Capture (C)'}</span>
             </button>
 
             {/* Picture in Picture */}
@@ -726,10 +752,11 @@ export function VideoPlayer({
               type="button"
               onClick={handleTogglePiP}
               title="Picture-in-Picture (P)"
-              className={`p-1.5 rounded-xl border transition ${
+              aria-label="Picture-in-Picture"
+              className={`p-1.5 rounded-lg border transition cursor-pointer ${
                 isPiPActive
-                  ? 'border-purple-400 bg-purple-400/20 text-purple-300'
-                  : 'border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20'
+                  ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]'
+                  : 'border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)]'
               }`}
             >
               <PictureInPicture2 className="h-3.5 w-3.5" />
@@ -740,7 +767,8 @@ export function VideoPlayer({
               type="button"
               onClick={handleToggleFullscreen}
               title="Fullscreen (F)"
-              className="p-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20 transition"
+              aria-label="Fullscreen"
+              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
             >
               {isFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
             </button>
@@ -749,8 +777,9 @@ export function VideoPlayer({
             <button
               type="button"
               onClick={() => setShowKeyboardHelp(true)}
-              title="Keyboard Shortcuts"
-              className="p-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-white/70 hover:text-white hover:border-white/20 transition"
+              title="Keyboard Shortcuts (?)"
+              aria-label="Keyboard Shortcuts"
+              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
             >
               <Keyboard className="h-3.5 w-3.5" />
             </button>

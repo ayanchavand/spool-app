@@ -96,3 +96,58 @@ export function formatAspectRatio(ratio: number): string {
 
 /** Module-level aspect ratio cache — persists across card renders without triggering re-renders */
 export const feedAspectRatioCache = new Map<string, number>();
+
+/**
+ * Extracts folder categorization names from a relative media file path.
+ * E.g.: "refvault_media/images/breast_only/photo.jpg" -> ["breast_only"]
+ * E.g.: "refvault_media/images/portraits/summer/photo.jpg" -> ["portraits/summer", "portraits", "summer"]
+ * E.g.: "refvault_media/images/photo.jpg" -> []
+ */
+export function extractFolderCategories(mediaPath: string): string[] {
+  if (!mediaPath) return [];
+  const normalized = mediaPath.replace(/\\/g, "/");
+  const lastSlash = normalized.lastIndexOf("/");
+  if (lastSlash === -1) return [];
+
+  const dir = normalized.substring(0, lastSlash);
+  let parts = dir.split("/").filter(Boolean);
+
+  // 1. Strip project media root containers
+  if (parts.length > 0 && parts[0]) {
+    const firstLower = parts[0].toLowerCase();
+    if (
+      firstLower === "refvault_media" ||
+      firstLower === "refvault_videos" ||
+      firstLower === "media"
+    ) {
+      parts = parts.slice(1);
+    }
+  }
+
+  // 2. Strip media type subfolder container (images / gifs / videos / clips)
+  if (parts.length > 0 && parts[0]) {
+    const firstLower = parts[0].toLowerCase();
+    if (
+      firstLower === "images" ||
+      firstLower === "gifs" ||
+      firstLower === "videos" ||
+      firstLower === "clips"
+    ) {
+      parts = parts.slice(1);
+    }
+  }
+
+  if (parts.length === 0) return [];
+
+  const categories: string[] = [];
+  const fullSubfolder = parts.join("/");
+  categories.push(fullSubfolder);
+
+  for (const part of parts) {
+    if (!categories.includes(part)) {
+      categories.push(part);
+    }
+  }
+
+  return categories;
+}

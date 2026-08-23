@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { VideoDetail as VideoDetailType, LibraryConfig, CensorVideoProgress, CensorStyle, CensorShape, CensorTarget, CensorStyleOptions } from '@reference-vault/shared';
+import type {
+  VideoDetail as VideoDetailType,
+  LibraryConfig,
+  CensorVideoProgress,
+  CensorStyle,
+  CensorShape,
+  CensorTarget,
+  CensorStyleOptions,
+} from '@reference-vault/shared';
 import { CensorVideoModal } from '../censor/CensorVideoModal';
 import { VideoPlayer } from './components/VideoPlayer';
 import { MetadataPanel } from './components/MetadataPanel';
-import { ClipTimeline } from './components/ClipTimeline';
 import { ClipCard } from './components/ClipCard';
 import { SplitPlanEditor } from './components/SplitPlanEditor';
 import {
@@ -15,7 +22,6 @@ import {
   Check,
   X,
   Loader2,
-  Sparkles,
   Layers,
   Monitor,
   Clock,
@@ -26,6 +32,9 @@ import {
   RefreshCw,
   VideoOff,
   Shield,
+  Star,
+  Tag,
+  User,
 } from 'lucide-react';
 import { getVideoDetail, putVideoMetadata, regenerateThumbnails, censorVideo } from '../../lib/api';
 import { useToast } from '../../components/ui';
@@ -34,6 +43,7 @@ interface VideoDetailProps {
   rootPath: string;
   video: VideoDetailType;
   globalTags: string[];
+  globalArtists?: string[];
   onUpdateVideoDetail(updatedVideo: VideoDetailType): void;
   onDeleteVideo(): void;
   libraryConfig?: LibraryConfig;
@@ -80,6 +90,7 @@ export function VideoDetail({
   rootPath,
   video,
   globalTags,
+  globalArtists,
   onUpdateVideoDetail,
   onDeleteVideo,
   libraryConfig,
@@ -102,6 +113,9 @@ export function VideoDetail({
   const [clipSearchQuery, setClipSearchQuery] = useState('');
   const [copiedPath, setCopiedPath] = useState(false);
 
+  // Metadata Slide-over Drawer State
+  const [isMetadataDrawerOpen, setIsMetadataDrawerOpen] = useState(false);
+
   // Inline Title Editing state
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
@@ -112,7 +126,7 @@ export function VideoDetail({
     setIsRefreshingThumb(true);
     try {
       await regenerateThumbnails(rootPath, video.relativePath);
-      window.dispatchEvent(new CustomEvent("rv-thumbnails-regenerated"));
+      window.dispatchEvent(new CustomEvent('rv-thumbnails-regenerated'));
       onUpdateVideoDetail({ ...video });
     } catch {
       // Ignore
@@ -212,10 +226,6 @@ export function VideoDetail({
     }
   };
 
-  useEffect(() => {
-    setSelectedMediaPath(video.mainVideoPath);
-  }, [video.mainVideoPath]);
-
   const mediaUrl = useMemo(() => {
     return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       selectedMediaPath,
@@ -290,45 +300,52 @@ export function VideoDetail({
       const title = (c.metadata?.title as string) || '';
       const notes = (c.metadata?.notes as string) || '';
       const path = c.mediaPath || '';
+      const tags = Array.isArray(c.metadata?.tags) ? (c.metadata?.tags as string[]) : [];
       return (
         title.toLowerCase().includes(query) ||
         notes.toLowerCase().includes(query) ||
-        path.toLowerCase().includes(query)
+        path.toLowerCase().includes(query) ||
+        tags.some((t) => typeof t === 'string' && t.toLowerCase().includes(query))
       );
     });
   }, [filteredClips, clipSearchQuery]);
 
-  const handleSeek = (seconds: number) => {
-    if (videoRef.current) {
-      const vid = videoRef.current;
-      const maxDur = vid.duration || duration || 0;
-      const targetTime = Math.max(0, Math.min(maxDur, seconds));
-      if ('fastSeek' in vid && typeof (vid as any).fastSeek === 'function') {
-        try {
-          (vid as any).fastSeek(targetTime);
-        } catch {
-          vid.currentTime = targetTime;
-        }
-      } else {
-        vid.currentTime = targetTime;
+  // Extract quick metadata tags and rating for header badges
+  const headerTags = useMemo(() => {
+    const raw = video.metadata?.tags;
+    if (Array.isArray(raw)) return raw.filter((t): t is string => typeof t === 'string');
+    if (typeof raw === 'string' && raw.trim()) return [raw.trim()];
+    return [];
+  }, [video.metadata?.tags]);
+
+  const videoRating = typeof video.metadata?.rating === 'number' ? video.metadata.rating : 0;
+  const videoArtist = typeof video.metadata?.artist === 'string' ? video.metadata.artist.trim() : '';
+
+  // Close drawer on ESC key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isMetadataDrawerOpen) {
+        setIsMetadataDrawerOpen(false);
       }
-      setCurrentTime(targetTime);
-    }
-  };
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMetadataDrawerOpen]);
 
   return (
-    <div className="flex flex-col gap-6 min-h-[calc(100vh-5rem)] pb-8 animate-[rv-fade-up_0.35s_ease-out_both]">
-      {/* ── Top Header Card — Breadcrumb, Title & Quick Spec Badges ────────────── */}
-      <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.4)] flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Left: Back button + Title */}
+    <div className="flex flex-col gap-6 min-h-[calc(100vh-5rem)] pb-16 animate-[rv-fade-in_0.2s_ease-out_both] max-w-[1720px] mx-auto w-full px-2 sm:px-6">
+      {/* ── Top Header Navigation & Meta Strip (Clean, Borderless) ────────────── */}
+      <div className="flex flex-col gap-3 pb-3 border-b border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Left: Back button + Video Title (Inline Editable) */}
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="rv-icon-btn shrink-0 hover:bg-white/10 hover:text-amber-400 transition-colors"
+                className="rv-icon-btn shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
                 title="Back to library"
+                aria-label="Back to library"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
@@ -344,8 +361,8 @@ export function VideoDetail({
                     if (e.key === 'Enter') handleSaveRename();
                     if (e.key === 'Escape') setIsEditingTitle(false);
                   }}
-                  className="rv-input rv-input-sm flex-1 min-w-0 font-medium text-sm text-slate-100 bg-black/40 focus:border-amber-500/60"
-                  placeholder="Enter video title..."
+                  className="rv-input rv-input-sm flex-1 min-w-0 font-medium text-sm text-[var(--text-primary)]"
+                  placeholder="Enter video title…"
                   autoFocus
                 />
                 <button
@@ -372,15 +389,16 @@ export function VideoDetail({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2.5 min-w-0 group">
-                <h1 className="text-xl font-bold tracking-tight text-white truncate font-sans">
+              <div className="flex items-center gap-2 min-w-0 group">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] truncate">
                   {videoDisplayTitle}
                 </h1>
                 <button
                   type="button"
                   onClick={handleStartRename}
-                  className="opacity-60 group-hover:opacity-100 p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-amber-400 transition-all shrink-0"
+                  className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--surface-2)] transition-all shrink-0 cursor-pointer"
                   title="Rename Video"
+                  aria-label="Rename Video"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -388,34 +406,34 @@ export function VideoDetail({
             )}
           </div>
 
-          {/* Right: Quick Action Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Actions + Metadata Drawer Trigger */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {!isMainPlaying && video.hasMainVideo !== false && (
               <button
                 type="button"
                 onClick={() => setSelectedMediaPath(video.mainVideoPath)}
-                className="rv-btn rv-btn-primary rv-btn-sm shadow-md shadow-amber-500/20 animate-pulse"
+                className="rv-btn rv-btn-primary rv-btn-sm shadow-[var(--shadow-glow-sm)]"
               >
                 <PlayCircle className="h-4 w-4" />
-                <span>Play Main Source</span>
+                <span>Play Main Video</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handleCopyPath}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-300 transition-all"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-medium text-[var(--text-secondary)] transition-all cursor-pointer"
               title="Copy relative path"
             >
               {copiedPath ? (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-400 font-mono">Copied!</span>
+                  <span className="text-emerald-400 font-mono text-[11px]">Copied!</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-slate-400" />
-                  <span className="font-mono text-[11px] truncate max-w-[160px]">
+                  <Copy className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                  <span className="font-mono text-[11px] truncate max-w-[140px]">
                     {video.relativePath}
                   </span>
                 </>
@@ -426,49 +444,64 @@ export function VideoDetail({
               type="button"
               disabled={isRefreshingThumb}
               onClick={handleRefreshThumbnail}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/20 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-300 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-50"
               title="Generate new cover thumbnail at a random timestamp"
             >
               {isRefreshingThumb ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+                <RefreshCw className="h-3.5 w-3.5" />
               )}
-              <span className="font-mono text-[11px]">New Cover</span>
+              <span className="font-mono text-[11px] hidden sm:inline">New Cover</span>
             </button>
 
             <button
               type="button"
               disabled={isCensoringClip}
               onClick={handleOpenCensorModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-300 transition-all cursor-pointer disabled:opacity-50 shadow-sm"
-              title="Configure and run AI censor detection on this active clip / video"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--accent-cyan-muted)] text-xs font-medium text-[var(--accent-cyan)] transition-all cursor-pointer disabled:opacity-50"
+              title="Configure and run AI censor detection on this video / active clip"
             >
               {isCensoringClip ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-                  <span className="font-mono text-[11px]">Censoring...</span>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span className="font-mono text-[11px]">Censoring…</span>
                 </>
               ) : (
                 <>
-                  <Shield className="h-3.5 w-3.5 text-cyan-400" />
-                  <span className="font-mono text-[11px]">{isCurrentCensored ? 'Re-Censor' : 'Censor Clip'}</span>
+                  <Shield className="h-3.5 w-3.5" />
+                  <span className="font-mono text-[11px]">{isCurrentCensored ? 'Re-Censor' : 'Censor'}</span>
                 </>
               )}
+            </button>
+
+            {/* ── Metadata Drawer Open Button ── */}
+            <button
+              type="button"
+              onClick={() => setIsMetadataDrawerOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                isMetadataDrawerOpen
+                  ? 'bg-[var(--accent)] text-[var(--accent-text)] ring-2 ring-[var(--accent)]/40 shadow-sm'
+                  : 'bg-[var(--surface-3)] text-[var(--text-primary)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]'
+              }`}
+              title="Open video & clip metadata editor panel"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Edit Details</span>
             </button>
           </div>
         </div>
 
-        {/* Video Spec Badges Strip */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]">
+        {/* Video Spec Badges & Tags Strip */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {/* Active View Badge */}
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
               isMainPlaying
                 ? video.hasMainVideo === false
-                  ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30'
+                  ? 'bg-rose-500/15 text-rose-300'
+                  : 'bg-[var(--accent-muted)] text-[var(--accent)]'
+                : 'bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]'
             }`}
           >
             {isMainPlaying && video.hasMainVideo === false ? (
@@ -482,406 +515,474 @@ export function VideoDetail({
                 <span>
                   {isMainPlaying
                     ? 'Main Source Video'
-                    : `Clip ${activeClipIndex >= 0 ? activeClipIndex + 1 : ''} Selected`}
+                    : `Clip ${activeClipIndex >= 0 ? activeClipIndex + 1 : ''}`}
                 </span>
               </>
             )}
           </span>
 
+          {/* Rating Badge */}
+          {videoRating > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsMetadataDrawerOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+              title="Click to edit rating in metadata panel"
+            >
+              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+              <span>{videoRating} / 5</span>
+            </button>
+          )}
+
+          {/* Artist Badge */}
+          {videoArtist && (
+            <button
+              type="button"
+              onClick={() => setIsMetadataDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              title="Click to edit artist in metadata panel"
+            >
+              <User className="h-3 w-3 text-[var(--text-tertiary)]" />
+              <span>{videoArtist}</span>
+            </button>
+          )}
+
           {/* Resolution Badge */}
           {video.width && video.height && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
-              <Monitor className="h-3 w-3 text-slate-400" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
+              <Monitor className="h-3 w-3 text-[var(--text-tertiary)]" />
               {video.width}×{video.height}
             </span>
           )}
 
           {/* Framerate Badge */}
           {video.framerate && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
-              <SlidersHorizontal className="h-3 w-3 text-slate-400" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
+              <SlidersHorizontal className="h-3 w-3 text-[var(--text-tertiary)]" />
               {parseFloat(video.framerate) ? `${parseFloat(video.framerate).toFixed(1)} fps` : video.framerate}
             </span>
           )}
 
           {/* Duration Badge */}
           {duration > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-white/[0.05] text-slate-300 border border-white/10">
-              <Clock className="h-3 w-3 text-slate-400" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
+              <Clock className="h-3 w-3 text-[var(--text-tertiary)]" />
               {formatDuration(duration)}
             </span>
           )}
 
           {/* Clips Counter Badge */}
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-purple-500/10 text-purple-300 border border-purple-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium bg-[var(--surface-2)] text-[var(--text-secondary)]">
             <Layers className="h-3 w-3" />
             {filteredClips.length} {filteredClips.length === 1 ? 'Clip' : 'Clips'}
           </span>
+
+          {/* Quick Header Tags */}
+          {headerTags.length > 0 && (
+            <div className="flex items-center gap-1.5 ml-auto">
+              <Tag className="h-3 w-3 text-[var(--text-tertiary)] shrink-0 hidden sm:inline" />
+              {headerTags.slice(0, 4).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setIsMetadataDrawerOpen(true)}
+                  className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--surface-3)] transition cursor-pointer"
+                  title={`Tag: ${tag} (Click to open metadata)`}
+                >
+                  #{tag}
+                </button>
+              ))}
+              {headerTags.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setIsMetadataDrawerOpen(true)}
+                  className="px-1.5 py-0.5 rounded-md text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--accent)]"
+                >
+                  +{headerTags.length - 4} more
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* ── Main 60% Left / 40% Right Side-by-Side Grid ──────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column (60% width = 7 columns out of 12) */}
-        <div className="lg:col-span-7 flex flex-col gap-5">
-          {/* Active Video Censor Live Progress Banner */}
-          {isCensoringClip && (
-            <div className="relative overflow-hidden rounded-2xl p-4 bg-gradient-to-r from-slate-950 via-slate-900 to-cyan-950 border border-cyan-500/40 shadow-[0_12px_40px_rgba(6,182,212,0.25)] backdrop-blur-xl animate-[rv-fade-up_0.25s_ease-out]">
-              <div className="absolute -inset-1 bg-cyan-500/10 blur-xl pointer-events-none" />
-              
-              <div className="relative z-10 flex flex-col gap-3">
-                {/* Header row with Phase and Title */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 shadow-sm">
-                      <Shield className="h-4 w-4 animate-pulse" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-cyan-200">
-                          EraX NSFW Censor Engine
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                          {censorProgress?.phase || 'Processing'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-300 truncate max-w-md">
-                        Censoring: <span className="font-mono text-cyan-300">{selectedMediaPath.split('/').pop()}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Telemetry Pills */}
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                    {censorProgress && censorProgress.fps > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-slate-200">
-                        ⚡ {censorProgress.fps.toFixed(1)} FPS
-                      </span>
-                    )}
-                    {censorProgress && censorProgress.detectionsCount > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 font-semibold">
-                        🛡️ {censorProgress.detectionsCount} Detections
-                      </span>
-                    )}
-                    {censorProgress && (
-                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                        ⏱️ Elapsed: {formatSeconds(censorProgress.elapsedSec)}
-                        {censorProgress.etaSec > 0 ? ` · ETA: ${formatSeconds(censorProgress.etaSec)}` : ''}
-                      </span>
-                    )}
-                  </div>
+      {/* ── Active Video Censor Live Progress Banner (if active) ─────────────── */}
+      {isCensoringClip && (
+        <div className="relative overflow-hidden rounded-2xl p-4 bg-[var(--surface-2)] shadow-[var(--shadow-lg)] backdrop-blur-xl animate-[rv-fade-up_0.25s_ease-out]">
+          <div className="relative z-10 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)] shadow-sm">
+                  <Shield className="h-4 w-4 animate-pulse" />
                 </div>
-
-                {/* Progress Bar Track */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-slate-300 font-medium">
-                      {censorProgress?.totalFrames && censorProgress.totalFrames > 0
-                        ? `Frame ${censorProgress.currentFrame} of ${censorProgress.totalFrames}`
-                        : 'Extracting video frames & initializing model...'}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                      EraX NSFW Censor Engine
                     </span>
-                    <span className="text-cyan-300 font-bold text-sm">
-                      {(censorProgress?.percent || 0).toFixed(1)}%
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]">
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      {censorProgress?.phase || 'Processing'}
                     </span>
                   </div>
-
-                  {/* Outer Bar */}
-                  <div className="h-3 w-full rounded-full bg-black/70 border border-cyan-500/30 p-0.5 overflow-hidden shadow-inner">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-teal-400 to-amber-400 shadow-[0_0_12px_rgba(6,182,212,0.8)] transition-all duration-250 ease-out"
-                      style={{ width: `${Math.max(2, Math.min(100, censorProgress?.percent || 0))}%` }}
-                    />
-                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] truncate max-w-md">
+                    Censoring: <span className="font-mono text-[var(--accent-cyan)]">{selectedMediaPath.split('/').pop()}</span>
+                  </p>
                 </div>
               </div>
-            </div>
-          )}
 
-          {/* Enhanced Video Player Wrapper with Atmospheric Ambient Glow */}
-          <div className="relative rounded-2xl p-1 bg-gradient-to-b from-white/[0.12] via-white/[0.04] to-white/[0.01] border border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85)] group">
-            {/* Soft backdrop lighting effect */}
-            <div className="absolute -inset-3 bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-cyan-500/15 blur-3xl opacity-60 pointer-events-none rounded-3xl group-hover:opacity-80 transition-opacity duration-500" />
-
-            {/* Top Bar Indicator above player */}
-            <div className="relative z-10 flex flex-wrap items-center justify-between px-3 py-2 bg-black/60 backdrop-blur-md rounded-t-xl border-b border-white/[0.06] text-xs font-mono text-slate-300 gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <span className="font-semibold tracking-wider text-[11px] uppercase text-slate-200 truncate">
-                  {isMainPlaying ? 'Player — Main Source' : `Player — Clip ${activeClipIndex + 1}`}
-                </span>
-                <span className="text-[11px] text-slate-400 truncate max-w-[140px] hidden sm:inline">
-                  ({selectedMediaPath.split('/').pop()})
-                </span>
-              </div>
-
-              {/* Censored vs Original Tabs / Censor Action */}
-              <div className="flex items-center gap-2 shrink-0">
-                {companionCensoredExists ? (
-                  <div className="flex items-center rounded-lg bg-black/50 border border-white/10 p-0.5 font-mono text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMediaPath(originalCompanionPath)}
-                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                        !isCurrentCensored
-                          ? 'bg-amber-400 text-black font-bold shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Original
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMediaPath(censoredCompanionPath)}
-                      className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all cursor-pointer ${
-                        isCurrentCensored
-                          ? 'bg-cyan-500 text-white font-bold shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <Shield className="h-3 w-3 text-cyan-200" />
-                      <span>Censored</span>
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isCensoringClip}
-                    onClick={handleOpenCensorModal}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-[11px] font-mono font-medium transition-all cursor-pointer disabled:opacity-50"
-                    title="Configure and generate a protected censored copy of this clip with EraX YOLO11"
-                  >
-                    {isCensoringClip ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-                        <span>Censoring Clip...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Shield className="h-3.5 w-3.5 text-cyan-400" />
-                        <span>Censor Clip</span>
-                      </>
-                    )}
-                  </button>
+              {/* Telemetry Pills */}
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                {censorProgress && censorProgress.fps > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-3)] text-[var(--text-primary)]">
+                    ⚡ {censorProgress.fps.toFixed(1)} FPS
+                  </span>
+                )}
+                {censorProgress && censorProgress.detectionsCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
+                    🛡️ {censorProgress.detectionsCount} Detections
+                  </span>
+                )}
+                {censorProgress && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)]">
+                    ⏱️ Elapsed: {formatSeconds(censorProgress.elapsedSec)}
+                    {censorProgress.etaSec > 0 ? ` · ETA: ${formatSeconds(censorProgress.etaSec)}` : ''}
+                  </span>
                 )}
               </div>
             </div>
 
-            {/* Video Player Display */}
-            <div className="relative z-10 rounded-b-xl overflow-hidden bg-black">
-              {isMainPlaying && video.hasMainVideo === false ? (
-                <div className="p-8 flex flex-col items-center justify-center text-center gap-4 min-h-[340px] bg-slate-950/90 border border-rose-500/20">
-                  <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400">
-                    <VideoOff className="h-10 w-10" />
-                  </div>
-                  <div className="space-y-1.5 max-w-md">
-                    <h3 className="text-base font-bold text-white font-sans">Main Video Source Unavailable</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed font-sans">
-                      The full-length video was deleted to free up disk space. All extracted clips remain fully functional and saved.
-                    </p>
-                  </div>
-                  {firstClip && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMediaPath(firstClip.mediaPath)}
-                      className="rv-btn rv-btn-primary rv-btn-sm mt-2 shadow-md shadow-amber-500/20"
-                    >
-                      <PlayCircle className="h-4 w-4" />
-                      <span>Play First Clip ({filteredClips.length} {filteredClips.length === 1 ? 'clip' : 'clips'} available)</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <VideoPlayer
-                  rootPath={rootPath}
-                  selectedMediaPath={selectedMediaPath}
-                  posterUrl={posterUrl}
-                  mediaUrl={mediaUrl}
-                  videoWidth={video.width}
-                  videoHeight={video.height}
-                  framerate={video.framerate}
-                  onTimeUpdate={setCurrentTime}
-                  onDurationChange={setDuration}
-                  onBufferedUpdate={setBufferedRanges}
-                  videoRef={videoRef}
-                />
-              )}
-            </div>
-          </div>
-
-          {/* Clip Scrubbing Timeline below player */}
-          <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-lg flex flex-col gap-3">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-amber-400" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                  Clip Timeline & Range Markers
+            {/* Progress Bar Track */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-[var(--text-secondary)] font-medium">
+                  {censorProgress?.totalFrames && censorProgress.totalFrames > 0
+                    ? `Frame ${censorProgress.currentFrame} of ${censorProgress.totalFrames}`
+                    : 'Extracting video frames & initializing model…'}
+                </span>
+                <span className="text-[var(--accent-cyan)] font-bold text-sm">
+                  {(censorProgress?.percent || 0).toFixed(1)}%
                 </span>
               </div>
-              <span className="text-[11px] text-slate-400 font-mono">
-                Click markers to jump to clip segment
-              </span>
+
+              <div className="h-2 w-full rounded-full bg-[var(--surface-4)] p-0.5 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[var(--accent-cyan)] shadow-[0_0_12px_rgba(6,182,212,0.8)] transition-all duration-250 ease-out"
+                  style={{ width: `${Math.max(2, Math.min(100, censorProgress?.percent || 0))}%` }}
+                />
+              </div>
             </div>
-            <ClipTimeline
-              duration={duration}
-              currentTime={currentTime}
-              clips={filteredClips}
-              selectedMediaPath={selectedMediaPath}
-              onSelectClip={setSelectedMediaPath}
-              onSeek={handleSeek}
-              onOpenSplitEditor={() => setIsEditingSegments(true)}
-              bufferedRanges={bufferedRanges}
-            />
+          </div>
+        </div>
+      )}
+
+      {/* ── Main Hero Video Player (Clean, Borderless Centerpiece) ─────────── */}
+      <div className="flex flex-col gap-2 group">
+        {/* Stream status indicator & Censored toggle */}
+        <div className="flex flex-wrap items-center justify-between px-1 text-xs font-mono text-[var(--text-secondary)] gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="font-semibold tracking-wider text-[11px] uppercase text-[var(--text-primary)] truncate">
+              {isMainPlaying ? 'Main Source' : `Clip ${activeClipIndex + 1}`}
+            </span>
+            <span className="text-[11px] text-[var(--text-tertiary)] truncate max-w-[240px] hidden sm:inline">
+              ({selectedMediaPath.split('/').pop()})
+            </span>
+          </div>
+
+          {/* Censored vs Original Tabs / Censor Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            {companionCensoredExists ? (
+              <div className="flex items-center rounded-lg bg-[var(--surface-2)] p-0.5 font-mono text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMediaPath(originalCompanionPath)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    !isCurrentCensored
+                      ? 'bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs'
+                      : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Original
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMediaPath(censoredCompanionPath)}
+                  className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all cursor-pointer ${
+                    isCurrentCensored
+                      ? 'bg-[var(--accent-cyan)] text-black font-bold shadow-xs'
+                      : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Shield className="h-3 w-3" />
+                  <span>Censored</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isCensoringClip}
+                onClick={handleOpenCensorModal}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--accent-cyan-muted)] hover:text-[var(--accent-cyan)] text-[var(--text-secondary)] text-[11px] font-mono font-medium transition-all cursor-pointer disabled:opacity-50"
+                title="Configure and generate a protected censored copy of this clip"
+              >
+                {isCensoringClip ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Censoring…</span>
+                  </>
+                ) : (
+                  <>
+                    <Shield className="h-3.5 w-3.5" />
+                    <span>Censor Clip</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Right Column (40% width = 5 columns out of 12) */}
-        <div className="lg:col-span-5 flex flex-col gap-5">
-          {/* Auto-saving Metadata Panel */}
-          <div className="rv-glass rounded-2xl border border-white/[0.08] shadow-lg overflow-hidden">
-            <MetadataPanel
-              rootPath={rootPath}
-              video={video}
-              selectedMediaPath={selectedMediaPath}
-              globalTags={globalTags}
-              onUpdateVideoDetail={onUpdateVideoDetail}
-              onDeleteVideo={onDeleteVideo}
-              onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
-              libraryConfig={libraryConfig}
-              onCensorClip={handleOpenCensorModal}
-              isCensoringClip={isCensoringClip}
-              censorProgress={censorProgress}
-            />
-          </div>
-
-          {/* Polished Clip Rail / Segment Editor */}
-          <div className="rv-glass p-4 rounded-2xl border border-white/[0.08] shadow-lg flex flex-col gap-4">
-            {/* Header & Mode Switcher */}
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 gap-2">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                  <Scissors className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-sans text-sm font-bold text-slate-100">
-                      {isEditingSegments ? 'Segment Split Log' : 'Clips Index'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/[0.08] text-slate-300">
-                      {filteredClips.length}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    {isEditingSegments
-                      ? 'Mark start and end points to cut segments.'
-                      : 'Browse and replay extracted reference clips.'}
-                  </p>
-                </div>
+        {/* Video Player Viewport */}
+        <div className="relative rounded-2xl overflow-hidden bg-black shadow-2xl w-full flex items-center justify-center">
+          {isMainPlaying && video.hasMainVideo === false ? (
+            <div className="p-12 flex flex-col items-center justify-center text-center gap-4 min-h-[380px] bg-[var(--surface-1)] w-full">
+              <div className="p-4 rounded-full bg-rose-500/10 text-rose-400">
+                <VideoOff className="h-10 w-10" />
               </div>
-
-              {!isEditingSegments ? (
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="text-base font-bold text-[var(--text-primary)]">Main Video Source Unavailable</h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  The full-length video was deleted to free up disk space. All extracted clips remain fully functional and saved.
+                </p>
+              </div>
+              {firstClip && (
                 <button
                   type="button"
-                  onClick={() => setIsEditingSegments(true)}
-                  className="rv-btn rv-btn-primary rv-btn-sm shrink-0 shadow-sm"
+                  onClick={() => setSelectedMediaPath(firstClip.mediaPath)}
+                  className="rv-btn rv-btn-primary rv-btn-sm mt-2"
                 >
-                  <Scissors className="h-3.5 w-3.5" />
-                  <span>Create Clips</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsEditingSegments(false)}
-                  className="rv-btn rv-btn-ghost rv-btn-sm text-xs shrink-0"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>Close Editor</span>
+                  <PlayCircle className="h-4 w-4" />
+                  <span>Play First Clip ({filteredClips.length} {filteredClips.length === 1 ? 'clip' : 'clips'} available)</span>
                 </button>
               )}
             </div>
+          ) : (
+            <VideoPlayer
+              rootPath={rootPath}
+              selectedMediaPath={selectedMediaPath}
+              posterUrl={posterUrl}
+              mediaUrl={mediaUrl}
+              videoWidth={video.width}
+              videoHeight={video.height}
+              framerate={video.framerate}
+              onTimeUpdate={setCurrentTime}
+              onDurationChange={setDuration}
+              onBufferedUpdate={setBufferedRanges}
+              videoRef={videoRef}
+            />
+          )}
+        </div>
+      </div>
 
-            {/* Search filter input if clips > 3 */}
-            {!isEditingSegments && filteredClips.length > 3 && (
-              <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+      {/* ── YouTube-Style Full-Width Bottom Video Clips Shelf ─────────────────── */}
+      <div className="flex flex-col gap-4 pt-4 border-t border-[var(--border-subtle)]">
+        {/* Shelf Header: Title, Search & Split Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-bold text-[var(--text-primary)] tracking-tight">
+              {isEditingSegments ? 'Segment Split Studio' : 'Clips'}
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--surface-2)] text-[var(--text-secondary)]">
+              {filteredClips.length}
+            </span>
+          </div>
+
+          {/* Right Controls: Search bar + Split button */}
+          <div className="flex items-center gap-2.5">
+            {!isEditingSegments && filteredClips.length > 0 && (
+              <div className="relative min-w-[200px] sm:min-w-[260px]">
+                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
                 <input
                   type="text"
                   value={clipSearchQuery}
                   onChange={(e) => setClipSearchQuery(e.target.value)}
-                  placeholder="Filter clips by title or notes..."
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-black/40 border border-white/10 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
+                  placeholder="Filter clips…"
+                  className="rv-input rv-input-sm pl-9 pr-7 text-xs w-full bg-[var(--surface-2)]"
                 />
+                {clipSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setClipSearchQuery('')}
+                    className="absolute right-2 top-2 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                    title="Clear filter"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
-            {/* Content area: Split Editor vs Clips List vs Empty State */}
-            {isEditingSegments ? (
-              <SplitPlanEditor
-                rootPath={rootPath}
-                video={video}
-                globalTags={globalTags}
-                currentTime={currentTime}
-                videoRef={videoRef}
-                onSaveSuccess={async () => {
-                  try {
-                    const result = await getVideoDetail({
-                      rootPath,
-                      videoRelativePath: video.relativePath,
-                    });
-                    onUpdateVideoDetail(result.video);
-                    setIsEditingSegments(false);
-                  } catch {
-                    setIsEditingSegments(false);
-                  }
-                }}
-                onCancel={() => setIsEditingSegments(false)}
-              />
-            ) : filteredClips.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center">
-                <div className="p-3 rounded-full bg-white/[0.05] text-slate-400 border border-white/10">
-                  <Film className="h-6 w-6 text-amber-400" />
-                </div>
-                <div className="space-y-1">
-                  <span className="font-semibold text-xs text-slate-200">
-                    No Reference Clips Extracted
-                  </span>
-                  <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-                    Split this video into shorter motion loops or action timestamps to build your reference clip index.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingSegments(true)}
-                  className="rv-btn rv-btn-primary rv-btn-sm mt-1"
-                >
-                  <Scissors className="h-3.5 w-3.5" />
-                  <span>Create First Clip</span>
-                </button>
-              </div>
-            ) : searchedClips.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                No clips matched "{clipSearchQuery}"
-              </div>
+            {!isEditingSegments ? (
+              <button
+                type="button"
+                onClick={() => setIsEditingSegments(true)}
+                className="rv-btn rv-btn-primary rv-btn-sm shrink-0 shadow-xs"
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                <span>Create Clips</span>
+              </button>
             ) : (
-              <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-                {searchedClips.map((clip, index) => (
-                  <ClipCard
-                    key={clip.mediaPath}
-                    rootPath={rootPath}
-                    clip={clip}
-                    index={index}
-                    active={selectedMediaPath === clip.mediaPath}
-                    onSelect={() => setSelectedMediaPath(clip.mediaPath)}
-                    libraryConfig={libraryConfig}
-                  />
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditingSegments(false)}
+                className="rv-btn rv-btn-ghost rv-btn-sm text-xs shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Close Studio</span>
+              </button>
             )}
           </div>
         </div>
+
+        {/* Content: Segment Splitter Studio vs YouTube Thumbnail Grid vs Empty State */}
+        {isEditingSegments ? (
+          <div className="animate-[rv-fade-in_0.2s_ease-out]">
+            <SplitPlanEditor
+              rootPath={rootPath}
+              video={video}
+              globalTags={globalTags}
+              currentTime={currentTime}
+              videoRef={videoRef}
+              onSaveSuccess={async () => {
+                try {
+                  const result = await getVideoDetail({
+                    rootPath,
+                    videoRelativePath: video.relativePath,
+                  });
+                  onUpdateVideoDetail(result.video);
+                  setIsEditingSegments(false);
+                  showToast({
+                    type: 'success',
+                    title: 'Clips Created',
+                    message: 'New video reference clips successfully generated.',
+                  });
+                } catch {
+                  setIsEditingSegments(false);
+                }
+              }}
+              onCancel={() => setIsEditingSegments(false)}
+            />
+          </div>
+        ) : filteredClips.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-[var(--surface-1)] p-10 text-center">
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] text-[var(--text-tertiary)]">
+              <Film className="h-8 w-8 text-[var(--accent)]" />
+            </div>
+            <div className="space-y-1 max-w-sm">
+              <h3 className="font-bold text-sm text-[var(--text-primary)]">
+                No Reference Clips Extracted
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)] leading-relaxed">
+                Split this full video into shorter motion loops or action timestamps to build your reference library.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditingSegments(true)}
+              className="rv-btn rv-btn-primary rv-btn-sm mt-2"
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              <span>Create First Clip</span>
+            </button>
+          </div>
+        ) : searchedClips.length === 0 ? (
+          <div className="py-12 text-center text-xs text-[var(--text-tertiary)] font-mono">
+            No clips found matching "{clipSearchQuery}"
+          </div>
+        ) : (
+          /* 3-across YouTube-style responsive thumbnail grid */
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+            {searchedClips.map((clip, index) => (
+              <ClipCard
+                key={clip.mediaPath}
+                rootPath={rootPath}
+                clip={clip}
+                index={index}
+                active={selectedMediaPath === clip.mediaPath}
+                onSelect={() => setSelectedMediaPath(clip.mediaPath)}
+                libraryConfig={libraryConfig}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Censor Video Configuration Modal */}
+      {/* ── Slide-Over Collapsible Video Metadata Drawer / Overlay ───────────── */}
+      {isMetadataDrawerOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 transition-opacity animate-[rv-fade-in_0.2s_ease-out]"
+          onClick={() => setIsMetadataDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <div
+        className={`fixed top-0 right-0 bottom-0 w-full max-w-lg z-50 bg-[var(--surface-1)] border-l border-[var(--border-default)] shadow-2xl flex flex-col transition-transform duration-300 ease-out transform ${
+          isMetadataDrawerOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none'
+        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Metadata and Properties"
+      >
+        {/* Drawer Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-default)] bg-[var(--surface-2)]">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]">
+              <SlidersHorizontal className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                Metadata &amp; Properties
+              </h3>
+              <p className="text-[11px] text-[var(--text-tertiary)] truncate max-w-xs font-mono">
+                {isMainPlaying ? 'Main Video Reference' : `Active Clip (${selectedMediaPath.split('/').pop()})`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsMetadataDrawerOpen(false)}
+            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer"
+            title="Close drawer (Esc)"
+            aria-label="Close drawer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Drawer Scrollable Body containing MetadataPanel */}
+        <div className="flex-1 overflow-y-auto p-4">
+          <MetadataPanel
+            rootPath={rootPath}
+            video={video}
+            selectedMediaPath={selectedMediaPath}
+            globalTags={globalTags}
+            globalArtists={globalArtists}
+            onUpdateVideoDetail={onUpdateVideoDetail}
+            onDeleteVideo={onDeleteVideo}
+            onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
+            libraryConfig={libraryConfig}
+            onCensorClip={handleOpenCensorModal}
+            isCensoringClip={isCensoringClip}
+            censorProgress={censorProgress}
+            className="border-0 bg-transparent p-0 shadow-none"
+            onClose={() => setIsMetadataDrawerOpen(false)}
+          />
+        </div>
+      </div>
+
+      {/* ── Censor Video Configuration Modal ────────────────────────────────── */}
       {isCensorConfigModalOpen && (
         <CensorVideoModal
           isOpen={isCensorConfigModalOpen}

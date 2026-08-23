@@ -8,11 +8,13 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +25,59 @@ import (
 
 func toForwardSlash(p string) string {
 	return filepath.ToSlash(p)
+}
+
+func CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+
+	_, err = io.Copy(out, in)
+	return err
+}
+
+func GetUniqueDestPath(destDir, filename, srcPath string) string {
+	destPath := filepath.Join(destDir, filename)
+	if srcPath != "" && destPath == srcPath {
+		return destPath
+	}
+	if _, err := os.Stat(destPath); os.IsNotExist(err) {
+		return destPath
+	}
+
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+
+	prefix := base
+	startNum := 1
+
+	re := regexp.MustCompile(`^(.*)_(\d+)$`)
+	matches := re.FindStringSubmatch(base)
+	if len(matches) == 3 {
+		prefix = matches[1]
+		if num, err := strconv.Atoi(matches[2]); err == nil {
+			startNum = num + 1
+		}
+	}
+
+	for i := startNum; ; i++ {
+		candidateName := fmt.Sprintf("%s_%d%s", prefix, i, ext)
+		candidatePath := filepath.Join(destDir, candidateName)
+		if srcPath != "" && candidatePath == srcPath {
+			return candidatePath
+		}
+		if _, err := os.Stat(candidatePath); os.IsNotExist(err) {
+			return candidatePath
+		}
+	}
 }
 
 var lastSyncTimes sync.Map // map[string]time.Time

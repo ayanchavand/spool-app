@@ -3,10 +3,14 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"reference-vault/server/pkg/db"
+	"reference-vault/server/pkg/models"
 )
 
 // SidecarMetadata stores tags and optional media metadata in a companion JSON file.
@@ -212,3 +216,57 @@ func RenameSidecar(oldMediaPath, newMediaPath string) error {
 
 	return nil
 }
+
+// ResetAndRepopulateSidecars deletes all companion sidecar JSON files in canonicalRoot and recreates fresh ones with path tags.
+func ResetAndRepopulateSidecars(canonicalRoot string) (models.RebuildSidecarsResponse, error) {
+	t0 := time.Now()
+	purgedCount := 0
+
+	// 1. Walk library and delete all media sidecar JSON files
+	_ = filepath.Walk(canonicalRoot, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		base := filepath.Base(p)
+		baseLower := strings.ToLower(base)
+		if !strings.HasSuffix(baseLower, ".json") {
+			return nil
+		}
+		// Protect system and configuration files
+		if baseLower == "project.json" || baseLower == "library.json" || baseLower == "config.json" || baseLower == "package.json" {
+			return nil
+		}
+		if strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".referencevault"))) ||
+			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".refvault"))) {
+			return nil
+		}
+
+		// Check if it is a companion sidecar file (.photo.jpg.json or photo.jpg.json)
+		if strings.HasPrefix(base, ".") || strings.Contains(strings.TrimSuffix(baseLower, ".json"), ".") {
+			if err := os.Remove(p); err == nil {
+				purgedCount++
+			}
+		}
+		return nil
+	})
+
+	// 2. Clear SQLite database cache
+	if database, err := db.GetVaultDb(canonicalRoot); err == nil {
+		_, _ = database.Exec("DELETE FROM media_items")
+	}
+
+	// 3. Force rescan and repopulate fresh sidecars and tags from directory hierarchy
+	if err := SyncMediaCache(canonicalRoot); err != nil {
+		return models.RebuildSidecarsResponse{}, fmt.Errorf("failed to repopulate media: %w", err)
+	}
+
+	items, _ := GetCachedMediaItems(canonicalRoot)
+
+	return models.RebuildSidecarsResponse{
+		Success:          true,
+		PurgedCount:      purgedCount,
+		RepopulatedCount: len(items),
+		ElapsedMs:        float64(time.Since(t0).Milliseconds()),
+	}, nil
+}
+

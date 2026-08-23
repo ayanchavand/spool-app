@@ -140,10 +140,17 @@ export function MediaLightbox({
       } else if (e.key === "+" || e.key === "=") handleZoomIn();
       else if (e.key === "-") handleZoomOut();
       else if (e.key === "0") resetZoom();
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        const tag = document.activeElement?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA") {
+          e.preventDefault();
+          onDeleteRequest(item);
+        }
+      }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose, onPrev, onNext]);
+  }, [onClose, onPrev, onNext, item, onDeleteRequest]);
 
   const resetZoom = () => {
     setZoom(1);
@@ -192,16 +199,16 @@ export function MediaLightbox({
       className="fixed inset-0 z-[var(--z-lightbox)] flex flex-col bg-black/95 backdrop-blur-2xl animate-[rv-fade-in_0.2s_ease-out] text-white"
     >
       {/* Top Header */}
-      <div className="flex items-center justify-between border-b border-white/10 bg-[var(--surface-2)] px-6 py-3 shrink-0">
+      <div className="flex items-center justify-between border-b border-[var(--border-default)] bg-[var(--surface-2)] px-6 py-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 font-mono text-[0.7rem] uppercase text-white/70">
-            {isVideoOrClip ? <Film className="h-3 w-3 text-amber-400" /> : <ImageIcon className="h-3 w-3 text-emerald-400" />}
+          <span className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] px-2 py-0.5 font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+            {isVideoOrClip ? <Film className="h-3 w-3 text-[var(--accent)]" /> : <ImageIcon className="h-3 w-3 text-emerald-400" />}
             {item.mediaType}
           </span>
-          <h3 className="font-semibold text-sm text-white truncate max-w-md" title={item.title}>
+          <h3 className="font-semibold text-sm text-[var(--text-primary)] truncate max-w-md" title={item.title}>
             {item.title}
           </h3>
-          <span className="font-mono text-xs text-white/40">
+          <span className="font-mono text-xs text-[var(--text-ghost)]">
             ({itemIndex + 1} of {totalItems})
           </span>
         </div>
@@ -209,7 +216,7 @@ export function MediaLightbox({
         {/* Action icons top right */}
         <div className="flex items-center gap-2">
           {/* Censored vs Original Tabs */}
-          <div className="flex items-center rounded-lg bg-white/[0.06] border border-white/10 p-0.5 font-mono text-[0.7rem] mr-1">
+          <div className="flex items-center rounded-lg bg-[var(--surface-3)] border border-[var(--border-default)] p-0.5 font-mono text-xs mr-1">
             <button
               type="button"
               onClick={() => {
@@ -218,8 +225,8 @@ export function MediaLightbox({
               }}
               className={`px-2.5 py-1 rounded transition-all cursor-pointer ${
                 !isCurrentCensored
-                  ? "bg-amber-400 text-black font-bold shadow-sm"
-                  : "text-white/60 hover:text-white"
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-sm"
+                  : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Original
@@ -237,7 +244,7 @@ export function MediaLightbox({
               className={`px-2.5 py-1 rounded flex items-center gap-1 transition-all cursor-pointer ${
                 isCurrentCensored
                   ? "bg-cyan-500 text-white font-bold shadow-sm"
-                  : "text-white/60 hover:text-white"
+                  : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Shield className="h-3 w-3 text-cyan-200" />
@@ -247,23 +254,23 @@ export function MediaLightbox({
 
           {/* Zoom controls for images */}
           {isImage && (
-            <div className="flex items-center gap-1 rounded-lg bg-white/[0.06] p-1 border border-white/10 mr-1">
+            <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-3)] p-1 border border-[var(--border-default)] mr-1">
               <button
                 onClick={handleZoomOut}
                 disabled={zoom <= 1}
                 title="Zoom Out (-)"
-                className="p-1 rounded text-white/60 hover:text-white disabled:opacity-30 transition"
+                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
-              <span className="px-1.5 font-mono text-[0.7rem] text-amber-300 font-bold min-w-[3rem] text-center">
+              <span className="px-1.5 font-mono text-xs text-[var(--accent)] font-bold min-w-[3rem] text-center">
                 {Math.round(zoom * 100)}%
               </span>
               <button
                 onClick={handleZoomIn}
                 disabled={zoom >= 5}
                 title="Zoom In (+)"
-                className="p-1 rounded text-white/60 hover:text-white disabled:opacity-30 transition"
+                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
               >
                 <ZoomIn className="h-4 w-4" />
               </button>
@@ -271,7 +278,7 @@ export function MediaLightbox({
                 <button
                   onClick={resetZoom}
                   title="Reset Zoom (0)"
-                  className="p-1 rounded text-amber-400 hover:text-white transition"
+                  className="p-1 rounded text-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -285,20 +292,20 @@ export function MediaLightbox({
             title={isFavorite ? "Remove from favorites" : "Add to favorites"}
             aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={isFavorite}
-            className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition cursor-pointer ${
               isFavorite
-                ? "bg-amber-400 text-black border-amber-400"
-                : "bg-white/[0.06] text-white/70 border-white/10 hover:bg-amber-400 hover:text-black"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]"
+                : "bg-[var(--surface-3)] text-[var(--text-secondary)] border-[var(--border-default)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]"
             }`}
           >
-            <Star className={`h-4 w-4 ${isFavorite ? "fill-black" : ""}`} />
+            <Star className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />
           </button>
 
           {/* Close */}
           <button
             onClick={onClose}
             aria-label="Close lightbox"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-3)] text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)] transition cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -314,7 +321,7 @@ export function MediaLightbox({
             onPrev();
           }}
           aria-label="Previous item"
-          className="absolute left-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 border border-white/15 text-white/80 backdrop-blur-md transition hover:scale-110 hover:bg-amber-400 hover:text-black hover:border-amber-400 shadow-xl"
+          className="absolute left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-black/70 border border-[var(--border-default)] text-[var(--text-primary)] backdrop-blur-md transition hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-[var(--shadow-xl)] cursor-pointer"
         >
           <ChevronLeft className="h-6 w-6" />
         </button>
@@ -326,7 +333,7 @@ export function MediaLightbox({
             onNext();
           }}
           aria-label="Next item"
-          className="absolute right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 border border-white/15 text-white/80 backdrop-blur-md transition hover:scale-110 hover:bg-amber-400 hover:text-black hover:border-amber-400 shadow-xl"
+          className="absolute right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-black/70 border border-[var(--border-default)] text-[var(--text-primary)] backdrop-blur-md transition hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-[var(--shadow-xl)] cursor-pointer"
         >
           <ChevronRight className="h-6 w-6" />
         </button>
@@ -368,17 +375,17 @@ export function MediaLightbox({
       </div>
 
       {/* Footer */}
-      <div className="flex flex-col gap-3 border-t border-white/10 bg-[var(--surface-2)] px-6 py-4 shrink-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-t border-[var(--border-default)] bg-[var(--surface-2)] px-6 py-4 shrink-0 sm:flex-row sm:items-center sm:justify-between">
         {/* Tags & Playback Rate */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 font-mono text-[0.65rem] font-semibold uppercase text-amber-300">
+          <span className="rounded-md bg-[var(--accent-muted)] border border-[var(--accent-border)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--accent)]">
             {item.mediaType}
           </span>
 
           {/* Playback speed selector */}
           {isVideoOrClip && (
             <div
-              className="flex items-center rounded-md bg-white/[0.06] border border-white/10 p-0.5 font-mono text-[0.65rem]"
+              className="flex items-center rounded-md bg-[var(--surface-3)] border border-[var(--border-default)] p-0.5 font-mono text-[10px]"
               role="group"
               aria-label="Playback speed"
             >
@@ -388,10 +395,10 @@ export function MediaLightbox({
                   onClick={() => onSetPlaybackRate(speed)}
                   aria-pressed={playbackRate === speed}
                   title={`${speed}× speed`}
-                  className={`rounded px-1.5 py-0.5 transition ${
+                  className={`rounded px-1.5 py-0.5 transition cursor-pointer ${
                     playbackRate === speed
-                      ? "bg-amber-400 text-black font-bold"
-                      : "text-white/60 hover:text-white"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {speed}x
@@ -420,7 +427,7 @@ export function MediaLightbox({
             <button
               onClick={() => onOpenTagEditor(item)}
               title="Edit sidecar JSON tags"
-              className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 font-mono text-[0.7rem] font-bold text-amber-300 hover:bg-amber-400 hover:text-black transition"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] px-2.5 py-1 font-mono text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer"
             >
               {item.tags.length === 0 ? (
                 <>
@@ -440,7 +447,7 @@ export function MediaLightbox({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsCensorOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-1.5 font-mono text-xs text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition"
+            className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-mono text-xs text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition cursor-pointer"
             title="Open NSFW Censor Studio"
           >
             <Shield className="h-3.5 w-3.5" aria-hidden="true" />
@@ -449,7 +456,7 @@ export function MediaLightbox({
 
           <button
             onClick={() => onCopyPath(item.mediaPath)}
-            className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             Copy Path
@@ -457,7 +464,7 @@ export function MediaLightbox({
 
           <button
             onClick={() => onOpenPalette(item)}
-            className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 font-mono text-xs text-amber-300 hover:bg-amber-400/20 hover:border-amber-400 transition"
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] px-3 py-1.5 font-mono text-xs text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer"
           >
             <Palette className="h-3.5 w-3.5" aria-hidden="true" />
             Palette
@@ -465,7 +472,7 @@ export function MediaLightbox({
 
           <button
             onClick={() => onDeleteRequest(item)}
-            className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 hover:border-rose-500 transition"
+            className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 hover:border-rose-500 transition cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Delete
@@ -475,7 +482,7 @@ export function MediaLightbox({
             href={item.mediaUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-mono text-xs text-white hover:bg-white/[0.1] transition"
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Direct Link

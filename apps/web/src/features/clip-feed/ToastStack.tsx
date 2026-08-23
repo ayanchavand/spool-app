@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Check, X, AlertCircle, Info } from "lucide-react";
+import { Check, X, AlertCircle, Info, RotateCcw } from "lucide-react";
 import type { Toast } from "./hooks/useToastQueue";
 
 interface ToastStackProps {
@@ -38,6 +38,18 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
         >
           {ICONS[toast.type ?? "success"]}
           <span className="text-white/90">{toast.message}</span>
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action?.onClick();
+                onDismiss(toast.id);
+              }}
+              className="ml-2 flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-400 hover:text-black transition border border-amber-400/50 shadow-md cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>{toast.action.label}</span>
+            </button>
+          )}
           <button
             onClick={() => onDismiss(toast.id)}
             aria-label="Dismiss notification"

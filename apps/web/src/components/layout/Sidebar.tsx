@@ -8,6 +8,8 @@ import {
   PieChart,
   LayoutGrid,
   Search,
+  PanelLeftClose,
+  PanelLeft,
 } from "lucide-react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
@@ -31,6 +33,7 @@ interface NavItem {
   label: string;
   view: Route["view"];
   icon: typeof Library;
+  shortcut?: string;
   requiresProject: boolean;
   group: "workspace" | "system";
 }
@@ -40,6 +43,7 @@ const navItems: NavItem[] = [
     label: "Library",
     view: "BROWSE_LIBRARY",
     icon: Library,
+    shortcut: "⌘1",
     requiresProject: true,
     group: "workspace",
   },
@@ -47,6 +51,7 @@ const navItems: NavItem[] = [
     label: "Clip Feed",
     view: "CLIP_FEED",
     icon: Sparkles,
+    shortcut: "⌘2",
     requiresProject: true,
     group: "workspace",
   },
@@ -54,6 +59,7 @@ const navItems: NavItem[] = [
     label: "Canvas",
     view: "CANVAS",
     icon: LayoutGrid,
+    shortcut: "⌘3",
     requiresProject: true,
     group: "workspace",
   },
@@ -61,6 +67,7 @@ const navItems: NavItem[] = [
     label: "Tags",
     view: "BROWSE_TAGS",
     icon: Tag,
+    shortcut: "⌘4",
     requiresProject: true,
     group: "workspace",
   },
@@ -68,6 +75,7 @@ const navItems: NavItem[] = [
     label: "Import",
     view: "IMPORT_VIDEO",
     icon: Upload,
+    shortcut: "⌘5",
     requiresProject: true,
     group: "workspace",
   },
@@ -75,6 +83,7 @@ const navItems: NavItem[] = [
     label: "Stats",
     view: "STATS",
     icon: PieChart,
+    shortcut: "⌘6",
     requiresProject: true,
     group: "system",
   },
@@ -82,16 +91,17 @@ const navItems: NavItem[] = [
     label: "Settings",
     view: "SETTINGS",
     icon: Settings,
+    shortcut: "⌘,",
     requiresProject: false,
     group: "system",
   },
 ];
 
-function isActive(activeView: Route["view"], itemView: Route["view"]): boolean {
+function isActive(activeRoute: Route, itemView: Route["view"]): boolean {
   if (itemView === "BROWSE_LIBRARY") {
-    return activeView === "BROWSE_LIBRARY" || activeView === "VIEW_VIDEO";
+    return activeRoute.view === "BROWSE_LIBRARY" || activeRoute.view === "VIEW_VIDEO";
   }
-  return activeView === itemView;
+  return activeRoute.view === itemView;
 }
 
 function NavButton({
@@ -113,10 +123,11 @@ function NavButton({
       disabled={disabled}
       onClick={onClick}
       className={`rv-sidebar-item ${active ? "rv-sidebar-item-active" : ""}`}
-      title={!isExpanded ? item.label : undefined}
+      title={!isExpanded ? `${item.label} (${item.shortcut})` : undefined}
       aria-current={active ? "page" : undefined}
+      aria-label={item.label}
     >
-      {/* Amber active indicator */}
+      {/* Active Indicator Accent Pill */}
       {active && <span className="rv-sidebar-active-pill" aria-hidden="true" />}
 
       <item.icon
@@ -124,12 +135,26 @@ function NavButton({
         style={{ color: active ? "var(--accent)" : undefined }}
         aria-hidden="true"
       />
-      <span className="rv-sidebar-item-label">{item.label}</span>
+      <span className="rv-sidebar-item-label flex-1">{item.label}</span>
+      {isExpanded && item.shortcut && (
+        <span
+          className="font-mono text-[9px] px-1.5 py-0.5 rounded opacity-40 group-hover:opacity-70 transition-opacity"
+          style={{
+            background: "rgba(255, 255, 255, 0.06)",
+            border: "1px solid var(--border-subtle)",
+            color: "var(--text-tertiary)",
+          }}
+        >
+          {item.shortcut}
+        </span>
+      )}
     </button>
   );
 }
 
 export function Sidebar({
+  collapsed = false,
+  onToggleCollapse,
   activeRoute,
   hasActiveProject,
   projects = [],
@@ -140,82 +165,95 @@ export function Sidebar({
   isBusy,
 }: SidebarProps) {
   const navigate = useVaultNavigate();
-  const [isHovered, setIsHovered] = useState(false);
-  const isExpanded = isHovered;
+  const isExpanded = !collapsed;
 
   const workspaceItems = navItems.filter((i) => i.group === "workspace");
   const systemItems = navItems.filter((i) => i.group === "system");
 
   return (
     <aside
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       className={`rv-sidebar ${
         isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
       } hidden sm:flex`}
-      style={{ transition: "width var(--duration-slow) var(--ease-smooth)" }}
+      style={{
+        transition: "width var(--duration-slow) var(--ease-smooth)",
+        userSelect: "none",
+      }}
+      aria-label="Sidebar Navigation"
     >
       {/* Sidebar Header & Brand */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          padding: "12px 10px 8px",
+          padding: isExpanded ? "12px 12px 8px" : "12px 8px 8px",
           borderBottom: "1px solid var(--border-subtle)",
           flexShrink: 0,
           gap: "8px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <div
-            style={{
-              width: "24px",
-              height: "24px",
-              borderRadius: "var(--radius-sm)",
-              background: "var(--gradient-accent)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <span
+        <div style={{ display: "flex", alignItems: "center", justifyContent: isExpanded ? "space-between" : "center", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+            <div
               style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                fontWeight: "800",
-                color: "var(--accent-text)",
+                width: "26px",
+                height: "26px",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--gradient-accent)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+                boxShadow: "var(--shadow-glow-sm)",
               }}
             >
-              RV
-            </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "11px",
+                  fontWeight: "800",
+                  color: "var(--accent-text)",
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                RV
+              </span>
+            </div>
+            {isExpanded && (
+              <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                <span
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "11px",
+                    fontWeight: "var(--weight-bold)",
+                    color: "var(--text-primary)",
+                    letterSpacing: "0.02em",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Reference Vault
+                </span>
+              </div>
+            )}
           </div>
-          {isExpanded && (
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "11px",
-                fontWeight: "var(--weight-bold)",
-                color: "var(--text-primary)",
-                letterSpacing: "0.02em",
-                whiteSpace: "nowrap",
-              }}
+
+          {/* Toggle Sidebar Button */}
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="rv-icon-btn rv-icon-btn-sm text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+              title={isExpanded ? "Collapse Sidebar (⌘\\)" : "Expand Sidebar (⌘\\)"}
+              aria-label={isExpanded ? "Collapse Sidebar" : "Expand Sidebar"}
             >
-              Reference Vault
-            </span>
-          )}
-          {isBusy && (
-            <span
-              className="rv-toolbar-status-dot rv-toolbar-status-dot-busy"
-              title="Scanning library..."
-              style={{ marginLeft: "auto" }}
-            />
+              {isExpanded ? <PanelLeftClose size={13} /> : <PanelLeft size={13} />}
+            </button>
           )}
         </div>
 
-        {/* Project Selector embedded in Sidebar */}
+        {/* Project Selector in Expanded Mode */}
         {isExpanded && projects.length > 0 && onSelectProject && onProjectCreated && (
-          <div style={{ marginTop: "4px", width: "100%" }}>
+          <div style={{ marginTop: "2px", width: "100%" }}>
             <ProjectSelector
               projects={projects}
               activeProject={activeProject}
@@ -225,7 +263,7 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Command Palette Search Trigger Input (Expanded State) */}
+        {/* Command Palette Trigger */}
         {isExpanded && onOpenCommandPalette && (
           <button
             type="button"
@@ -236,39 +274,39 @@ export function Sidebar({
               justifyContent: "space-between",
               width: "100%",
               padding: "6px 10px",
-              marginTop: "4px",
+              marginTop: "2px",
               borderRadius: "var(--radius-md)",
-              border: "1px solid var(--border-subtle)",
-              background: "rgba(255, 255, 255, 0.03)",
-              color: "var(--text-ghost)",
+              border: "1px solid var(--border-default)",
+              background: "var(--surface-2)",
+              color: "var(--text-tertiary)",
               fontSize: "11px",
               cursor: "pointer",
-              transition: "all 0.15s ease",
+              transition: "all var(--duration-fast) var(--ease-smooth)",
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.borderColor = "var(--border-default)";
-              e.currentTarget.style.background = "rgba(255, 255, 255, 0.06)";
-              e.currentTarget.style.color = "var(--text-secondary)";
+              e.currentTarget.style.borderColor = "var(--border-hover)";
+              e.currentTarget.style.background = "var(--surface-3)";
+              e.currentTarget.style.color = "var(--text-primary)";
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.borderColor = "var(--border-subtle)";
-              e.currentTarget.style.background = "rgba(255, 255, 255, 0.03)";
-              e.currentTarget.style.color = "var(--text-ghost)";
+              e.currentTarget.style.borderColor = "var(--border-default)";
+              e.currentTarget.style.background = "var(--surface-2)";
+              e.currentTarget.style.color = "var(--text-tertiary)";
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <Search size={12} />
-              <span>Search...</span>
+              <Search size={12} style={{ color: "var(--accent)" }} />
+              <span>Search vault…</span>
             </div>
             <kbd
               style={{
                 fontFamily: "var(--font-mono)",
                 fontSize: "9px",
                 padding: "1px 5px",
-                borderRadius: "4px",
-                background: "rgba(255, 255, 255, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.12)",
-                color: "var(--text-muted)",
+                borderRadius: "var(--radius-xs)",
+                background: "var(--surface-4)",
+                border: "1px solid var(--border-default)",
+                color: "var(--text-ghost)",
               }}
             >
               ⌘K
@@ -277,7 +315,7 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Navigation */}
+      {/* Navigation Links */}
       <nav
         style={{
           display: "flex",
@@ -285,8 +323,8 @@ export function Sidebar({
           flex: 1,
           overflowY: "auto",
           overflowX: "hidden",
-          padding: "12px 8px 8px",
-          gap: "1px",
+          padding: "10px 8px 8px",
+          gap: "2px",
         }}
         aria-label="Main navigation"
       >
@@ -304,7 +342,7 @@ export function Sidebar({
           <NavButton
             key={item.label}
             item={item}
-            active={isActive(activeRoute.view, item.view)}
+            active={isActive(activeRoute, item.view)}
             disabled={item.requiresProject && !hasActiveProject}
             isExpanded={isExpanded}
             onClick={() => navigate({ view: item.view } as Route)}
@@ -327,7 +365,7 @@ export function Sidebar({
             className="rv-sidebar-section"
             style={{ marginBottom: "4px", paddingLeft: "4px" }}
           >
-            Tools
+            System
           </div>
         )}
 
@@ -335,7 +373,7 @@ export function Sidebar({
           <NavButton
             key={item.label}
             item={item}
-            active={isActive(activeRoute.view, item.view)}
+            active={isActive(activeRoute, item.view)}
             disabled={item.requiresProject && !hasActiveProject}
             isExpanded={isExpanded}
             onClick={() => navigate({ view: item.view } as Route)}
@@ -346,7 +384,7 @@ export function Sidebar({
       {/* Footer: Theme Selector & Version Tag */}
       <div
         style={{
-          padding: "10px 10px",
+          padding: "8px 10px",
           borderTop: "1px solid var(--border-subtle)",
           display: "flex",
           alignItems: "center",
@@ -361,12 +399,13 @@ export function Sidebar({
             type="button"
             className="rv-icon-btn rv-icon-btn-sm"
             onClick={onOpenCommandPalette}
-            title="Search command palette (⌘K)"
+            title="Command palette (⌘K)"
+            aria-label="Command palette"
           >
-            <Search size={14} />
+            <Search size={13} />
           </button>
         )}
-        <ThemeSelector variant="toolbar" />
+        <ThemeSelector variant="toolbar" showLabel={isExpanded} />
         {isExpanded && (
           <span
             style={{
@@ -383,3 +422,4 @@ export function Sidebar({
     </aside>
   );
 }
+

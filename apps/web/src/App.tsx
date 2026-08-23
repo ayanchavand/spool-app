@@ -15,6 +15,7 @@ import {
   Tag,
   Upload,
   Image,
+  LayoutGrid,
   Settings as SettingsIcon,
   Sparkles,
   Search,
@@ -99,7 +100,7 @@ function extractTags(metadata?: JsonObject): string[] {
 
 interface MobileTabItem {
   label: string;
-  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "CANVAS" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
   icon: typeof Library;
   requiresProject: boolean;
 }
@@ -107,8 +108,9 @@ interface MobileTabItem {
 const mobileTabItems: MobileTabItem[] = [
   { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
   { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
-  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
+  { label: "Canvas",   view: "CANVAS",         icon: LayoutGrid,   requiresProject: true },
   { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
+  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
   { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
@@ -147,8 +149,24 @@ function AppContent() {
   const deleteVideoMutation = useDeleteVideo(activeRootPath);
 
   // Sidebar + Command Palette state
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("rv_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("rv_sidebar_collapsed", String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   // Global Focus Blur Mode
   const [focusBlurEnabled, setFocusBlurEnabled] = useState(
@@ -189,6 +207,22 @@ function AppContent() {
     return Array.from(set).sort();
   }, [scanResult?.videos]);
 
+  const globalArtists = useMemo(() => {
+    if (!scanResult || !Array.isArray(scanResult.videos)) return [];
+    const set = new Set<string>();
+    scanResult.videos.forEach((v: ScannedVideo) => {
+      const a = v.metadata?.artist;
+      if (typeof a === "string" && a.trim()) set.add(a.trim());
+      if (Array.isArray(v.clips)) {
+        v.clips.forEach((c: ScannedClip) => {
+          const ca = c.metadata?.artist;
+          if (typeof ca === "string" && ca.trim()) set.add(ca.trim());
+        });
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [scanResult?.videos]);
+
   // ─── Cmd+K & Global Shortcuts (Input-Guarded) ─────────────────────────────
 
   useEffect(() => {
@@ -206,17 +240,45 @@ function AppContent() {
           e.preventDefault();
           setCommandPaletteOpen((prev) => !prev);
         }
+        return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         if (!isInputFocused) {
           e.preventDefault();
-          setSidebarCollapsed((prev) => !prev);
+          toggleSidebar();
+        }
+        return;
+      }
+
+      // Fast Navigation Shortcuts (⌘1..⌘6, ⌘,)
+      if ((e.metaKey || e.ctrlKey) && !isInputFocused) {
+        if (e.key === "1") {
+          e.preventDefault();
+          navigate({ view: "BROWSE_LIBRARY" });
+        } else if (e.key === "2") {
+          e.preventDefault();
+          navigate({ view: "CLIP_FEED" });
+        } else if (e.key === "3") {
+          e.preventDefault();
+          navigate({ view: "CANVAS" });
+        } else if (e.key === "4") {
+          e.preventDefault();
+          navigate({ view: "BROWSE_TAGS" });
+        } else if (e.key === "5") {
+          e.preventDefault();
+          navigate({ view: "IMPORT_VIDEO" });
+        } else if (e.key === "6") {
+          e.preventDefault();
+          navigate({ view: "STATS" });
+        } else if (e.key === ",") {
+          e.preventDefault();
+          navigate({ view: "SETTINGS" });
         }
       }
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [commandPaletteOpen]);
+  }, [commandPaletteOpen, toggleSidebar, navigate]);
 
   // ─── Project Selection ────────────────────────────────────────────────────
 
@@ -403,7 +465,7 @@ function AppContent() {
         {/* Sidebar */}
         <Sidebar
           collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          onToggleCollapse={toggleSidebar}
           activeRoute={activeRoute}
           hasActiveProject={!!activeRootPath}
           projects={projects}
@@ -494,6 +556,7 @@ function AppContent() {
                     rootPath={activeRootPath!}
                     video={videoDetail}
                     globalTags={globalTags}
+                    globalArtists={globalArtists}
                     onUpdateVideoDetail={() => {
                       videoDetailQuery.refetch();
                       scanQuery.refetch();

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -1122,4 +1123,371 @@ func SampleVideoCensor(req models.SampleVideoCensorRequest) (models.SampleVideoC
 	return res, nil
 }
 
+// evaluateAspectFilter tests whether the detected classes satisfy the sorting criteria.
+func evaluateAspectFilter(detectedClasses []string, req models.SortMediaByAspectsRequest) bool {
+	detectedSet := make(map[string]bool)
+	for _, c := range detectedClasses {
+		detectedSet[strings.ToLower(strings.TrimSpace(c))] = true
+	}
 
+	preset := strings.ToLower(strings.TrimSpace(req.Preset))
+
+	switch preset {
+	case "breast_only", "breasts_only", "breast":
+		// Has nipple, and NO vagina, penis, anus, make_love
+		return detectedSet["nipple"] && !detectedSet["vagina"] && !detectedSet["penis"] && !detectedSet["anus"] && !detectedSet["make_love"]
+
+	case "breast_and_vagina", "breast_vagina", "breasts_and_vagina":
+		// Has nipple AND vagina, and NO penis, anus, make_love
+		return detectedSet["nipple"] && detectedSet["vagina"] && !detectedSet["penis"] && !detectedSet["anus"] && !detectedSet["make_love"]
+
+	case "breast_and_penis", "breast_penis", "breasts_and_penis":
+		// Has nipple AND penis, and NO vagina, anus, make_love
+		return detectedSet["nipple"] && detectedSet["penis"] && !detectedSet["vagina"] && !detectedSet["anus"] && !detectedSet["make_love"]
+
+	case "genitals_only", "genital_only", "genitals":
+		// Has at least one genital (vagina, penis, anus) and NO nipple
+		return (detectedSet["vagina"] || detectedSet["penis"] || detectedSet["anus"]) && !detectedSet["nipple"]
+
+	case "sexual_acts", "sexual_act", "make_love":
+		// Has make_love detection
+		return detectedSet["make_love"]
+
+	default:
+		// Custom rules: check requiredClasses and excludedClasses
+		if len(req.RequiredClasses) == 0 && len(req.ExcludedClasses) == 0 {
+			// If no explicit filter provided, default to requiring at least one detection
+			return len(detectedSet) > 0
+		}
+
+		// Check excluded classes
+		for _, ex := range req.ExcludedClasses {
+			exClean := strings.ToLower(strings.TrimSpace(ex))
+			if detectedSet[exClean] {
+				return false
+			}
+		}
+
+		matchMode := strings.ToLower(strings.TrimSpace(req.MatchMode))
+		if len(req.RequiredClasses) > 0 {
+			reqSet := make(map[string]bool)
+			for _, r := range req.RequiredClasses {
+				reqSet[strings.ToLower(strings.TrimSpace(r))] = true
+			}
+
+			if matchMode == "exact" {
+				if len(detectedSet) != len(reqSet) {
+					return false
+				}
+				for r := range reqSet {
+					if !detectedSet[r] {
+						return false
+					}
+				}
+				return true
+			} else if matchMode == "contains_any" {
+				anyMatch := false
+				for r := range reqSet {
+					if detectedSet[r] {
+						anyMatch = true
+						break
+					}
+				}
+				return anyMatch
+			} else { // "contains_all" (default)
+				for r := range reqSet {
+					if !detectedSet[r] {
+						return false
+					}
+				}
+				return true
+			}
+		}
+
+		return true
+	}
+}
+
+// SortMediaByAspects scans media in canonicalRoot/refvault_media/images, classifies them via EraX YOLO11 sidecar,
+// and moves matching images into the requested folder within refvault_media/images/<folderName>.
+func SortMediaByAspects(canonicalRoot string, req models.SortMediaByAspectsRequest) (models.SortMediaByAspectsResponse, error) {
+	t0 := time.Now()
+
+	// 1. Sanitize folder name
+	cleanFolderName := strings.TrimSpace(req.FolderName)
+	cleanFolderName = strings.ReplaceAll(cleanFolderName, "\\", "/")
+	cleanFolderName = strings.Trim(cleanFolderName, "/")
+	cleanFolderName = filepath.Clean(cleanFolderName)
+	cleanFolderName = filepath.Base(cleanFolderName)
+	if cleanFolderName == "." || cleanFolderName == "" || strings.HasPrefix(cleanFolderName, "..") {
+		cleanFolderName = "sorted_media"
+	}
+
+	// 2. Locate images container directory inside canonicalRoot
+	mBase := filepath.Join(canonicalRoot, "refvault_media")
+	if _, err := os.Stat(mBase); os.IsNotExist(err) {
+		altMBase := filepath.Join(canonicalRoot, "refVault_Media")
+		if info, err := os.Stat(altMBase); err == nil && info.IsDir() {
+			mBase = altMBase
+		} else {
+			_ = os.MkdirAll(mBase, 0755)
+		}
+	}
+
+	imagesRoot := filepath.Join(mBase, "images")
+	if _, err := os.Stat(imagesRoot); os.IsNotExist(err) {
+		_ = os.MkdirAll(imagesRoot, 0755)
+	}
+
+	targetDestDir := filepath.Join(imagesRoot, cleanFolderName)
+	_ = os.MkdirAll(targetDestDir, 0755)
+
+	targetRelDir, _ := filepath.Rel(canonicalRoot, targetDestDir)
+	targetRelDir = filepath.ToSlash(targetRelDir)
+
+	// 3. Determine source directory and recursion mode
+	sourceDir := imagesRoot
+	cleanSource := strings.TrimSpace(req.SourceSubfolder)
+	if cleanSource != "" && cleanSource != "." && cleanSource != "/" {
+		cleanSource = filepath.ToSlash(cleanSource)
+		cleanSource = strings.TrimPrefix(cleanSource, "refvault_media/images/")
+		cleanSource = strings.TrimPrefix(cleanSource, "refVault_Media/images/")
+		cleanSource = strings.TrimPrefix(cleanSource, "images/")
+		cleanSource = strings.Trim(cleanSource, "/")
+		if cleanSource != "" {
+			customSourceDir := filepath.Join(imagesRoot, cleanSource)
+			if info, err := os.Stat(customSourceDir); err == nil && info.IsDir() {
+				sourceDir = customSourceDir
+			}
+		}
+	}
+
+	includeSubs := true
+	if req.IncludeSubfolders != nil {
+		includeSubs = *req.IncludeSubfolders
+	}
+
+	var candidateAbsPaths []string
+	var candidateRelPaths []string
+
+	if len(req.MediaRelativePaths) > 0 {
+		for _, rel := range req.MediaRelativePaths {
+			abs := filepath.Join(canonicalRoot, rel)
+			if info, err := os.Stat(abs); err == nil && !info.IsDir() && !IsCensoredFile(abs) && !IsSidecarFile(abs) {
+				// Don't process files already in the target directory
+				if filepath.Dir(abs) != targetDestDir {
+					candidateAbsPaths = append(candidateAbsPaths, abs)
+					candidateRelPaths = append(candidateRelPaths, filepath.ToSlash(rel))
+				}
+			}
+		}
+	} else if includeSubs {
+		// Scan recursively in sourceDir
+		_ = filepath.Walk(sourceDir, func(p string, info os.FileInfo, err error) error {
+			if err != nil || info == nil || info.IsDir() {
+				return nil
+			}
+			if filepath.Dir(p) == targetDestDir {
+				return nil
+			}
+			if IsCensoredFile(p) || IsSidecarFile(p) {
+				return nil
+			}
+			ext := strings.ToLower(filepath.Ext(p))
+			if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".bmp" || ext == ".avif" || ext == ".gif" {
+				rel, _ := filepath.Rel(canonicalRoot, p)
+				candidateAbsPaths = append(candidateAbsPaths, p)
+				candidateRelPaths = append(candidateRelPaths, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+	} else {
+		// Scan only immediate root level inside sourceDir (skip all subdirectories)
+		if entries, err := os.ReadDir(sourceDir); err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() {
+					continue
+				}
+				p := filepath.Join(sourceDir, entry.Name())
+				if filepath.Dir(p) == targetDestDir {
+					continue
+				}
+				if IsCensoredFile(p) || IsSidecarFile(p) {
+					continue
+				}
+				ext := strings.ToLower(filepath.Ext(p))
+				if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".bmp" || ext == ".avif" || ext == ".gif" {
+					rel, _ := filepath.Rel(canonicalRoot, p)
+					candidateAbsPaths = append(candidateAbsPaths, p)
+					candidateRelPaths = append(candidateRelPaths, filepath.ToSlash(rel))
+				}
+			}
+		}
+	}
+
+	totalScanned := len(candidateAbsPaths)
+	if totalScanned == 0 {
+		return models.SortMediaByAspectsResponse{
+			Success:           true,
+			TotalScanned:      0,
+			MatchedCount:      0,
+			MovedCount:        0,
+			TargetFolder:      cleanFolderName,
+			TargetRelativeDir: targetRelDir,
+			ElapsedMs:         float64(time.Since(t0).Milliseconds()),
+		}, nil
+	}
+
+	EnsureSidecarRunning()
+
+	confThresh := 0.15
+	if req.ConfThreshold != nil && *req.ConfThreshold > 0 {
+		confThresh = *req.ConfThreshold
+	}
+
+	// 4. Batch classify via sidecar
+	const batchSize = 16
+	var movedFiles []string
+	matchedCount := 0
+	movedCount := 0
+
+	database, _ := db.GetVaultDb(canonicalRoot)
+
+	for i := 0; i < totalScanned; i += batchSize {
+		end := i + batchSize
+		if end > totalScanned {
+			end = totalScanned
+		}
+
+		batchAbs := candidateAbsPaths[i:end]
+		batchRel := candidateRelPaths[i:end]
+
+		// Build in-memory base64 payload
+		var imagesPayload []map[string]interface{}
+		for idx, absP := range batchAbs {
+			if data, err := os.ReadFile(absP); err == nil {
+				imagesPayload = append(imagesPayload, map[string]interface{}{
+					"path":        batchRel[idx],
+					"imageBase64": base64.StdEncoding.EncodeToString(data),
+				})
+			}
+		}
+
+		classifyPayload := map[string]interface{}{
+			"files":  batchAbs,
+			"images": imagesPayload,
+			"conf":   confThresh,
+		}
+		bodyBytes, _ := json.Marshal(classifyPayload)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", getCensorApiBaseUrl()+"/api/censor/classify", bytes.NewReader(bodyBytes))
+		if err != nil {
+			cancel()
+			return models.SortMediaByAspectsResponse{}, fmt.Errorf("failed creating classification request: %w", err)
+		}
+
+		httpReq.Header.Set("Content-Type", "application/json")
+		resp, errDo := censorClient.Do(httpReq)
+		if errDo != nil {
+			cancel()
+			return models.SortMediaByAspectsResponse{}, fmt.Errorf("censor sidecar unreachable (%s): %w", getCensorApiBaseUrl(), errDo)
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			cancel()
+			return models.SortMediaByAspectsResponse{}, fmt.Errorf("censor sidecar returned status %d: %s", resp.StatusCode, string(body))
+		}
+
+		var sidecarRes models.ClassifyResponse
+		if errDecode := json.NewDecoder(resp.Body).Decode(&sidecarRes); errDecode != nil {
+			resp.Body.Close()
+			cancel()
+			return models.SortMediaByAspectsResponse{}, fmt.Errorf("failed decoding classification response: %w", errDecode)
+		}
+		resp.Body.Close()
+		cancel()
+
+		// Map results by path
+		classMap := make(map[string][]string)
+		for _, item := range sidecarRes.Items {
+			classMap[item.Path] = item.Classes
+		}
+
+		for idx, absP := range batchAbs {
+			relP := batchRel[idx]
+			classes, ok := classMap[relP]
+			if !ok {
+				classes = classMap[absP]
+			}
+
+			// Evaluate rule condition
+			isMatch := evaluateAspectFilter(classes, req)
+			if !isMatch {
+				continue
+			}
+
+			matchedCount++
+
+			// Perform MOVE operation
+			filename := filepath.Base(absP)
+			destPath := GetUniqueDestPath(targetDestDir, filename, absP)
+			if destPath == absP {
+				continue
+			}
+
+			// Move file
+			moveOk := false
+			if err := os.Rename(absP, destPath); err == nil {
+				moveOk = true
+			} else {
+				if err := CopyFile(absP, destPath); err == nil {
+					_ = os.Remove(absP)
+					moveOk = true
+				}
+			}
+
+			if moveOk {
+				_ = RenameSidecar(absP, destPath)
+				relNew, _ := filepath.Rel(canonicalRoot, destPath)
+				slashNew := filepath.ToSlash(relNew)
+
+				// Update SQLite database
+				if database != nil {
+					database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path = ?", relP, filepath.ToSlash(absP))
+
+					tags := ExtractTagsFromPath(slashNew)
+					tagsBytes, _ := json.Marshal(tags)
+					mType := inferMediaType(filename)
+					if srcInfo, err := os.Stat(destPath); err == nil {
+						database.Exec(`
+							INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
+							VALUES (?, ?, ?, ?, ?)
+							ON CONFLICT(relative_path) DO UPDATE SET
+								type = excluded.type,
+								size_bytes = excluded.size_bytes,
+								tags_json = excluded.tags_json,
+								mtime_ms = excluded.mtime_ms
+						`, slashNew, mType, srcInfo.Size(), string(tagsBytes), srcInfo.ModTime().UnixMilli())
+					}
+				}
+
+				movedFiles = append(movedFiles, slashNew)
+				movedCount++
+			}
+		}
+	}
+
+	return models.SortMediaByAspectsResponse{
+		Success:           true,
+		TotalScanned:      totalScanned,
+		MatchedCount:      matchedCount,
+		MovedCount:        movedCount,
+		TargetFolder:      cleanFolderName,
+		TargetRelativeDir: targetRelDir,
+		MovedFiles:        movedFiles,
+		ElapsedMs:         float64(time.Since(t0).Milliseconds()),
+	}, nil
+}

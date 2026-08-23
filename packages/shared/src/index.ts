@@ -721,8 +721,46 @@ export interface CensorPreset {
   config: CensorPresetConfig;
 }
 
+// ─── AI Media Sorter / Classifier Types ──────────────────────────────────────
 
+export type SortMediaAspectPreset =
+  | "breast_only"
+  | "breast_and_vagina"
+  | "breast_and_penis"
+  | "genitals_only"
+  | "sexual_acts"
+  | "custom";
 
+export interface SortMediaByAspectsRequest {
+  rootPath: string;
+  folderName: string;
+  preset?: SortMediaAspectPreset;
+  requiredClasses?: string[];
+  excludedClasses?: string[];
+  matchMode?: "exact" | "contains_all" | "contains_any";
+  mediaRelativePaths?: string[];
+  confThreshold?: number;
+  includeSubfolders?: boolean;
+  sourceSubfolder?: string;
+}
 
+export interface SortMediaByAspectsResponse {
+  success: boolean;
+  totalScanned: number;
+  matchedCount: number;
+  movedCount: number;
+  targetFolder: string;
+  targetRelativeDir: string;
+  elapsedMs: number;
+}
 
+export interface RebuildSidecarsRequest {
+  rootPath: string;
+}
 
+export interface RebuildSidecarsResponse {
+  success: boolean;
+  purgedCount: number;
+  repopulatedCount: number;
+  elapsedMs: number;
+}

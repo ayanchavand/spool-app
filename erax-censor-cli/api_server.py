@@ -322,6 +322,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
             self._handle_showcase(req_data)
         elif parsed.path in ("/api/censor/batch", "/censor/batch", "/batch"):
             self._handle_batch(req_data)
+        elif parsed.path in ("/api/censor/classify", "/censor/classify", "/classify"):
+            self._handle_classify(req_data)
         elif parsed.path in ("/api/censor/video/sample", "/censor/video/sample", "/video/sample"):
             self._handle_video_sample(req_data)
         elif parsed.path in ("/api/censor/video", "/censor/video", "/video"):
@@ -674,6 +676,139 @@ class CensorApiHandler(BaseHTTPRequestHandler):
             })
         except Exception as e:
             self._send_json(500, {"error": f"Batch censoring failed: {str(e)}"})
+
+    def _handle_classify(self, req: dict):
+        """
+        Classifies images by detecting all NSFW / anatomical objects and returns detected classes and metadata.
+        Does not modify or write censored images to disk.
+        """
+        files_raw = req.get("files", [])
+        images_payload = req.get("images", [])
+        conf_thresh = float(req.get("conf", 0.15))
+        class_conf_overrides = req.get("classConf") or req.get("class_conf") or {}
+        host_lib = req.get("hostLibraryPath") or req.get("host_library_path")
+
+        active_class_conf = dict(DEFAULT_CLASS_CONF)
+        if isinstance(class_conf_overrides, dict):
+            for k, v in class_conf_overrides.items():
+                if k in active_class_conf:
+                    try:
+                        active_class_conf[k] = float(v)
+                    except Exception:
+                        pass
+
+        target_classes = set(CLASS_NAMES)
+        items_out = []
+        t0 = time.perf_counter()
+
+        # 1. In-memory batch mode (base64 image payload)
+        if images_payload:
+            for itm in images_payload:
+                itm_b64 = itm.get("imageBase64") or itm.get("image_base64")
+                itm_path = itm.get("path", "")
+                if not itm_b64:
+                    continue
+
+                try:
+                    t_item0 = time.perf_counter()
+                    img_data = base64.b64decode(itm_b64)
+                    nparr = np.frombuffer(img_data, np.uint8)
+                    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                    if img is None:
+                        items_out.append({"path": itm_path, "success": False, "error": "decode error", "classes": []})
+                        continue
+
+                    detections = detect_nsfw(
+                        model=GLOBAL_MODEL,
+                        image_bgr=img,
+                        target_classes=target_classes,
+                        conf_threshold=conf_thresh,
+                        class_conf=active_class_conf,
+                        device=GLOBAL_DEVICE,
+                    )
+
+                    detected_classes = sorted(list({d.get("class", "").lower() for d in detections if d.get("class")}))
+                    item_el = time.perf_counter() - t_item0
+
+                    items_out.append({
+                        "path": itm_path,
+                        "success": True,
+                        "classes": detected_classes,
+                        "detectionsCount": len(detections),
+                        "detections": [
+                            {
+                                "class": d.get("class"),
+                                "conf": round(float(d.get("conf", 0.0)), 3),
+                                "box": [int(b) for b in d.get("box", (0, 0, 0, 0))],
+                            }
+                            for d in detections
+                        ],
+                        "elapsedSec": round(item_el, 3),
+                    })
+                except Exception as ex:
+                    items_out.append({"path": itm_path, "success": False, "error": str(ex), "classes": []})
+
+            elapsed = time.perf_counter() - t0
+            self._send_json(200, {
+                "success": True,
+                "totalCount": len(items_out),
+                "elapsedMs": round(elapsed * 1000, 2),
+                "items": items_out,
+            })
+            return
+
+        # 2. Direct disk files mode
+        for f_raw in files_raw:
+            f_path_str = str(f_raw)
+            resolved_p = _resolve_path(f_path_str, host_library=host_lib)
+            if not resolved_p.exists() or not resolved_p.is_file():
+                items_out.append({"path": f_path_str, "success": False, "error": "File not found", "classes": []})
+                continue
+
+            try:
+                t_item0 = time.perf_counter()
+                img = cv2.imread(str(resolved_p))
+                if img is None:
+                    items_out.append({"path": f_path_str, "success": False, "error": "Image read error", "classes": []})
+                    continue
+
+                detections = detect_nsfw(
+                    model=GLOBAL_MODEL,
+                    image_bgr=img,
+                    target_classes=target_classes,
+                    conf_threshold=conf_thresh,
+                    class_conf=active_class_conf,
+                    device=GLOBAL_DEVICE,
+                )
+
+                detected_classes = sorted(list({d.get("class", "").lower() for d in detections if d.get("class")}))
+                item_el = time.perf_counter() - t_item0
+
+                items_out.append({
+                    "path": f_path_str,
+                    "success": True,
+                    "classes": detected_classes,
+                    "detectionsCount": len(detections),
+                    "detections": [
+                        {
+                            "class": d.get("class"),
+                            "conf": round(float(d.get("conf", 0.0)), 3),
+                            "box": [int(b) for b in d.get("box", (0, 0, 0, 0))],
+                        }
+                        for d in detections
+                    ],
+                    "elapsedSec": round(item_el, 3),
+                })
+            except Exception as ex:
+                items_out.append({"path": f_path_str, "success": False, "error": str(ex), "classes": []})
+
+        elapsed = time.perf_counter() - t0
+        self._send_json(200, {
+            "success": True,
+            "totalCount": len(items_out),
+            "elapsedMs": round(elapsed * 1000, 2),
+            "items": items_out,
+        })
 
     def _handle_video(self, req: dict):
         video_path = req.get("videoPath") or req.get("video_path")

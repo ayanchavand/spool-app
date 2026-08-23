@@ -1031,4 +1031,95 @@ func CensorVideo(canonicalRoot string, req models.CensorVideoRequest) (models.Ce
 	}, nil
 }
 
+// SampleVideoCensor extracts and censors N representative sample frames from a video.
+func SampleVideoCensor(req models.SampleVideoCensorRequest) (models.SampleVideoCensorResponse, error) {
+	canonicalRoot := filepath.Clean(req.RootPath)
+	relPath := strings.TrimPrefix(req.MediaRelativePath, "/")
+	absInput := filepath.Join(canonicalRoot, relPath)
+
+	if _, err := os.Stat(absInput); err != nil {
+		return models.SampleVideoCensorResponse{}, fmt.Errorf("video file not found: %s", absInput)
+	}
+
+	EnsureSidecarRunning()
+
+	frameCount := req.FrameCount
+	if frameCount <= 0 {
+		frameCount = 6
+	}
+
+	style := req.Style
+	if style == "" {
+		style = "blur"
+	}
+	scale := req.Scale
+	if scale <= 0 {
+		scale = 1.0
+	}
+	margin := req.Margin
+	if margin < 0 {
+		margin = 0.12
+	}
+	feather := req.Feather
+	if feather <= 0 {
+		feather = 0.25
+	}
+
+	payload := map[string]interface{}{
+		"videoPath":       absInput,
+		"relativePath":    filepath.ToSlash(relPath),
+		"hostLibraryPath": os.Getenv("HOST_LIBRARY_PATH"),
+		"frameCount":      frameCount,
+		"style":           style,
+		"scale":           scale,
+		"margin":          margin,
+		"feather":         feather,
+		"adaptive":        req.Adaptive,
+	}
+	if len(req.Targets) > 0 {
+		payload["targets"] = req.Targets
+	}
+	if req.Shape != "" {
+		payload["shape"] = req.Shape
+	}
+	if req.StyleOptions != nil {
+		payload["styleOptions"] = req.StyleOptions
+	}
+
+	bodyBytes, _ := json.Marshal(payload)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", getCensorApiBaseUrl()+"/api/censor/video/sample", bytes.NewReader(bodyBytes))
+	if err != nil {
+		return models.SampleVideoCensorResponse{}, fmt.Errorf("failed creating HTTP request: %w", err)
+	}
+
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := censorClient.Do(httpReq)
+	if err != nil {
+		return models.SampleVideoCensorResponse{}, fmt.Errorf("sample video API request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		var errRes struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&errRes)
+		if errRes.Error != "" {
+			return models.SampleVideoCensorResponse{}, fmt.Errorf("sample video failed: %s", errRes.Error)
+		}
+		return models.SampleVideoCensorResponse{}, fmt.Errorf("sample video returned status %d", resp.StatusCode)
+	}
+
+	var res models.SampleVideoCensorResponse
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return models.SampleVideoCensorResponse{}, fmt.Errorf("failed to decode sample response: %w", err)
+	}
+
+	return res, nil
+}
+
 

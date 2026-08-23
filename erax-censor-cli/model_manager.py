@@ -27,17 +27,19 @@ CLASS_NAMES = ["anus", "make_love", "nipple", "penis", "vagina"]
 
 # Default per-class confidence thresholds optimized for high precision & recall balance
 DEFAULT_CLASS_CONF = {
-    "anus": 0.15,
-    "make_love": 0.25,
-    "nipple": 0.18,
-    "penis": 0.15,
-    "vagina": 0.15,
+    "anus": 0.20,
+    "make_love": 0.35,
+    "nipple": 0.20,
+    "penis": 0.20,
+    "vagina": 0.20,
 }
 
 # Semantic preset groups
 TARGET_PRESETS = {
-    "genitals": {"penis", "vagina", "anus"},
-    "genital": {"penis", "vagina", "anus"},
+    "genitals": {"penis", "vagina", "anus", "make_love"},
+    "genital": {"penis", "vagina", "anus", "make_love"},
+    "insertion": {"penis", "vagina", "anus", "make_love"},
+    "penetration": {"penis", "vagina", "anus", "make_love"},
     "nipples": {"nipple"},
     "nipple": {"nipple"},
     "breasts": {"nipple"},

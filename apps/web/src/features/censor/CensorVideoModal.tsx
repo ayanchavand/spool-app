@@ -8,22 +8,25 @@ import {
   Monitor,
   SlidersHorizontal,
   Sparkles,
+  AlertCircle,
 } from "lucide-react";
 import {
   Dialog,
   Button,
   Badge,
 } from "../../components/ui";
-import { fetchCensorStatus } from "../../lib/api";
+import { fetchCensorStatus, sampleVideoCensor } from "../../lib/api";
 import type {
   CensorStyle,
   CensorShape,
   CensorTarget,
   CensorStatusResponse,
   CensorStyleOptions,
+  VideoSampleFrame,
 } from "@reference-vault/shared";
 import { CENSOR_STYLES } from "./CensorModal";
 import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "./CensorStyleCustomizer";
+import { VideoSamplePreviewGrid } from "./VideoSamplePreviewGrid";
 
 interface CensorVideoModalProps {
   isOpen: boolean;
@@ -76,15 +79,22 @@ export function CensorVideoModal({
   const [adaptive, setAdaptive] = useState(true);
   const [styleOptions, setStyleOptions] = useState<CensorStyleOptions>(() => DEFAULT_STYLE_OPTIONS["blur"]);
 
+  const [sampleCount, setSampleCount] = useState(6);
+  const [sampleFrames, setSampleFrames] = useState<VideoSampleFrame[]>([]);
+  const [isLoadingSamples, setIsLoadingSamples] = useState(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
+
   const [engineStatus, setEngineStatus] = useState<CensorStatusResponse | null>(null);
 
   useEffect(() => {
     if (isOpen) {
+      setSampleFrames([]);
+      setSampleError(null);
       fetchCensorStatus()
         .then((s) => setEngineStatus(s))
         .catch(() => setEngineStatus(null));
     }
-  }, [isOpen]);
+  }, [isOpen, mediaRelativePath]);
 
   const handleSelectStyle = (newStyle: CensorStyle) => {
     setSelectedStyle(newStyle);
@@ -108,6 +118,32 @@ export function CensorVideoModal({
     }
   };
 
+  const handleGenerateSamples = async () => {
+    if (!rootPath || !mediaRelativePath || isLoadingSamples) return;
+    setIsLoadingSamples(true);
+    setSampleError(null);
+    try {
+      const res = await sampleVideoCensor({
+        rootPath,
+        mediaRelativePath,
+        frameCount: sampleCount,
+        style: selectedStyle,
+        shape: selectedShape,
+        targets: selectedTargets,
+        scale,
+        margin,
+        feather,
+        adaptive,
+        styleOptions,
+      });
+      setSampleFrames(res.samples || []);
+    } catch (err: any) {
+      setSampleError(err.message || "Failed to generate test previews");
+    } finally {
+      setIsLoadingSamples(false);
+    }
+  };
+
   const handleConfirm = () => {
     onStartCensor({
       style: selectedStyle,
@@ -128,7 +164,7 @@ export function CensorVideoModal({
     <Dialog
       open={isOpen}
       onClose={onClose}
-      maxWidth="940px"
+      maxWidth="1080px"
       title="Configure Video Censorship Settings"
       footer={
         <div className="flex items-center justify-between w-full">
@@ -377,6 +413,79 @@ export function CensorVideoModal({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Test Quality & Multi-Frame Sample Previews Section */}
+        <div className="p-4 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] flex flex-col gap-3.5 mt-1">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                  Test Quality & Sample Previews
+                </h4>
+                <p className="text-[11px] text-[var(--text-tertiary)]">
+                  Sample and censor representative frames throughout the video in &lt;300ms to inspect quality before full processing.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 bg-[var(--surface-2)] px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-xs">
+                <span className="text-[var(--text-secondary)] text-[11px] font-medium">Frames:</span>
+                {[3, 6, 9, 12].map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setSampleCount(count)}
+                    className={`px-2 py-0.5 rounded text-xs font-mono transition-colors cursor-pointer ${
+                      sampleCount === count
+                        ? "bg-cyan-500 text-white font-semibold shadow-sm"
+                        : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+                    }`}
+                  >
+                    {count}
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleGenerateSamples}
+                disabled={isLoadingSamples}
+                className="bg-cyan-950/60 hover:bg-cyan-900/80 text-cyan-200 border-cyan-700/50 flex items-center gap-1.5 text-xs font-medium px-3.5 py-1.5 shadow-sm"
+              >
+                {isLoadingSamples ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                    <span>Sampling...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Generate Test Previews ({sampleCount})</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {sampleError && (
+            <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span>{sampleError}</span>
+            </div>
+          )}
+
+          {/* Render Multi-Frame Preview Grid */}
+          <VideoSamplePreviewGrid
+            samples={sampleFrames}
+            isLoading={isLoadingSamples}
+            onRefresh={handleGenerateSamples}
+          />
         </div>
       </div>
     </Dialog>

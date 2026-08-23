@@ -1902,6 +1902,27 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, prog)
 			})
 
+			// POST /api/censor/video/sample
+			r.Post("/video/sample", func(w http.ResponseWriter, r *http.Request) {
+				var req models.SampleVideoCensorRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_SAMPLE_REQUEST", "Invalid request body.", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				req.RootPath = canonicalRoot
+				res, err := services.SampleVideoCensor(req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "SAMPLE_VIDEO_FAILED", err.Error(), req.MediaRelativePath)
+					return
+				}
+				sendJSON(w, http.StatusOK, res)
+			})
+
 			// POST /api/censor/video
 			r.Post("/video", func(w http.ResponseWriter, r *http.Request) {
 				var req models.CensorVideoRequest

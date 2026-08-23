@@ -579,6 +579,124 @@ def check_nvenc_available() -> bool:
     return _NVENC_AVAILABLE
 
 
+class TemporalTrack:
+    """Represents a tracked detection across consecutive video frames."""
+    def __init__(self, track_id: int, box: Tuple[int, int, int, int], cls_name: str, conf: float):
+        self.track_id = track_id
+        self.box = [float(x) for x in box]  # [x1, y1, x2, y2]
+        self.cls_name = cls_name
+        self.conf = conf
+        self.frames_since_seen = 0
+        self.total_seen = 1
+
+    def update(self, box: Tuple[int, int, int, int], conf: float, alpha: float = 0.65):
+        # Exponential moving average for smooth box transitions
+        for k in range(4):
+            self.box[k] = self.box[k] * (1.0 - alpha) + float(box[k]) * alpha
+        self.conf = max(self.conf * 0.9, conf)
+        self.frames_since_seen = 0
+        self.total_seen += 1
+
+    def age(self):
+        self.frames_since_seen += 1
+        self.conf *= 0.95
+
+    def get_detection(self) -> dict:
+        return {
+            "box": (int(round(self.box[0])), int(round(self.box[1])), int(round(self.box[2])), int(round(self.box[3]))),
+            "class": self.cls_name,
+            "conf": self.conf,
+        }
+
+
+class TemporalBoxTracker:
+    """
+    Maintains detection tracks across video frames using IoU & centroid proximity.
+    Provides persistence buffer to eliminate flickering during rapid motion / thrusting.
+    """
+    def __init__(self, max_persistence: int = 8, iou_thresh: float = 0.15, max_dist: float = 85.0):
+        self.tracks: List[TemporalTrack] = []
+        self.next_id = 1
+        self.max_persistence = max_persistence
+        self.iou_thresh = iou_thresh
+        self.max_dist = max_dist
+
+    def update(self, detections: List[dict]) -> List[dict]:
+        matched_track_indices = set()
+        matched_det_indices = set()
+
+        # Match detections to existing tracks by class + IoU / Distance
+        for d_idx, det in enumerate(detections):
+            b_det = det["box"]
+            cls_det = det.get("class", "").lower()
+            cx_det = (b_det[0] + b_det[2]) / 2.0
+            cy_det = (b_det[1] + b_det[3]) / 2.0
+
+            best_t_idx = -1
+            best_score = -1.0
+
+            for t_idx, track in enumerate(self.tracks):
+                if t_idx in matched_track_indices:
+                    continue
+                if track.cls_name != cls_det:
+                    continue
+
+                b_trk = track.box
+                cx_trk = (b_trk[0] + b_trk[2]) / 2.0
+                cy_trk = (b_trk[1] + b_trk[3]) / 2.0
+
+                # Compute IoU
+                ix1 = max(b_det[0], b_trk[0])
+                iy1 = max(b_det[1], b_trk[1])
+                ix2 = min(b_det[2], b_trk[2])
+                iy2 = min(b_det[3], b_trk[3])
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                area_det = (b_det[2] - b_det[0]) * (b_det[3] - b_det[1])
+                area_trk = (b_trk[2] - b_trk[0]) * (b_trk[3] - b_trk[1])
+                union = area_det + area_trk - inter
+                iou = inter / max(1.0, union)
+
+                dist = math.hypot(cx_det - cx_trk, cy_det - cy_trk)
+
+                if iou >= self.iou_thresh or dist <= self.max_dist:
+                    score = iou + max(0.0, 1.0 - dist / self.max_dist)
+                    if score > best_score:
+                        best_score = score
+                        best_t_idx = t_idx
+
+            if best_t_idx >= 0:
+                self.tracks[best_t_idx].update(b_det, det.get("conf", 0.0))
+                matched_track_indices.add(best_t_idx)
+                matched_det_indices.add(d_idx)
+
+        # Unmatched detections become new tracks
+        for d_idx, det in enumerate(detections):
+            if d_idx not in matched_det_indices:
+                new_track = TemporalTrack(
+                    track_id=self.next_id,
+                    box=det["box"],
+                    cls_name=det.get("class", "").lower(),
+                    conf=det.get("conf", 0.0),
+                )
+                self.next_id += 1
+                self.tracks.append(new_track)
+
+        # Age unmatched tracks
+        surviving_tracks = []
+        for t_idx, track in enumerate(self.tracks):
+            if t_idx not in matched_track_indices:
+                track.age()
+
+            # Retain if within persistence limit
+            if track.frames_since_seen <= self.max_persistence:
+                surviving_tracks.append(track)
+
+        self.tracks = surviving_tracks
+
+        # Output current active frame detections from all surviving tracks
+        return [t.get_detection() for t in self.tracks]
+
+
 def process_video(
     input_path: Path,
     output_path: Path,
@@ -720,6 +838,8 @@ def process_video(
             "etaSec": round(total_frames / max(1.0, fps), 1),
         })
 
+    tracker = TemporalBoxTracker(max_persistence=8, iou_thresh=0.15, max_dist=85.0)
+
     try:
         while True:
             batch_frames = []
@@ -771,11 +891,13 @@ def process_video(
                                 })
                     matched = nms_boxes(matched, iou_thresh=iou_threshold)
 
-                if matched:
-                    total_detections += len(matched)
+                tracked_detections = tracker.update(matched)
+
+                if tracked_detections:
+                    total_detections += len(tracked_detections)
                     out_frame = apply_censor(
                         image=frame,
-                        detections=matched,
+                        detections=tracked_detections,
                         style=style,
                         scale=scale,
                         margin=margin,

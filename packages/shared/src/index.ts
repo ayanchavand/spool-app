@@ -663,6 +663,44 @@ export interface CensorVideoResponse {
   jobId?: string;
 }
 
+export interface SampleVideoCensorRequest {
+  rootPath: string;
+  mediaRelativePath: string;
+  frameCount?: number;
+  style?: CensorStyle;
+  shape?: CensorShape;
+  targets?: CensorTarget[];
+  scale?: number;
+  margin?: number;
+  feather?: number;
+  adaptive?: boolean;
+  styleOptions?: CensorStyleOptions;
+}
+
+export interface VideoSampleDetection {
+  class: string;
+  conf: number;
+  box: [number, number, number, number];
+}
+
+export interface VideoSampleFrame {
+  frameIndex: number;
+  timestampSec: number;
+  timestampFormatted: string;
+  originalUrl: string;
+  censoredUrl: string;
+  detectionsCount: number;
+  detections?: VideoSampleDetection[];
+}
+
+export interface SampleVideoCensorResponse {
+  success: boolean;
+  totalFrames: number;
+  fps: number;
+  durationSec: number;
+  samples: VideoSampleFrame[];
+}
+
 
 
 

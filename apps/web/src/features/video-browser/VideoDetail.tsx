@@ -93,6 +93,11 @@ export function VideoDetail({
   }, [video.clips]);
 
   const [selectedMediaPath, setSelectedMediaPath] = useState(video.mainVideoPath);
+
+  useEffect(() => {
+    setSelectedMediaPath(video.mainVideoPath);
+  }, [video.mainVideoPath]);
+
   const [isEditingSegments, setIsEditingSegments] = useState(false);
   const [clipSearchQuery, setClipSearchQuery] = useState('');
   const [copiedPath, setCopiedPath] = useState(false);

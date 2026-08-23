@@ -19,9 +19,15 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 
-from censor_engine import apply_censor, expand_box, AVAILABLE_STYLES
+from censor_engine import (
+    apply_censor,
+    expand_box,
+    AVAILABLE_STYLES,
+    fuse_insertion_detections,
+    localize_make_love_cleft,
+)
 from model_manager import get_model_path, resolve_target_classes, parse_class_conf, MODEL_FILES
-from censor import detect_nsfw, nms_boxes, process_image, process_batch
+from censor import detect_nsfw, nms_boxes, process_image, process_batch, TemporalBoxTracker
 
 
 def test_cuda_and_model():
@@ -133,6 +139,76 @@ def test_censor_styles():
     print(f"All {len(AVAILABLE_STYLES)} styles verified!")
 
 
+def test_insertion_fusion_and_cleft():
+    print("\n4c. Testing Genital Insertion Fusion & make_love Cleft Localization...")
+    img_shape = (500, 500)
+
+    # 1. Test adjacent/overlapping penis + vagina creates a synthetic insertion detection
+    dets = [
+        {"box": (150, 200, 250, 300), "class": "penis", "conf": 0.85},
+        {"box": (230, 200, 330, 300), "class": "vagina", "conf": 0.80},
+    ]
+    fused = fuse_insertion_detections(dets, img_shape, proximity_thresh=35)
+    assert len(fused) == 1, f"Expected 1 merged insertion detection, got {len(fused)}"
+    assert fused[0]["class"] == "insertion"
+    assert fused[0]["conf"] == 0.85
+    assert "angle" in fused[0]
+    print("✓ Adjacent penis + vagina cleanly subsumed into 1 synthetic insertion.")
+
+    # 2. Test distant detections do NOT fuse
+    distant_dets = [
+        {"box": (50, 50, 100, 100), "class": "penis", "conf": 0.85},
+        {"box": (350, 350, 450, 450), "class": "vagina", "conf": 0.80},
+    ]
+    distant_fused = fuse_insertion_detections(distant_dets, img_shape, proximity_thresh=35)
+    assert len(distant_fused) == 2, "Distant detections should not fuse"
+    print("✓ Distant detections correctly kept separate.")
+
+    # 3. Test make_love cleft localization returns localized sub-box
+    test_img = np.zeros((400, 400, 3), dtype=np.uint8)
+    test_img[:] = (180, 190, 220)  # skin tone
+    # Draw central darker/redder cleft in center
+    cv2.circle(test_img, (200, 200), 25, (80, 80, 180), -1)
+    (cx, cy), (cw, ch), angle = localize_make_love_cleft(test_img, (100, 100, 300, 300))
+    assert 170 <= cx <= 230 and 170 <= cy <= 230, f"Cleft center ({cx}, {cy}) not centered near (200, 200)"
+    assert cw < 150 and ch < 150, f"Cleft size ({cw}, {ch}) should be localized, not whole box"
+    print(f"✓ make_love cleft localized at ({cx}, {cy}) size=({cw}, {ch}) angle={angle:.1f}°")
+
+
+def test_temporal_tracker():
+    print("\n4d. Testing Temporal Box Tracking & Persistence Buffer...")
+    tracker = TemporalBoxTracker(max_persistence=3, iou_thresh=0.20, max_dist=60.0)
+
+    # Frame 1: Detection appears
+    f1_dets = [{"box": (100, 100, 200, 200), "class": "penis", "conf": 0.85}]
+    t1 = tracker.update(f1_dets)
+    assert len(t1) == 1
+    assert t1[0]["class"] == "penis"
+    print("✓ Frame 1: Track initialized.")
+
+    # Frame 2: Slight movement
+    f2_dets = [{"box": (105, 105, 205, 205), "class": "penis", "conf": 0.88}]
+    t2 = tracker.update(f2_dets)
+    assert len(t2) == 1
+    print("✓ Frame 2: Track updated smoothly.")
+
+    # Frame 3: Detection drops (penis occluded during thrusting) -> Persistence holds track!
+    f3_dets = []
+    t3 = tracker.update(f3_dets)
+    assert len(t3) == 1, "Track should persist during temporary drop"
+    print("✓ Frame 3: Track persisted across missing frame.")
+
+    # Frames 4 & 5: Still missing -> persists up to max_persistence (3)
+    tracker.update([])
+    t5 = tracker.update([])
+    assert len(t5) == 1, "Track should persist for 3 dropped frames"
+
+    # Frame 6: Exceeds max_persistence -> track retired
+    t6 = tracker.update([])
+    assert len(t6) == 0, "Track should retire after max_persistence exceeded"
+    print("✓ Frame 6: Track retired cleanly after timeout.")
+
+
 def test_batch_processing(model):
     print("\n5b. Testing Batch Processing Pipeline with imgsz & augment...")
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -217,6 +293,8 @@ def main():
     test_target_and_conf_resolution()
     test_continuous_nms()
     test_censor_styles()
+    test_insertion_fusion_and_cleft()
+    test_temporal_tracker()
     test_batch_processing(model)
     test_full_inference_pipeline(model)
     print("\n" + "=" * 60)

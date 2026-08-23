@@ -542,6 +542,38 @@ type CensorVideoResponse struct {
 	JobId                string  `json:"jobId,omitempty"`
 }
 
+type SampleVideoCensorRequest struct {
+	RootPath          string                 `json:"rootPath"`
+	MediaRelativePath string                 `json:"mediaRelativePath"`
+	FrameCount        int                    `json:"frameCount,omitempty"`
+	Style             string                 `json:"style,omitempty"`
+	Shape             string                 `json:"shape,omitempty"`
+	Targets           []string               `json:"targets,omitempty"`
+	Scale             float64                `json:"scale,omitempty"`
+	Margin            float64                `json:"margin,omitempty"`
+	Feather           float64                `json:"feather,omitempty"`
+	Adaptive          bool                   `json:"adaptive,omitempty"`
+	StyleOptions      map[string]interface{} `json:"styleOptions,omitempty"`
+}
+
+type VideoSampleFrame struct {
+	FrameIndex         int                      `json:"frameIndex"`
+	TimestampSec       float64                  `json:"timestampSec"`
+	TimestampFormatted string                   `json:"timestampFormatted"`
+	OriginalUrl        string                   `json:"originalUrl"`
+	CensoredUrl        string                   `json:"censoredUrl"`
+	DetectionsCount    int                      `json:"detectionsCount"`
+	Detections         []map[string]interface{} `json:"detections,omitempty"`
+}
+
+type SampleVideoCensorResponse struct {
+	Success     bool               `json:"success"`
+	TotalFrames int                `json:"totalFrames"`
+	Fps         float64            `json:"fps"`
+	DurationSec float64            `json:"durationSec"`
+	Samples     []VideoSampleFrame `json:"samples"`
+}
+
 
 
 

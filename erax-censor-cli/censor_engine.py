@@ -223,6 +223,195 @@ def detect_genital_boundary(
     return (abs_cx, abs_cy), (int(w * 0.50), int(h * 0.65)), 0.0
 
 
+def localize_make_love_cleft(
+    image: np.ndarray,
+    box: Tuple[int, int, int, int],
+    min_scale: float = 0.20,
+    max_scale: float = 0.45,
+) -> Tuple[Tuple[int, int], Tuple[int, int], float]:
+    """
+    Localizes the high-contrast contact/cleft junction inside a broad 'make_love' bounding box
+    using LAB chrominance and shadow valley detection, preventing full-body obscuration.
+    Returns (center, (width, height), angle).
+    """
+    x1, y1, x2, y2 = box
+    h_img, w_img = image.shape[:2]
+
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(w_img, x2), min(h_img, y2)
+    w, h = x2 - x1, y2 - y1
+
+    fallback_center = (int((x1 + x2) / 2), int((y1 + y2) / 2))
+    fallback_size = (max(12, int(w * 0.35)), max(12, int(h * 0.35)))
+    fallback_angle = 0.0
+
+    if w < 16 or h < 16:
+        return fallback_center, fallback_size, fallback_angle
+
+    roi = image[y1:y2, x1:x2]
+    lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
+    l_chan = lab[:, :, 0].astype(np.float32)
+    a_chan = lab[:, :, 1].astype(np.float32)
+    b_chan = lab[:, :, 2].astype(np.float32)
+
+    # In sexual contact areas, skin contact produces increased redness (a*) and depth shadow/creases (inverted L)
+    saliency = (a_chan * 0.60) + (b_chan * 0.15) - (l_chan * 0.25)
+
+    k = max(5, int(min(w, h) * 0.10) | 1)
+    saliency_smooth = cv2.GaussianBlur(saliency, (k, k), 0)
+
+    # Center bias to trust the central interaction zone of the box
+    rcx, rcy = w // 2, h // 2
+    yy, xx = np.ogrid[:h, :w]
+    dist = np.sqrt(((xx - rcx) / (w / 2.0 + 1e-5)) ** 2 + ((yy - rcy) / (h / 2.0 + 1e-5)) ** 2)
+
+    score = saliency_smooth - dist * (saliency_smooth.max() - saliency_smooth.min() + 1e-5) * 0.35
+    peak_y, peak_x = np.unravel_index(np.argmax(score), score.shape)
+
+    peak_color = lab[peak_y, peak_x].astype(np.float32)
+    color_dist = np.sqrt(np.sum((lab.astype(np.float32) - peak_color) ** 2, axis=2))
+    r_dist = np.sqrt(((xx - peak_x) / (w / 2.0 + 1e-5)) ** 2 + ((yy - peak_y) / (h / 2.0 + 1e-5)) ** 2)
+
+    cleft_mask = (color_dist < np.percentile(color_dist, 30)) & (r_dist < 0.60)
+
+    if np.sum(cleft_mask) > 15:
+        mask_u8 = (cleft_mask * 255).astype(np.uint8)
+        cnts, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if cnts:
+            largest = max(cnts, key=cv2.contourArea)
+            if len(largest) >= 5 and cv2.contourArea(largest) > 15:
+                (ecx, ecy), (ew, eh), angle = cv2.fitEllipse(largest)
+                ew = float(np.clip(ew * 1.05, max(8.0, w * min_scale), w * max_scale))
+                eh = float(np.clip(eh * 1.05, max(8.0, h * min_scale), h * max_scale))
+                abs_cx = int(np.clip(x1 + ecx, x1, x2))
+                abs_cy = int(np.clip(y1 + ecy, y1, y2))
+                return (abs_cx, abs_cy), (int(ew), int(eh)), float(angle)
+
+    abs_cx = int(np.clip(x1 + peak_x, x1, x2))
+    abs_cy = int(np.clip(y1 + peak_y, y1, y2))
+    return (abs_cx, abs_cy), (max(12, int(w * 0.35)), max(12, int(h * 0.35))), 0.0
+
+
+def fuse_insertion_detections(
+    detections: List[dict],
+    image_shape: Tuple[int, int],
+    proximity_thresh: int = 35,
+) -> List[dict]:
+    """
+    Detects interacting genital pairs (penis + vagina, penis + anus) that are adjacent
+    or overlapping, merging them into a unified synthetic 'insertion' detection with an
+    aligned contact angle and suppressing the redundant individual/scene boxes.
+    """
+    if len(detections) < 2:
+        return detections
+
+    h_img, w_img = image_shape[:2]
+    suppressed_indices = set()
+    synthetic_dets = []
+
+    primary_pairs = [
+        ("penis", "vagina"),
+        ("penis", "anus"),
+    ]
+
+    for i in range(len(detections)):
+        for j in range(i + 1, len(detections)):
+            d1 = detections[i]
+            d2 = detections[j]
+            c1 = d1.get("class", "").lower()
+            c2 = d2.get("class", "").lower()
+
+            is_match = False
+            for p1, p2 in primary_pairs:
+                if (c1 == p1 and c2 == p2) or (c1 == p2 and c2 == p1):
+                    is_match = True
+                    break
+
+            if not is_match:
+                continue
+
+            b1 = d1["box"]
+            b2 = d2["box"]
+
+            cx1 = (b1[0] + b1[2]) / 2.0
+            cy1 = (b1[1] + b1[3]) / 2.0
+            cx2 = (b2[0] + b2[2]) / 2.0
+            cy2 = (b2[1] + b2[3]) / 2.0
+
+            w1, h1 = b1[2] - b1[0], b1[3] - b1[1]
+            w2, h2 = b2[2] - b2[0], b2[3] - b2[1]
+
+            # Calculate box distance between edges
+            dx = max(0, max(b1[0], b2[0]) - min(b1[2], b2[2]))
+            dy = max(0, max(b1[1], b2[1]) - min(b1[3], b2[3]))
+            dist = math.hypot(dx, dy)
+
+            # Check if boxes intersect or are close
+            if dist <= proximity_thresh:
+                # Suppress the redundant individual pair boxes
+                suppressed_indices.add(i)
+                suppressed_indices.add(j)
+
+                # Compute junction bridge box
+                j_cx = int((cx1 + cx2) / 2.0)
+                j_cy = int((cy1 + cy2) / 2.0)
+
+                # Compute junction span covering the contact area
+                j_w = max(24, int(min(w1, w2) * 0.85 + abs(cx1 - cx2) * 0.45))
+                j_h = max(24, int(min(h1, h2) * 0.85 + abs(cy1 - cy2) * 0.45))
+
+                # Compute contact angle between the two objects
+                angle_rad = math.atan2(cy2 - cy1, cx2 - cx1)
+                angle_deg = math.degrees(angle_rad)
+
+                jx1 = max(0, j_cx - j_w // 2)
+                jy1 = max(0, j_cy - j_h // 2)
+                jx2 = min(w_img, j_cx + j_w // 2)
+                jy2 = min(h_img, j_cy + j_h // 2)
+
+                if jx2 > jx1 and jy2 > jy1:
+                    synthetic_dets.append({
+                        "box": (jx1, jy1, jx2, jy2),
+                        "class": "insertion",
+                        "conf": max(d1.get("conf", 0.0), d2.get("conf", 0.0)),
+                        "angle": angle_deg,
+                    })
+
+    # Filter out suppressed individual pair detections
+    retained_dets = [d for idx, d in enumerate(detections) if idx not in suppressed_indices]
+
+    # Combine and suppress redundant macro make_love if specific genital/insertion is present
+    all_combined = retained_dets + synthetic_dets
+    final_dets = []
+
+    has_specific_genitals = any(
+        d.get("class", "").lower() in ("penis", "vagina", "anus", "insertion")
+        for d in all_combined
+    )
+
+    for d in all_combined:
+        cls = d.get("class", "").lower()
+        if cls == "make_love" and has_specific_genitals:
+            # Suppress broad make_love box in favor of the specific genital/insertion box
+            b_ml = d["box"]
+            overlaps_genital = False
+            for other in all_combined:
+                if other.get("class", "").lower() in ("penis", "vagina", "anus", "insertion"):
+                    b_oth = other["box"]
+                    ix1 = max(b_ml[0], b_oth[0])
+                    iy1 = max(b_ml[1], b_oth[1])
+                    ix2 = min(b_ml[2], b_oth[2])
+                    iy2 = min(b_ml[3], b_oth[3])
+                    if ix2 > ix1 and iy2 > iy1:
+                        overlaps_genital = True
+                        break
+            if overlaps_genital:
+                continue
+        final_dets.append(d)
+
+    return final_dets
+
+
 def scale_box(
     box: Tuple[int, int, int, int],
     image_shape: Tuple[int, int],
@@ -934,11 +1123,14 @@ def apply_censor(
     eff_pixel_size = int(opts.get("pixelSize", pixel_size))
     eff_feather = float(opts.get("feather", feather))
 
-    for det in detections:
+    # Pre-process detections with geometric insertion & proximity fusion
+    effective_detections = fuse_insertion_detections(detections, (h_img, w_img))
+
+    for det in effective_detections:
         raw_box = det["box"]
         cls_name = det.get("class", "").lower()
 
-        angle = 0.0
+        angle = float(det.get("angle", 0.0))
         if adaptive_areola and cls_name == "nipple":
             (cx, cy), (aw, ah), angle = detect_areola_boundary(image, raw_box)
             adj_w = max(4, int(aw * (1.0 + margin * 2)))
@@ -953,6 +1145,29 @@ def apply_censor(
             (cx, cy), (gw, gh), angle = detect_genital_boundary(image, raw_box)
             adj_w = max(6, int(gw * (1.0 + margin * 2)))
             adj_h = max(8, int(gh * (1.0 + margin * 2)))
+
+            x1 = max(0, cx - adj_w // 2)
+            y1 = max(0, cy - adj_h // 2)
+            x2 = min(w_img, cx + adj_w // 2)
+            y2 = min(h_img, cy + adj_h // 2)
+            active_box = (x1, y1, x2, y2)
+        elif cls_name in ("insertion", "junction"):
+            # Synthetic insertion junction detection
+            (cx, cy), (iw, ih), detected_angle = detect_genital_boundary(image, raw_box)
+            if "angle" not in det:
+                angle = detected_angle
+            adj_w = max(10, int(iw * (1.0 + margin * 2)))
+            adj_h = max(10, int(ih * (1.0 + margin * 2)))
+
+            x1 = max(0, cx - adj_w // 2)
+            y1 = max(0, cy - adj_h // 2)
+            x2 = min(w_img, cx + adj_w // 2)
+            y2 = min(h_img, cy + adj_h // 2)
+            active_box = (x1, y1, x2, y2)
+        elif cls_name == "make_love":
+            (cx, cy), (mw, mh), angle = localize_make_love_cleft(image, raw_box)
+            adj_w = max(12, int(mw * (1.0 + margin * 2)))
+            adj_h = max(12, int(mh * (1.0 + margin * 2)))
 
             x1 = max(0, cx - adj_w // 2)
             y1 = max(0, cy - adj_h // 2)

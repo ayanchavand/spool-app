@@ -8,6 +8,7 @@ Zero-dependency HTTP implementation using Python's ThreadingHTTPServer.
 import argparse
 import base64
 import json
+import math
 import os
 import re
 import sys
@@ -39,6 +40,7 @@ from ultralytics import YOLO
 from censor_engine import AVAILABLE_STYLES, apply_censor
 from model_manager import (
     CLASS_NAMES,
+    DEFAULT_CLASS_CONF,
     DEFAULT_MODELS_DIR,
     TARGET_PRESETS,
     get_model_path,
@@ -77,6 +79,14 @@ def _resolve_path(
         return Path("")
 
     p_str = urllib.parse.unquote(p_str or "").strip()
+    clean_rel = (rel_path or "").replace("\\", "/").lstrip("/")
+
+    # Priority 0: Exact host_library + relativePath direct resolution
+    if host_library and clean_rel:
+        hl_p = Path(host_library) / clean_rel
+        if hl_p.exists() and hl_p.is_file():
+            return hl_p
+
     p = Path(p_str)
     if p.exists() and p.is_file():
         return p
@@ -99,10 +109,9 @@ def _resolve_path(
         if wsl_p.exists() and wsl_p.is_file():
             return wsl_p
 
-    # 3. Dynamic Search Roots Discovery (Zero hardcoded paths)
+    # 3. Dynamic Search Roots Discovery
     clean_p = p_str.replace("\\", "/")
     stripped_p = re.sub(r"^/?library/", "", clean_p)
-    clean_rel = (rel_path or "").replace("\\", "/").lstrip("/")
 
     search_roots: List[Path] = []
 
@@ -126,13 +135,15 @@ def _resolve_path(
     # Priority E: Sidecar repository workspace and sibling folders in the parent project tree
     ws_root = Path(__file__).resolve().parent.parent
     search_roots.append(ws_root)
-    if ws_root.parent.exists():
-        try:
-            for sibling in ws_root.parent.iterdir():
-                if sibling.is_dir() and sibling.name not in ("node_modules", ".git", ".venv", "dist", "__pycache__"):
-                    search_roots.append(sibling)
-        except OSError:
-            pass
+    for ancestor in (ws_root.parent, ws_root.parent.parent if len(ws_root.parents) >= 2 else None):
+        if ancestor and ancestor.exists():
+            search_roots.append(ancestor)
+            try:
+                for child in ancestor.iterdir():
+                    if child.is_dir() and child.name not in ("node_modules", ".git", ".venv", "dist", "__pycache__"):
+                        search_roots.append(child)
+            except OSError:
+                pass
 
     # Priority F: System media mount locations (Linux /run/media/$USER or /media/$USER)
     try:
@@ -178,13 +189,12 @@ def _resolve_path(
                 if cand_sub.exists() and cand_sub.is_file():
                     return cand_sub
 
-    # 4. Suffix-based search across workspace and search roots
+    # 4. Strict sequence search across workspace and search roots
     fname = Path(clean_rel or clean_p).name
     clip_parent = Path(clean_rel or clean_p).parent.name
-    video_parent = Path(clean_rel or clean_p).parent.parent.name
+    clean_rel_parts = [p.lower() for p in Path(clean_rel or clean_p).parts if p]
 
-    best_match = None
-    if fname:
+    if fname and clean_rel_parts:
         for s_root in search_roots:
             if not s_root.exists():
                 continue
@@ -193,16 +203,12 @@ def _resolve_path(
                 for f in files:
                     if f.lower() == fname.lower():
                         full_p = Path(root) / f
-                        parts_lower = [part.lower() for part in full_p.parts]
-                        if video_parent and video_parent != "." and video_parent.lower() in parts_lower:
+                        full_parts_lower = [part.lower() for part in full_p.parts]
+                        if len(full_parts_lower) >= len(clean_rel_parts):
+                            if full_parts_lower[-len(clean_rel_parts):] == clean_rel_parts:
+                                return full_p
+                        if clip_parent and clip_parent != "." and clip_parent.lower() in full_parts_lower:
                             return full_p
-                        if clip_parent and clip_parent != "." and clip_parent.lower() in parts_lower:
-                            best_match = full_p
-                        elif best_match is None:
-                            best_match = full_p
-
-    if best_match:
-        return best_match
 
     return p
 
@@ -316,6 +322,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
             self._handle_showcase(req_data)
         elif parsed.path in ("/api/censor/batch", "/censor/batch", "/batch"):
             self._handle_batch(req_data)
+        elif parsed.path in ("/api/censor/video/sample", "/censor/video/sample", "/video/sample"):
+            self._handle_video_sample(req_data)
         elif parsed.path in ("/api/censor/video", "/censor/video", "/video"):
             self._handle_video(req_data)
         else:
@@ -357,6 +365,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                     image_bgr=img,
                     target_classes=target_classes,
                     conf_threshold=conf_thresh,
+                    class_conf=DEFAULT_CLASS_CONF,
                     device=GLOBAL_DEVICE,
                 )
 
@@ -553,6 +562,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                             image_bgr=img,
                             target_classes=target_classes,
                             conf_threshold=conf_thresh,
+                            class_conf=DEFAULT_CLASS_CONF,
                             device=GLOBAL_DEVICE,
                         )
 
@@ -734,6 +744,7 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 blur_radius=blur_radius,
                 pixel_size=pixel_size,
                 conf_threshold=conf_thresh,
+                class_conf=DEFAULT_CLASS_CONF,
                 device=GLOBAL_DEVICE,
                 adaptive_areola=adaptive,
                 style_options=style_options,
@@ -766,6 +777,144 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                     "error": str(e),
                 }
             self._send_json(500, {"error": f"Video censoring failed: {str(e)}"})
+
+    def _handle_video_sample(self, req: dict):
+        video_path = req.get("videoPath") or req.get("video_path")
+        rel_path = req.get("relativePath") or req.get("relative_path")
+        host_lib = req.get("hostLibraryPath") or req.get("host_library_path")
+        frame_count = int(req.get("frameCount") or req.get("frame_count", 6))
+        frame_count = max(1, min(18, frame_count))
+
+        style = req.get("style", "blur")
+        scale = float(req.get("scale", 1.0))
+        margin = float(req.get("margin", 0.12))
+        shape = req.get("shape", "ellipse")
+        feather = float(req.get("feather", 0.25))
+        blur_radius = int(req.get("blurRadius") or req.get("blur_radius", 35))
+        pixel_size = int(req.get("pixelSize") or req.get("pixel_size", 18))
+        conf_thresh = float(req.get("conf", 0.15))
+        targets = req.get("targets", ["all"])
+        classes = req.get("classes", None)
+        adaptive = bool(req.get("adaptive", True))
+        style_options = req.get("styleOptions") or req.get("style_options") or {}
+
+        if not video_path and not rel_path:
+            self._send_json(400, {"error": "Missing videoPath or relativePath parameter"})
+            return
+
+        in_p = _resolve_path(video_path, rel_path=rel_path, host_library=host_lib)
+        if not in_p.exists():
+            self._send_json(404, {"error": f"Video file not found: {video_path or rel_path}"})
+            return
+
+        cap = cv2.VideoCapture(str(in_p))
+        if not cap.isOpened():
+            self._send_json(500, {"error": f"Failed to open video file: {in_p}"})
+            return
+
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        if fps <= 0 or math.isnan(fps):
+            fps = 30.0
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+        if total_frames <= 0:
+            cap.release()
+            self._send_json(500, {"error": "Could not determine frame count of video"})
+            return
+
+        target_classes = resolve_target_classes(targets=targets, classes=classes)
+        sample_indices = []
+        if frame_count == 1:
+            sample_indices = [int(total_frames * 0.3)]
+        else:
+            for k in range(frame_count):
+                pct = 0.08 + (0.84 / max(1, frame_count - 1)) * k
+                f_idx = int(total_frames * pct)
+                f_idx = max(0, min(total_frames - 1, f_idx))
+                sample_indices.append(f_idx)
+
+        results = []
+        for f_idx in sample_indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                continue
+
+            sec = round(f_idx / fps, 1)
+            mins = int(sec // 60)
+            rem_sec = int(sec % 60)
+            time_formatted = f"{mins:02d}:{rem_sec:02d}"
+
+            detections = detect_nsfw(
+                model=GLOBAL_MODEL,
+                image_bgr=frame,
+                target_classes=target_classes,
+                conf_threshold=conf_thresh,
+                class_conf=DEFAULT_CLASS_CONF,
+                device=GLOBAL_DEVICE,
+            )
+
+            if detections:
+                censored = apply_censor(
+                    image=frame,
+                    detections=detections,
+                    style=style,
+                    scale=scale,
+                    margin=margin,
+                    shape=shape,
+                    feather=feather,
+                    blur_radius=blur_radius,
+                    pixel_size=pixel_size,
+                    adaptive_areola=adaptive,
+                    style_options=style_options,
+                )
+            else:
+                censored = frame
+
+            h, w = frame.shape[:2]
+            max_dim = 960
+            if max(h, w) > max_dim:
+                scale_factor = max_dim / float(max(h, w))
+                new_w, new_h = int(w * scale_factor), int(h * scale_factor)
+                frame_thumb = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                censored_thumb = cv2.resize(censored, (new_w, new_h), interpolation=cv2.INTER_AREA)
+            else:
+                frame_thumb = frame
+                censored_thumb = censored
+
+            _, orig_buf = cv2.imencode(".jpg", frame_thumb, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            _, cens_buf = cv2.imencode(".jpg", censored_thumb, [cv2.IMWRITE_JPEG_QUALITY, 85])
+
+            orig_b64 = "data:image/jpeg;base64," + base64.b64encode(orig_buf).decode("utf-8")
+            cens_b64 = "data:image/jpeg;base64," + base64.b64encode(cens_buf).decode("utf-8")
+
+            det_summary = [
+                {
+                    "class": d.get("class", ""),
+                    "conf": round(float(d.get("conf", 0.0)), 2),
+                    "box": d.get("box", [0, 0, 0, 0]),
+                }
+                for d in detections
+            ]
+
+            results.append({
+                "frameIndex": f_idx,
+                "timestampSec": sec,
+                "timestampFormatted": time_formatted,
+                "originalUrl": orig_b64,
+                "censoredUrl": cens_b64,
+                "detections": det_summary,
+                "detectionsCount": len(detections),
+            })
+
+        cap.release()
+        self._send_json(200, {
+            "success": True,
+            "totalFrames": total_frames,
+            "fps": fps,
+            "durationSec": round(total_frames / fps, 1),
+            "samples": results,
+        })
 
 
 

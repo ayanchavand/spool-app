@@ -57,6 +57,8 @@ import type {
   CensorVideoRequest,
   CensorVideoResponse,
   CensorVideoProgress,
+  SampleVideoCensorRequest,
+  SampleVideoCensorResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -781,6 +783,22 @@ export async function censorVideo(
       clearInterval(pollInterval);
     }
   }
+}
+
+export async function sampleVideoCensor(
+  request: SampleVideoCensorRequest
+): Promise<SampleVideoCensorResponse> {
+  const response = await fetch("/api/censor/video/sample", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to sample video censor frames.");
+  }
+  return payload as SampleVideoCensorResponse;
 }
 
 

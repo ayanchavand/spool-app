@@ -47,12 +47,16 @@ import type {
   ProjectInfo,
   CensorStatusResponse,
   CensorStyle,
+  CensorShape,
   CensorTarget,
   CensorStyleOptions,
+  CensorPreset,
+  CensorPresetConfig,
 } from "@reference-vault/shared";
 import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
 import { CENSOR_STYLES } from "../censor/CensorModal";
 import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "../censor/CensorStyleCustomizer";
+import { CensorPresetPicker } from "../censor/CensorPresetPicker";
 
 export const showTitleInListKey = "reference-vault.show-title-in-list";
 export const showTitleInBoardKey = "reference-vault.show-title-in-board";
@@ -195,6 +199,13 @@ export function Settings({
   const [censorStatus, setCensorStatus] = useState<CensorStatusResponse | null>(null);
   const [isCheckingCensorStatus, setIsCheckingCensorStatus] = useState(false);
 
+  const [defaultCensorShape, setDefaultCensorShape] = useState<CensorShape>("ellipse");
+  const [defaultTargets, setDefaultTargets] = useState<CensorTarget[]>(["all"]);
+  const [defaultScale, setDefaultScale] = useState(1.0);
+  const [defaultMargin, setDefaultMargin] = useState(0.12);
+  const [defaultFeather, setDefaultFeather] = useState(0.25);
+  const [defaultAdaptive, setDefaultAdaptive] = useState(true);
+
   const [censorStyleOptions, setCensorStyleOptions] = useState<Record<CensorStyle, CensorStyleOptions>>(() => {
     try {
       const saved = localStorage.getItem(censorStyleOptionsKey);
@@ -204,6 +215,36 @@ export function Settings({
     } catch {}
     return DEFAULT_STYLE_OPTIONS;
   });
+
+  const handleApplyPresetInSettings = (preset: CensorPreset) => {
+    const cfg = preset.config;
+    setDefaultCensorStyle(cfg.style);
+    localStorage.setItem(defaultCensorStyleKey, cfg.style);
+    setDefaultCensorShape(cfg.shape);
+    setDefaultTargets(cfg.targets);
+    setDefaultScale(cfg.scale);
+    setDefaultMargin(cfg.margin);
+    setDefaultFeather(cfg.feather);
+    setDefaultAdaptive(cfg.adaptive);
+    if (cfg.styleOptions) {
+      handleUpdateStyleOptions(cfg.style, cfg.styleOptions);
+    }
+    showToast({
+      type: "success",
+      title: `Applied preset "${preset.name}" as default`,
+    });
+  };
+
+  const currentSettingsPresetConfig: CensorPresetConfig = {
+    style: defaultCensorStyle,
+    shape: defaultCensorShape,
+    targets: defaultTargets,
+    scale: defaultScale,
+    margin: defaultMargin,
+    feather: defaultFeather,
+    adaptive: defaultAdaptive,
+    styleOptions: censorStyleOptions[defaultCensorStyle] || DEFAULT_STYLE_OPTIONS[defaultCensorStyle],
+  };
 
   const handleUpdateStyleOptions = (style: CensorStyle, newOpts: CensorStyleOptions) => {
     setCensorStyleOptions((prev) => {
@@ -1840,9 +1881,17 @@ export function Settings({
                     </Badge>
                   </p>
                   <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-                    Select your active censoring style and fine-tune its parameters below. All adjustments are saved and automatically applied across single-image operations and project batch runs.
+                    Select a global preset or customize parameters below. Presets are applied automatically across single-image operations, video censoring, and project batch runs.
                   </p>
                 </div>
+              </div>
+
+              {/* Global Preset Selector & Manager */}
+              <div className="p-3.5 rounded-xl bg-surface-2/60 border border-white/[0.08]">
+                <CensorPresetPicker
+                  currentConfig={currentSettingsPresetConfig}
+                  onApplyPreset={handleApplyPresetInSettings}
+                />
               </div>
 
               {/* Single Master Style Selector Grid */}

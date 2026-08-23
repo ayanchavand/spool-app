@@ -701,6 +701,27 @@ export interface SampleVideoCensorResponse {
   samples: VideoSampleFrame[];
 }
 
+export interface CensorPresetConfig {
+  style: CensorStyle;
+  shape: CensorShape;
+  targets: CensorTarget[];
+  scale: number;
+  margin: number;
+  feather: number;
+  adaptive: boolean;
+  styleOptions: CensorStyleOptions;
+}
+
+export interface CensorPreset {
+  id: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  isBuiltin?: boolean;
+  config: CensorPresetConfig;
+}
+
+
 
 
 

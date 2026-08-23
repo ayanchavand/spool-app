@@ -21,8 +21,11 @@ import type {
   CensorTarget,
   CensorStatusResponse,
   CensorStyleOptions,
+  CensorPreset,
+  CensorPresetConfig,
 } from "@reference-vault/shared";
 import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "./CensorStyleCustomizer";
+import { CensorPresetPicker } from "./CensorPresetPicker";
 
 export const CENSOR_STYLES: { id: CensorStyle; name: string; desc: string; icon: string }[] = [
   { id: "blur", name: "Gaussian Blur", desc: "Smooth natural feathered blur", icon: "🌫️" },
@@ -94,6 +97,31 @@ export function CensorModal({
       ...prev,
       ...(DEFAULT_STYLE_OPTIONS[newStyle] || {}),
     }));
+  };
+
+  const handleApplyPreset = (preset: CensorPreset) => {
+    const cfg = preset.config;
+    setSelectedStyle(cfg.style);
+    setSelectedShape(cfg.shape);
+    setSelectedTargets(cfg.targets);
+    setScale(cfg.scale);
+    setMargin(cfg.margin);
+    setFeather(cfg.feather);
+    setAdaptive(cfg.adaptive);
+    if (cfg.styleOptions) {
+      setStyleOptions(cfg.styleOptions);
+    }
+  };
+
+  const currentConfig: CensorPresetConfig = {
+    style: selectedStyle,
+    shape: selectedShape,
+    targets: selectedTargets,
+    scale,
+    margin,
+    feather,
+    adaptive,
+    styleOptions,
   };
 
   const handleApplyPreview = async (saveAsNew: boolean) => {
@@ -375,6 +403,14 @@ export function CensorModal({
 
             {/* Right: Controls panel */}
             <div className="md:col-span-5 space-y-4 overflow-y-auto max-h-[500px] pr-1">
+              {/* Preset Selector */}
+              <div className="p-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]">
+                <CensorPresetPicker
+                  currentConfig={currentConfig}
+                  onApplyPreset={handleApplyPreset}
+                />
+              </div>
+
               {/* 1. Style Picker */}
               <div>
                 <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">

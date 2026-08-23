@@ -23,10 +23,13 @@ import type {
   CensorStatusResponse,
   CensorStyleOptions,
   VideoSampleFrame,
+  CensorPreset,
+  CensorPresetConfig,
 } from "@reference-vault/shared";
 import { CENSOR_STYLES } from "./CensorModal";
 import { CensorStyleCustomizer, DEFAULT_STYLE_OPTIONS } from "./CensorStyleCustomizer";
 import { VideoSamplePreviewGrid } from "./VideoSamplePreviewGrid";
+import { CensorPresetPicker } from "./CensorPresetPicker";
 
 interface CensorVideoModalProps {
   isOpen: boolean;
@@ -102,6 +105,31 @@ export function CensorVideoModal({
       ...prev,
       ...(DEFAULT_STYLE_OPTIONS[newStyle] || {}),
     }));
+  };
+
+  const handleApplyPreset = (preset: CensorPreset) => {
+    const cfg = preset.config;
+    setSelectedStyle(cfg.style);
+    setSelectedShape(cfg.shape);
+    setSelectedTargets(cfg.targets);
+    setScale(cfg.scale);
+    setMargin(cfg.margin);
+    setFeather(cfg.feather);
+    setAdaptive(cfg.adaptive);
+    if (cfg.styleOptions) {
+      setStyleOptions(cfg.styleOptions);
+    }
+  };
+
+  const currentConfig: CensorPresetConfig = {
+    style: selectedStyle,
+    shape: selectedShape,
+    targets: selectedTargets,
+    scale,
+    margin,
+    feather,
+    adaptive,
+    styleOptions,
   };
 
   const toggleTarget = (target: CensorTarget) => {
@@ -266,6 +294,14 @@ export function CensorVideoModal({
 
           {/* Right Column: Settings & Filter Customizers */}
           <div className="md:col-span-7 space-y-4 overflow-y-auto max-h-[520px] pr-1">
+            {/* Preset Selector */}
+            <div className="p-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]">
+              <CensorPresetPicker
+                currentConfig={currentConfig}
+                onApplyPreset={handleApplyPreset}
+              />
+            </div>
+
             {/* 1. Censoring Style Grid */}
             <div>
               <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">

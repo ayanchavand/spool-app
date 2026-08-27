@@ -127,7 +127,7 @@ def detect_nsfw(
     conf_threshold: float = 0.15,
     class_conf: Optional[Dict[str, float]] = None,
     iou_threshold: float = 0.40,
-    imgsz: int = 640,
+    imgsz: int = 960,
     augment: bool = False,
     agnostic_nms: bool = False,
     max_det: int = 300,
@@ -226,7 +226,7 @@ def process_image(
     conf_threshold: float = 0.15,
     class_conf: Optional[Dict[str, float]] = None,
     iou_threshold: float = 0.40,
-    imgsz: int = 640,
+    imgsz: int = 960,
     augment: bool = False,
     agnostic_nms: bool = False,
     max_det: int = 300,
@@ -434,7 +434,7 @@ def process_batch(
     conf_threshold: float = 0.15,
     class_conf: Optional[Dict[str, float]] = None,
     iou_threshold: float = 0.40,
-    imgsz: int = 640,
+    imgsz: int = 960,
     augment: bool = False,
     agnostic_nms: bool = False,
     max_det: int = 300,
@@ -1143,8 +1143,8 @@ Examples:
     parser.add_argument(
         "--imgsz",
         type=int,
-        default=640,
-        help="Inference image resolution (default: 640). Higher values (960, 1024, 1280) improve small-object detection.",
+        default=960,
+        help="Inference image resolution (default: 960). Higher values (960, 1024, 1280) improve small-object detection.",
     )
     parser.add_argument(
         "--augment",

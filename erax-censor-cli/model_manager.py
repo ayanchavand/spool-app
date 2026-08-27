@@ -28,7 +28,7 @@ CLASS_NAMES = ["anus", "make_love", "nipple", "penis", "vagina"]
 # Default per-class confidence thresholds optimized for high precision & recall balance
 DEFAULT_CLASS_CONF = {
     "anus": 0.20,
-    "make_love": 0.35,
+    "make_love": 0.25,
     "nipple": 0.20,
     "penis": 0.20,
     "vagina": 0.20,

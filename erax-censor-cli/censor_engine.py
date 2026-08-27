@@ -90,10 +90,22 @@ def detect_areola_boundary(
     b_chan = lab[:, :, 2].astype(np.float32)
     cr_chan = ycrcb[:, :, 1].astype(np.float32)
 
-    # Suppress deep shadow artifacts (raised threshold to catch mid-shadow regions)
-    shadow_mask = l_chan < 45
-    # Chroma combines redness (a* and Cr) with slight warmth (b*)
-    chroma = (a_chan * 0.55) + (cr_chan * 0.35) + (b_chan * 0.10)
+    # Adaptive shadow suppression: use ROI luminance distribution instead of fixed threshold
+    # to avoid suppressing actual anatomy on darker skin tones (fix for diverse pigmentation)
+    shadow_thresh = max(25, float(np.percentile(l_chan, 8)))
+    shadow_mask = l_chan < shadow_thresh
+
+    # Adaptive chroma channel weighting based on per-channel variance within the ROI.
+    # Automatically shifts weight to whichever channel provides strongest discrimination
+    # instead of fixed weights that assume warm/reddish pigmentation.
+    a_var = float(a_chan.var()) + 1e-5
+    cr_var = float(cr_chan.var()) + 1e-5
+    b_var = float(b_chan.var()) + 1e-5
+    total_var = a_var + cr_var + b_var
+    w_a = a_var / total_var
+    w_cr = cr_var / total_var
+    w_b = b_var / total_var
+    chroma = (a_chan * w_a) + (cr_chan * w_cr) + (b_chan * w_b)
     chroma[shadow_mask] = chroma.min()
 
     k = max(3, int(min(w, h) * 0.15) | 1)
@@ -122,12 +134,24 @@ def detect_areola_boundary(
         peak_x = int(round(np.clip(px0 + (lxx * local_score).sum() / local_sum, 0, w - 1)))
         peak_y = int(round(np.clip(py0 + (lyy * local_score).sum() / local_sum, 0, h - 1)))
 
-    peak_color = lab[peak_y, peak_x].astype(np.float32)
+    # Neighborhood-averaged peak color for stability on JPEG-compressed images
+    # instead of relying on a single pixel that may be a compression artifact
+    peak_pad = max(2, min(w, h) // 20)
+    npy0 = max(0, peak_y - peak_pad)
+    npy1 = min(h, peak_y + peak_pad + 1)
+    npx0 = max(0, peak_x - peak_pad)
+    npx1 = min(w, peak_x + peak_pad + 1)
+    peak_color = lab[npy0:npy1, npx0:npx1].astype(np.float32).mean(axis=(0, 1))
     color_dist = np.sqrt(np.sum((lab.astype(np.float32) - peak_color) ** 2, axis=2))
     r_dist = np.sqrt(((xx - peak_x) / (w / 2.0 + 1e-5)) ** 2 + ((yy - peak_y) / (h / 2.0 + 1e-5)) ** 2)
 
-    # Tighter areola mask to stay closer to core nipple/areola region
-    areola_mask = (color_dist < np.percentile(color_dist, 25)) & (r_dist < 0.70)
+    # Adaptive areola mask percentile: higher chroma contrast allows tighter threshold,
+    # lower contrast (e.g. large areolae blending with skin) needs wider inclusion
+    chroma_range = float(chroma_smooth.max() - chroma_smooth.min())
+    chroma_mean = float(chroma_smooth.mean()) + 1e-5
+    contrast_ratio = chroma_range / chroma_mean
+    adaptive_percentile = float(np.clip(20 + contrast_ratio * 8, 20, 45))
+    areola_mask = (color_dist < np.percentile(color_dist, adaptive_percentile)) & (r_dist < 0.70)
 
     if np.sum(areola_mask) > 8:
         mask_u8 = (areola_mask * 255).astype(np.uint8)
@@ -181,11 +205,13 @@ def detect_genital_boundary(
 
     roi = image[y1:y2, x1:x2]
     lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
+    ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
     l_chan = lab[:, :, 0].astype(np.float32)
     a_chan = lab[:, :, 1].astype(np.float32)
+    cr_chan = ycrcb[:, :, 1].astype(np.float32)
 
-    # Genital cleft/mucosa: combination of higher redness (a*) and central shadow/depth
-    chroma = a_chan - (l_chan * 0.25)
+    # Genital cleft/mucosa: combination of redness (a* + Cr) and central shadow/depth
+    chroma = (a_chan * 0.50) + (cr_chan * 0.25) - (l_chan * 0.25)
     k = max(5, int(min(w, h) * 0.15) | 1)
     chroma_smooth = cv2.GaussianBlur(chroma, (k, k), 0)
 
@@ -227,7 +253,7 @@ def localize_make_love_cleft(
     image: np.ndarray,
     box: Tuple[int, int, int, int],
     min_scale: float = 0.20,
-    max_scale: float = 0.45,
+    max_scale: float = 0.60,
 ) -> Tuple[Tuple[int, int], Tuple[int, int], float]:
     """
     Localizes the high-contrast contact/cleft junction inside a broad 'make_love' bounding box
@@ -1174,9 +1200,6 @@ def apply_censor(
             x2 = min(w_img, cx + adj_w // 2)
             y2 = min(h_img, cy + adj_h // 2)
             active_box = (x1, y1, x2, y2)
-        elif cls_name in ("vagina", "penis", "anus"):
-            genital_scale = scale * 0.70 if scale == 1.0 else scale
-            active_box = scale_box(raw_box, (h_img, w_img), scale=genital_scale, margin=margin)
         else:
             active_box = scale_box(raw_box, (h_img, w_img), scale=scale, margin=margin)
 

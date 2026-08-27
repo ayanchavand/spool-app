@@ -348,6 +348,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         targets = req.get("targets", ["all"])
         classes = req.get("classes", None)
         style_options = req.get("styleOptions") or req.get("style_options") or {}
+        imgsz = int(req.get("imgsz") or req.get("img_sz", 960))
+        augment = bool(req.get("augment", False))
 
         target_classes = resolve_target_classes(targets=targets, classes=classes)
 
@@ -368,6 +370,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                     target_classes=target_classes,
                     conf_threshold=conf_thresh,
                     class_conf=DEFAULT_CLASS_CONF,
+                    imgsz=imgsz,
+                    augment=augment,
                     device=GLOBAL_DEVICE,
                 )
 
@@ -454,6 +458,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 blur_radius=blur_radius,
                 pixel_size=pixel_size,
                 conf_threshold=conf_thresh,
+                imgsz=imgsz,
+                augment=augment,
                 device=GLOBAL_DEVICE,
                 adaptive_areola=adaptive,
                 style_options=style_options,
@@ -531,6 +537,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         adaptive = req.get("adaptive", True)
         targets = req.get("targets", ["all"])
         style_options = req.get("styleOptions") or req.get("style_options") or {}
+        imgsz = int(req.get("imgsz") or req.get("img_sz", 960))
+        augment = bool(req.get("augment", False))
 
         target_classes = resolve_target_classes(targets=targets)
 
@@ -565,6 +573,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                             target_classes=target_classes,
                             conf_threshold=conf_thresh,
                             class_conf=DEFAULT_CLASS_CONF,
+                            imgsz=imgsz,
+                            augment=augment,
                             device=GLOBAL_DEVICE,
                         )
 
@@ -655,6 +665,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                 blur_radius=blur_radius,
                 pixel_size=pixel_size,
                 conf_threshold=conf_thresh,
+                imgsz=imgsz,
+                augment=augment,
                 device=GLOBAL_DEVICE,
                 adaptive_areola=adaptive,
                 style_options=style_options,
@@ -687,6 +699,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
         conf_thresh = float(req.get("conf", 0.15))
         class_conf_overrides = req.get("classConf") or req.get("class_conf") or {}
         host_lib = req.get("hostLibraryPath") or req.get("host_library_path")
+        imgsz = int(req.get("imgsz") or req.get("img_sz", 960))
+        augment = bool(req.get("augment", False))
 
         active_class_conf = dict(DEFAULT_CLASS_CONF)
         if isinstance(class_conf_overrides, dict):
@@ -724,6 +738,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                         target_classes=target_classes,
                         conf_threshold=conf_thresh,
                         class_conf=active_class_conf,
+                        imgsz=imgsz,
+                        augment=augment,
                         device=GLOBAL_DEVICE,
                     )
 
@@ -778,6 +794,8 @@ class CensorApiHandler(BaseHTTPRequestHandler):
                     target_classes=target_classes,
                     conf_threshold=conf_thresh,
                     class_conf=active_class_conf,
+                    imgsz=imgsz,
+                    augment=augment,
                     device=GLOBAL_DEVICE,
                 )
 

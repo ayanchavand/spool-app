@@ -790,7 +790,7 @@ export function VideoDetail({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h2 className="text-base font-bold text-[var(--text-primary)] tracking-tight">
-              {isEditingSegments ? 'Segment Split Studio' : 'Clips'}
+              {isEditingSegments ? 'Video Trimmer' : 'Clips'}
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--surface-2)] text-[var(--text-secondary)]">
               {filteredClips.length}
@@ -838,7 +838,7 @@ export function VideoDetail({
                 className="rv-btn rv-btn-ghost rv-btn-sm text-xs shrink-0"
               >
                 <X className="h-3.5 w-3.5" />
-                <span>Close Studio</span>
+                <span>Close Trimmer</span>
               </button>
             )}
           </div>

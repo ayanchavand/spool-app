@@ -63,6 +63,20 @@ import type {
   SortMediaByAspectsResponse,
   RebuildSidecarsRequest,
   RebuildSidecarsResponse,
+  MediaFolderNode,
+  GetMediaFoldersResponse,
+  CreateMediaFolderRequest,
+  CreateMediaFolderResponse,
+  RenameMediaFolderRequest,
+  RenameMediaFolderResponse,
+  DeleteMediaFolderRequest,
+  DeleteMediaFolderResponse,
+  BatchMoveMediaRequest,
+  BatchMoveMediaResponse,
+  BatchDeleteMediaRequest,
+  BatchDeleteMediaResponse,
+  CleanOrphansRequest,
+  CleanOrphansResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -835,5 +849,113 @@ export async function rebuildSidecars(
     throw new ApiError(error.message || "Failed to rebuild sidecar metadata files.");
   }
   return payload as RebuildSidecarsResponse;
+}
+
+// ─── Media Organizer & Folder Management API Methods ─────────────────────────
+
+export async function getMediaFolders(rootPath: string): Promise<GetMediaFoldersResponse> {
+  const response = await fetch(`/api/media/folders?rootPath=${encodeURIComponent(rootPath)}`);
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to fetch media folders.");
+  }
+  return payload as GetMediaFoldersResponse;
+}
+
+export async function createMediaFolder(
+  request: CreateMediaFolderRequest
+): Promise<CreateMediaFolderResponse> {
+  const response = await fetch("/api/media/folder/create", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to create folder.");
+  }
+  return payload as CreateMediaFolderResponse;
+}
+
+export async function renameMediaFolder(
+  request: RenameMediaFolderRequest
+): Promise<RenameMediaFolderResponse> {
+  const response = await fetch("/api/media/folder/rename", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to rename folder.");
+  }
+  return payload as RenameMediaFolderResponse;
+}
+
+export async function deleteMediaFolder(
+  request: DeleteMediaFolderRequest
+): Promise<DeleteMediaFolderResponse> {
+  const response = await fetch("/api/media/folder/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to delete folder.");
+  }
+  return payload as DeleteMediaFolderResponse;
+}
+
+export async function batchMoveMedia(
+  request: BatchMoveMediaRequest
+): Promise<BatchMoveMediaResponse> {
+  const response = await fetch("/api/media/batch-move", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to move selected media files.");
+  }
+  return payload as BatchMoveMediaResponse;
+}
+
+export async function batchDeleteMedia(
+  request: BatchDeleteMediaRequest
+): Promise<BatchDeleteMediaResponse> {
+  const response = await fetch("/api/media/batch-delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to delete selected media files.");
+  }
+  return payload as BatchDeleteMediaResponse;
+}
+
+export async function cleanOrphanMedia(
+  request: CleanOrphansRequest
+): Promise<CleanOrphansResponse> {
+  const response = await fetch("/api/media/clean-orphans", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to clean orphaned sidecars and empty folders.");
+  }
+  return payload as CleanOrphansResponse;
 }
 

@@ -1230,6 +1230,188 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					Tags:         meta.Tags,
 				})
 			})
+
+			// GET /api/media/folders
+			r.Get("/folders", func(w http.ResponseWriter, r *http.Request) {
+				rootPath := r.URL.Query().Get("rootPath")
+				if strings.TrimSpace(rootPath) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "rootPath is required", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(rootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
+					return
+				}
+
+				folders, totalFiles, totalBytes, err := services.GetMediaFolderTree(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "FOLDER_SCAN_FAILED", err.Error(), canonicalRoot)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.GetMediaFoldersResponse{
+					RootPath:       canonicalRoot,
+					Folders:        folders,
+					TotalFileCount: totalFiles,
+					TotalSizeBytes: totalBytes,
+				})
+			})
+
+			// POST /api/media/folder/create
+			r.Post("/folder/create", func(w http.ResponseWriter, r *http.Request) {
+				var req models.CreateMediaFolderRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				folderPath, err := services.CreateMediaFolder(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "FOLDER_CREATE_FAILED", err.Error(), req.FolderName)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.CreateMediaFolderResponse{
+					Success:    true,
+					FolderPath: folderPath,
+				})
+			})
+
+			// POST /api/media/folder/rename
+			r.Post("/folder/rename", func(w http.ResponseWriter, r *http.Request) {
+				var req models.RenameMediaFolderRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				oldPath, newPath, movedCount, err := services.RenameMediaFolder(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "FOLDER_RENAME_FAILED", err.Error(), req.FolderPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.RenameMediaFolderResponse{
+					Success:         true,
+					OldFolderPath:   oldPath,
+					NewFolderPath:   newPath,
+					MovedFilesCount: movedCount,
+				})
+			})
+
+			// POST /api/media/folder/delete
+			r.Post("/folder/delete", func(w http.ResponseWriter, r *http.Request) {
+				var req models.DeleteMediaFolderRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				deletedCount, movedCount, err := services.DeleteMediaFolder(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "FOLDER_DELETE_FAILED", err.Error(), req.FolderPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.DeleteMediaFolderResponse{
+					Success:           true,
+					DeletedFilesCount: deletedCount,
+					MovedFilesCount:   movedCount,
+				})
+			})
+
+			// POST /api/media/batch-move
+			r.Post("/batch-move", func(w http.ResponseWriter, r *http.Request) {
+				var req models.BatchMoveMediaRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				movedCount, results, err := services.BatchMoveMedia(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "BATCH_MOVE_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.BatchMoveMediaResponse{
+					Success:    true,
+					MovedCount: movedCount,
+					MovedItems: results,
+				})
+			})
+
+			// POST /api/media/batch-delete
+			r.Post("/batch-delete", func(w http.ResponseWriter, r *http.Request) {
+				var req models.BatchDeleteMediaRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				deletedCount, err := services.BatchDeleteMedia(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "BATCH_DELETE_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.BatchDeleteMediaResponse{
+					Success:      true,
+					DeletedCount: deletedCount,
+				})
+			})
+
+			// POST /api/media/clean-orphans
+			r.Post("/clean-orphans", func(w http.ResponseWriter, r *http.Request) {
+				var req models.CleanOrphansRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				pruned, removed, err := services.CleanOrphans(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "CLEAN_ORPHANS_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.CleanOrphansResponse{
+					Success:              true,
+					PrunedFoldersCount:   pruned,
+					RemovedSidecarsCount: removed,
+				})
+			})
 		})
 
 		// ─── /api/videos ───────────────────────────────────────────────────

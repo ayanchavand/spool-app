@@ -344,10 +344,10 @@ export function VideoImport({
           <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0 shadow-[var(--shadow-glow-sm)]" />
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent)] font-bold">
-              03 · Add reference
+              Add Reference
             </p>
             <p className="font-mono text-xs text-[var(--text-secondary)] mt-0.5">
-              {importType === "video" ? "Import video reference to vault" : "Import media asset directly"}
+              {importType === "video" ? "Import video reference into library" : "Import media asset directly"}
             </p>
           </div>
         </div>
@@ -525,7 +525,7 @@ export function VideoImport({
                 Metadata Details
               </h3>
               <p className="text-xs text-[var(--text-tertiary)]">
-                Vault folders and metadata.json are created automatically.
+                Workspace folders and details are organized automatically.
               </p>
             </div>
 
@@ -700,9 +700,9 @@ export function VideoImport({
                     : `Uploading ${files.length > 1 ? `File ${uploadingFileIndex + 1}/${files.length}` : files[0]?.name}`}
                 </h3>
                 <p className="text-xs font-mono text-[var(--text-secondary)] truncate mt-0.5">
-                  {importStep === "creating_folders" && "Creating vault folder & metadata…"}
-                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)…`)}
-                  {importStep === "done" && `${importType === "video" ? `Video "${title}"` : "Media files"} added to your vault library!`}
+                  {importStep === "creating_folders" && "Setting up folders…"}
+                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Uploading video (${uploadPercent}%)…`)}
+                  {importStep === "done" && `${importType === "video" ? `Video "${title}"` : "Media files"} added to your library!`}
                 </p>
               </div>
             </div>

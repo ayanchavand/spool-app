@@ -200,20 +200,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               lineHeight: "var(--leading-relaxed)",
             }}
           >
-            Reference Vault organizes your reference material into projects inside your{" "}
-            <code
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "var(--text-caption)",
-                color: "var(--accent-hover)",
-                background: "var(--accent-muted)",
-                padding: "1px 5px",
-                borderRadius: "var(--radius-xs)",
-              }}
-            >
-              /library
-            </code>{" "}
-            folder. Name your first project to begin.
+            Reference Vault organizes your reference material into projects within your library storage location. Name your first project to begin.
           </p>
 
           {/* Project name form */}
@@ -284,12 +271,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                   paddingLeft: "2px",
                 }}
               >
-                Creates{" "}
-                <code style={{ color: "var(--text-tertiary)" }}>
-                  /library/{slugify(projectName)}/refvault_videos
-                </code>{" "}
-                and{" "}
-                <code style={{ color: "var(--text-tertiary)" }}>refvault_media</code>
+                Creates your project workspace with dedicated video and media folders ready for references.
               </p>
             </div>
 
@@ -391,7 +373,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
           }}
         >
           <HardDrive size={11} style={{ color: "var(--accent)", opacity: 0.6 }} aria-hidden="true" />
-          Local-first · Plain folders &amp; JSON · Switch projects anytime
+          Local-first · Your files stay on your device · Switch projects anytime
         </div>
       </div>
     </div>

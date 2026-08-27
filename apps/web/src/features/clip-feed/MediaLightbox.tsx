@@ -426,13 +426,13 @@ export function MediaLightbox({
           {onOpenTagEditor && (
             <button
               onClick={() => onOpenTagEditor(item)}
-              title="Edit sidecar JSON tags"
+              title="Edit tags"
               className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] px-2.5 py-1 font-mono text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer"
             >
               {item.tags.length === 0 ? (
                 <>
                   <Plus className="h-3 w-3" />
-                  <span>Add Sidecar Tags</span>
+                  <span>Add Tags</span>
                 </>
               ) : (
                 <>

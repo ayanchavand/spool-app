@@ -39,7 +39,7 @@ export const CENSOR_STYLES: { id: CensorStyle; name: string; desc: string; icon:
   { id: "glitch", name: "Cyber Glitch", desc: "Cyberpunk RGB channel split & slice", icon: "⚡" },
   { id: "halftone", name: "Manga Halftone", desc: "Comic book / manga dot matrix", icon: "📰" },
   { id: "neon", name: "Cyber Neon", desc: "Glowing cyan & magenta shield", icon: "🛡️" },
-  { id: "debug", name: "Debug Overlay", desc: "Raw boxes, peaks & areola contours", icon: "🎯" },
+  { id: "debug", name: "Detection Outlines", desc: "View AI bounding regions & shape contours", icon: "🎯" },
 ];
 
 interface CensorModalProps {
@@ -298,7 +298,7 @@ export function CensorModal({
       >
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] -mt-2 mb-1">
-            <span>EraX YOLO11 local AI model detects sensitive anatomy and applies precision styled filters.</span>
+            <span>AI detects sensitive areas and applies precision styled filters on your device.</span>
             {engineStatus?.cudaAvailable && (
               <Badge variant="accent" className="text-[10px] bg-green-500/10 text-green-400 border-green-500/30">
                 CUDA Accelerated ({engineStatus.gpuName || "GPU"})
@@ -369,7 +369,7 @@ export function CensorModal({
                 {isProcessing && (
                   <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-3 z-20 rounded-lg">
                     <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-                    <p className="text-xs text-white font-medium">Running EraX YOLO11 Model...</p>
+                    <p className="text-xs text-white font-medium">Analyzing image...</p>
                   </div>
                 )}
               </div>
@@ -508,7 +508,7 @@ export function CensorModal({
                     onChange={(e) => setAdaptive(e.target.checked)}
                     className="rounded bg-[var(--surface-2)] border-[var(--border-default)] text-cyan-500 focus:ring-0"
                   />
-                  <span>Adaptive Areola / Mucosa Contour Fitting</span>
+                  <span>Smart Shape &amp; Contour Fitting</span>
                 </label>
 
                 {/* Scale Slider */}

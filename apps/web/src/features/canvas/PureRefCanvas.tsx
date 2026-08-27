@@ -864,7 +864,7 @@ export function PureRefCanvas({
             <div className="rv-origin-axis-y" />
             <div className="rv-origin-badge">
               <span className="rv-origin-dot" />
-              <span>(0, 0) Canvas Center</span>
+              <span>Canvas Center</span>
             </div>
           </div>
           {/* Render Groups Containers */}

@@ -1,0 +1,203 @@
+import { useState } from "react";
+import {
+  Image as ImageIcon,
+  Video,
+  Sparkles,
+  Check,
+  Folder,
+  MoreVertical,
+  FolderInput,
+  Trash2,
+  Maximize2,
+} from "lucide-react";
+import type { OrganizerMediaItem } from "./types";
+
+interface MediaCardProps {
+  item: OrganizerMediaItem;
+  isSelected: boolean;
+  onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
+  onClickItem: (item: OrganizerMediaItem) => void;
+  onMoveSingle: (item: OrganizerMediaItem) => void;
+  onDeleteSingle: (item: OrganizerMediaItem) => void;
+  selectedPaths: string[];
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
+export function MediaCard({
+  item,
+  isSelected,
+  onToggleSelect,
+  onClickItem,
+  onMoveSingle,
+  onDeleteSingle,
+  selectedPaths,
+}: MediaCardProps) {
+  const [showMenu, setShowMenu] = useState(false);
+
+  const isVideo = item.type === "video";
+  const isGif = item.type === "gif";
+
+  const handleDragStart = (e: React.DragEvent) => {
+    // If the dragged item is part of the current selection, drag all selected paths; otherwise just this one
+    const pathsToMove = isSelected && selectedPaths.length > 0 ? selectedPaths : [item.relativePath];
+    e.dataTransfer.setData("application/json", JSON.stringify({ mediaPaths: pathsToMove }));
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const typeIcon = isVideo ? (
+    <Video size={10} className="text-cyan-400" />
+  ) : isGif ? (
+    <Sparkles size={10} className="text-purple-400" />
+  ) : (
+    <ImageIcon size={10} className="text-emerald-400" />
+  );
+
+  return (
+    <div
+      draggable
+      onDragStart={handleDragStart}
+      onClick={(e) => {
+        // If clicking on checkbox or menu, don't trigger select
+        onToggleSelect(item, e);
+      }}
+      className={`group relative flex flex-col rounded-xl border bg-[var(--surface-2)] overflow-hidden transition-all duration-150 select-none cursor-pointer ${
+        isSelected
+          ? "border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent)]/5 shadow-md -translate-y-0.5"
+          : "border-[var(--border-subtle)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)] hover:-translate-y-0.5"
+      }`}
+    >
+      {/* Thumbnail area */}
+      <div className="relative aspect-square w-full bg-[var(--surface-4)] overflow-hidden flex items-center justify-center">
+        {item.type === "image" || item.type === "gif" ? (
+          <img
+            src={item.mediaUrl}
+            alt={item.title}
+            loading="lazy"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        ) : (
+          <div className="relative w-full h-full flex items-center justify-center">
+            {item.thumbnailUrl ? (
+              <img
+                src={item.thumbnailUrl}
+                alt={item.title}
+                loading="lazy"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+            ) : (
+              <Video size={28} className="text-[var(--text-tertiary)] opacity-40" />
+            )}
+            <span className="absolute bottom-2 right-2 p-1 rounded-md bg-black/60 backdrop-blur-sm text-white">
+              <Video size={12} />
+            </span>
+          </div>
+        )}
+
+        {/* Selection Checkbox */}
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(item, e);
+          }}
+          className={`absolute top-2 left-2 w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+            isSelected
+              ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30"
+              : "border border-white/60 bg-black/40 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
+          }`}
+        >
+          <Check size={12} strokeWidth={3} className={isSelected ? "block" : "hidden"} />
+        </div>
+
+        {/* Quick Preview trigger */}
+        <button
+          type="button"
+          title="Preview media"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClickItem(item);
+          }}
+          className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/50 hover:bg-black/80 text-white/80 hover:text-white backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <Maximize2 size={12} />
+        </button>
+
+        {/* Media type tag pill */}
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-sm font-mono text-[9px] text-white/90">
+          {typeIcon}
+          <span className="uppercase">{item.type}</span>
+        </div>
+      </div>
+
+      {/* Info footer */}
+      <div className="p-2.5 flex flex-col justify-between flex-1 gap-1">
+        <div className="flex items-start justify-between gap-1">
+          <span className="font-medium text-xs text-[var(--text-primary)] truncate" title={item.filename}>
+            {item.filename}
+          </span>
+
+          {/* 3-dot dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMenu(!showMenu);
+              }}
+              className="p-1 hover:bg-white/10 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors opacity-0 group-hover:opacity-100"
+            >
+              <MoreVertical size={12} />
+            </button>
+
+            {showMenu && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
+                <div className="absolute right-0 bottom-full mb-1 w-36 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowMenu(false);
+                      onMoveSingle(item);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+                  >
+                    <FolderInput size={12} className="text-amber-400" />
+                    <span>Move…</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowMenu(false);
+                      onDeleteSingle(item);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-red-400 hover:bg-red-500/10"
+                  >
+                    <Trash2 size={12} />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Folder tag + File size */}
+        <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-tertiary)]">
+          <span className="flex items-center gap-1 truncate max-w-[70%]" title={item.folderCategory}>
+            <Folder size={10} className="text-amber-400 shrink-0" />
+            <span className="truncate">{item.folderCategory || "Root"}</span>
+          </span>
+          <span>{formatBytes(item.sizeBytes)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

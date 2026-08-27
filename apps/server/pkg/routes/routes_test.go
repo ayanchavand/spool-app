@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"reference-vault/server/pkg/models"
+	"reference-vault/server/pkg/services"
 )
 
 func setupTestServer(t *testing.T) (*chi.Mux, string) {
@@ -405,6 +406,168 @@ func TestDeleteMainVideoOnly(t *testing.T) {
 	}
 	if len(detailResp.Video.Clips) == 0 {
 		t.Errorf("Expected clips to be present in detail, got empty clips")
+	}
+}
+
+func TestMediaOrganizerEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. Test POST /api/media/folder/create
+	createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
+		RootPath:     tempDir,
+		MediaType:    "images",
+		FolderName:   "character_designs",
+	})
+	createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+
+	if createW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for folder create, got %d: %s", createW.Code, createW.Body.String())
+	}
+
+	var createResp models.CreateMediaFolderResponse
+	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
+	if createResp.FolderPath != "images/character_designs" {
+		t.Errorf("Expected FolderPath 'images/character_designs', got '%s'", createResp.FolderPath)
+	}
+
+	// 2. Add sample media files into images and images/character_designs
+	img1 := filepath.Join(tempDir, "refvault_media", "images", "hero.jpg")
+	_ = os.WriteFile(img1, []byte("hero image data"), 0644)
+	img1Censored := filepath.Join(tempDir, "refvault_media", "images", "hero_censored.jpg")
+	_ = os.WriteFile(img1Censored, []byte("hero censored image data"), 0644)
+	_ = services.WriteSidecar(img1, &services.SidecarMetadata{Tags: []string{"hero", "warrior"}})
+
+	img2 := filepath.Join(tempDir, "refvault_media", "images", "villain.png")
+	_ = os.WriteFile(img2, []byte("villain image data"), 0644)
+
+	// Scan media first
+	scanBody, _ := json.Marshal(models.ScanMediaRequest{RootPath: tempDir, Force: true})
+	scanReq := httptest.NewRequest("POST", "/api/media/scan", bytes.NewBuffer(scanBody))
+	scanReq.Header.Set("Content-Type", "application/json")
+	scanW := httptest.NewRecorder()
+	r.ServeHTTP(scanW, scanReq)
+
+	// 3. Test GET /api/media/folders
+	treeReq := httptest.NewRequest("GET", "/api/media/folders?rootPath="+tempDir, nil)
+	treeW := httptest.NewRecorder()
+	r.ServeHTTP(treeW, treeReq)
+
+	if treeW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for GET /api/media/folders, got %d", treeW.Code)
+	}
+	var treeResp models.GetMediaFoldersResponse
+	_ = json.Unmarshal(treeW.Body.Bytes(), &treeResp)
+	if len(treeResp.Folders) == 0 {
+		t.Fatalf("Expected folders in tree response")
+	}
+
+	// 4. Test POST /api/media/batch-move (moving hero_censored.jpg should move hero.jpg and hero_censored.jpg and sidecar)
+	moveBody, _ := json.Marshal(models.BatchMoveMediaRequest{
+		RootPath: tempDir,
+		MediaRelativePaths: []string{
+			"refvault_media/images/hero_censored.jpg",
+			"refvault_media/images/villain.png",
+		},
+		TargetCategory: "images/character_designs",
+	})
+	moveReq := httptest.NewRequest("POST", "/api/media/batch-move", bytes.NewBuffer(moveBody))
+	moveReq.Header.Set("Content-Type", "application/json")
+	moveW := httptest.NewRecorder()
+	r.ServeHTTP(moveW, moveReq)
+
+	if moveW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for batch-move, got %d: %s", moveW.Code, moveW.Body.String())
+	}
+	var moveResp models.BatchMoveMediaResponse
+	_ = json.Unmarshal(moveW.Body.Bytes(), &moveResp)
+	if moveResp.MovedCount != 2 {
+		t.Errorf("Expected 2 moved items, got %d", moveResp.MovedCount)
+	}
+
+	// Verify both hero.jpg and hero_censored.jpg moved on disk to character_designs
+	destHero := filepath.Join(tempDir, "refvault_media", "images", "character_designs", "hero.jpg")
+	destHeroCensored := filepath.Join(tempDir, "refvault_media", "images", "character_designs", "hero_censored.jpg")
+	if _, err := os.Stat(destHero); err != nil {
+		t.Errorf("hero.jpg not found in character_designs")
+	}
+	if _, err := os.Stat(destHeroCensored); err != nil {
+		t.Errorf("hero_censored.jpg not found in character_designs")
+	}
+	if _, err := os.Stat(services.GetSidecarPath(destHero)); err != nil {
+		t.Errorf("hero sidecar not found in character_designs: %v", err)
+	}
+
+	// 5. Test POST /api/media/folder/rename
+	renameBody, _ := json.Marshal(models.RenameMediaFolderRequest{
+		RootPath:      tempDir,
+		FolderPath:    "images/character_designs",
+		NewFolderName: "characters",
+	})
+	renameReq := httptest.NewRequest("POST", "/api/media/folder/rename", bytes.NewBuffer(renameBody))
+	renameReq.Header.Set("Content-Type", "application/json")
+	renameW := httptest.NewRecorder()
+	r.ServeHTTP(renameW, renameReq)
+
+	if renameW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for folder rename, got %d: %s", renameW.Code, renameW.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "characters", "hero.jpg")); err != nil {
+		t.Errorf("hero.jpg not found in renamed folder images/characters")
+	}
+
+	// 6. Test POST /api/media/folder/delete with "move_to_parent"
+	delBody, _ := json.Marshal(models.DeleteMediaFolderRequest{
+		RootPath:   tempDir,
+		FolderPath: "images/characters",
+		Mode:       "move_to_parent",
+	})
+	delReq := httptest.NewRequest("POST", "/api/media/folder/delete", bytes.NewBuffer(delBody))
+	delReq.Header.Set("Content-Type", "application/json")
+	delW := httptest.NewRecorder()
+	r.ServeHTTP(delW, delReq)
+
+	if delW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for folder delete (move_to_parent), got %d: %s", delW.Code, delW.Body.String())
+	}
+	// Files should be back in refvault_media/images/
+	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "hero.jpg")); err != nil {
+		t.Errorf("Expected hero.jpg to be moved to parent images folder")
+	}
+
+	// 7. Test POST /api/media/batch-delete
+	batchDelBody, _ := json.Marshal(models.BatchDeleteMediaRequest{
+		RootPath: tempDir,
+		MediaRelativePaths: []string{
+			"refvault_media/images/hero.jpg",
+			"refvault_media/images/villain.png",
+		},
+	})
+	batchDelReq := httptest.NewRequest("POST", "/api/media/batch-delete", bytes.NewBuffer(batchDelBody))
+	batchDelReq.Header.Set("Content-Type", "application/json")
+	batchDelW := httptest.NewRecorder()
+	r.ServeHTTP(batchDelW, batchDelReq)
+
+	if batchDelW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for batch-delete, got %d: %s", batchDelW.Code, batchDelW.Body.String())
+	}
+
+	// 8. Test POST /api/media/clean-orphans
+	orphanSidecar := filepath.Join(tempDir, "refvault_media", "images", "nonexistent.jpg.json")
+	_ = os.WriteFile(orphanSidecar, []byte(`{"tags":["orphan"]}`), 0644)
+	cleanBody, _ := json.Marshal(models.CleanOrphansRequest{RootPath: tempDir})
+	cleanReq := httptest.NewRequest("POST", "/api/media/clean-orphans", bytes.NewBuffer(cleanBody))
+	cleanReq.Header.Set("Content-Type", "application/json")
+	cleanW := httptest.NewRecorder()
+	r.ServeHTTP(cleanW, cleanReq)
+
+	if cleanW.Code != http.StatusOK {
+		t.Fatalf("Expected status 200 for clean-orphans, got %d", cleanW.Code)
+	}
+	if _, err := os.Stat(orphanSidecar); !os.IsNotExist(err) {
+		t.Errorf("Expected orphan sidecar to be removed")
 	}
 }
 

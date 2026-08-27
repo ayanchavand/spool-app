@@ -301,8 +301,8 @@ export function FeedCard({
                     e.stopPropagation();
                     onOpenTagEditor(item);
                   }}
-                  title="Edit sidecar JSON tags"
-                  aria-label="Edit sidecar JSON tags"
+                  title="Edit tags"
+                  aria-label="Edit tags"
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/30 transition hover:scale-110 hover:bg-amber-400 hover:text-black shadow-md"
                 >
                   <Tag className="h-3.5 w-3.5" />
@@ -436,7 +436,7 @@ export function FeedCard({
                       className="flex items-center gap-1 rounded-md bg-amber-400/10 border border-amber-400/30 px-2 py-0.5 font-mono text-[0.6rem] font-semibold text-amber-300 hover:bg-amber-400 hover:text-black transition"
                     >
                       <Plus className="h-3 w-3" />
-                      <span>Add Sidecar Tags</span>
+                      <span>Add Tags</span>
                     </button>
                   )
                 )}

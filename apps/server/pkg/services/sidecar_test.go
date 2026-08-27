@@ -222,13 +222,16 @@ func TestRenameOriginalMovesCompanionCensored(t *testing.T) {
 	}
 }
 
-func TestRenameCensoredDoesNotMoveOriginalSidecar(t *testing.T) {
+func TestTransferCensoredMovesOriginalAndSidecar(t *testing.T) {
 	tempDir := t.TempDir()
 	origFile := filepath.Join(tempDir, "bg.jpg")
 	censoredFile := filepath.Join(tempDir, "bg_censored.jpg")
-	movedCensored := filepath.Join(tempDir, "bg_censored_moved.jpg")
+	destSubdir := filepath.Join(tempDir, "subfolder")
+	_ = os.MkdirAll(destSubdir, 0755)
+	movedCensored := filepath.Join(destSubdir, "bg_censored.jpg")
+	expectedMovedOrig := filepath.Join(destSubdir, "bg.jpg")
 
-	_ = os.WriteFile(origFile, []byte("bg"), 0644)
+	_ = os.WriteFile(origFile, []byte("bg original"), 0644)
 	_ = os.WriteFile(censoredFile, []byte("bg censored"), 0644)
 
 	tags := []string{"environment", "cyberpunk"}
@@ -239,14 +242,19 @@ func TestRenameCensoredDoesNotMoveOriginalSidecar(t *testing.T) {
 		t.Fatalf("RenameSidecar failed: %v", err)
 	}
 
-	// Verify original sidecar still exists intact
-	if _, err := os.Stat(GetSidecarPath(origFile)); os.IsNotExist(err) {
-		t.Errorf("Original sidecar was accidentally moved when moving censored copy")
+	// Verify original file was moved alongside to destination subfolder
+	if _, err := os.Stat(expectedMovedOrig); os.IsNotExist(err) {
+		t.Errorf("Expected original file at %s to be moved alongside censored copy", expectedMovedOrig)
 	}
 
-	meta, err := ReadSidecar(origFile)
+	// Verify original sidecar was moved alongside to destination subfolder
+	if _, err := os.Stat(GetSidecarPath(expectedMovedOrig)); os.IsNotExist(err) {
+		t.Errorf("Expected original sidecar at %s to be moved alongside", GetSidecarPath(expectedMovedOrig))
+	}
+
+	meta, err := ReadSidecar(expectedMovedOrig)
 	if err != nil || !reflect.DeepEqual(meta.Tags, tags) {
-		t.Errorf("Expected original sidecar to retain tags %v, got %v", tags, meta.Tags)
+		t.Errorf("Expected moved original sidecar to retain tags %v, got %v (err: %v)", tags, meta.Tags, err)
 	}
 }
 

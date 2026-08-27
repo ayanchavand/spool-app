@@ -179,17 +179,13 @@ func RemoveSidecar(mediaPath string) error {
 	return nil
 }
 
-// RenameSidecar moves/renames the sidecar file when a media file is moved or renamed.
+// RenameSidecar moves/renames the sidecar file and companion media files when a media file is moved or renamed.
 func RenameSidecar(oldMediaPath, newMediaPath string) error {
-	if IsCensoredFile(oldMediaPath) {
-		// Moving or renaming an individual censored file must NOT touch the original sidecar.
-		PurgeCensoredSidecar(oldMediaPath)
-		PurgeCensoredSidecar(newMediaPath)
-		return nil
-	}
+	origOld := GetOriginalMediaPath(oldMediaPath)
+	origNew := GetOriginalMediaPath(newMediaPath)
 
-	oldSidecar := GetSidecarPath(oldMediaPath)
-	newSidecar := GetSidecarPath(newMediaPath)
+	oldSidecar := GetSidecarPath(origOld)
+	newSidecar := GetSidecarPath(origNew)
 
 	if _, err := os.Stat(oldSidecar); err == nil {
 		_ = os.MkdirAll(filepath.Dir(newSidecar), 0755)
@@ -197,21 +193,29 @@ func RenameSidecar(oldMediaPath, newMediaPath string) error {
 	}
 
 	// Fallback check
-	oldFallback := oldMediaPath + ".json"
-	newFallback := newMediaPath + ".json"
+	oldFallback := origOld + ".json"
+	newFallback := origNew + ".json"
 	if _, err := os.Stat(oldFallback); err == nil {
 		_ = os.MkdirAll(filepath.Dir(newFallback), 0755)
 		_ = os.Rename(oldFallback, newFallback)
 	}
 
-	// If companion censored file also exists, rename it alongside so it stays with the original
-	oldCensored := GetCensoredOutputPath(oldMediaPath)
-	newCensored := GetCensoredOutputPath(newMediaPath)
-	if _, err := os.Stat(oldCensored); err == nil {
-		_ = os.MkdirAll(filepath.Dir(newCensored), 0755)
-		_ = os.Rename(oldCensored, newCensored)
-		PurgeCensoredSidecar(oldCensored)
-		PurgeCensoredSidecar(newCensored)
+	// If companion censored file also exists, rename/move it alongside so it stays with the original
+	censoredOld := GetCensoredOutputPath(origOld)
+	censoredNew := GetCensoredOutputPath(origNew)
+	if _, err := os.Stat(censoredOld); err == nil && censoredOld != oldMediaPath {
+		_ = os.MkdirAll(filepath.Dir(censoredNew), 0755)
+		_ = os.Rename(censoredOld, censoredNew)
+		PurgeCensoredSidecar(censoredOld)
+		PurgeCensoredSidecar(censoredNew)
+	}
+
+	// If oldMediaPath was the censored copy, also move the original if it exists
+	if IsCensoredFile(oldMediaPath) {
+		if _, err := os.Stat(origOld); err == nil && origOld != oldMediaPath {
+			_ = os.MkdirAll(filepath.Dir(origNew), 0755)
+			_ = os.Rename(origOld, origNew)
+		}
 	}
 
 	return nil

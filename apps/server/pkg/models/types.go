@@ -626,3 +626,100 @@ type RebuildSidecarsResponse struct {
 	ElapsedMs        float64 `json:"elapsedMs"`
 }
 
+// ─── Media Organization & Folder Management Structs (refvault_media) ────────
+
+type MediaFolderNode struct {
+	Name           string            `json:"name"`
+	Path           string            `json:"path"`
+	MediaType      string            `json:"mediaType"`
+	FileCount      int               `json:"fileCount"`
+	TotalSizeBytes int64             `json:"totalSizeBytes"`
+	Subfolders     []MediaFolderNode `json:"subfolders"`
+}
+
+type GetMediaFoldersRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type GetMediaFoldersResponse struct {
+	RootPath       string            `json:"rootPath"`
+	Folders        []MediaFolderNode `json:"folders"`
+	TotalFileCount int               `json:"totalFileCount"`
+	TotalSizeBytes int64             `json:"totalSizeBytes"`
+}
+
+type CreateMediaFolderRequest struct {
+	RootPath     string `json:"rootPath"`
+	MediaType    string `json:"mediaType"`
+	ParentFolder string `json:"parentFolder,omitempty"`
+	FolderName   string `json:"folderName"`
+}
+
+type CreateMediaFolderResponse struct {
+	Success    bool   `json:"success"`
+	FolderPath string `json:"folderPath"`
+}
+
+type RenameMediaFolderRequest struct {
+	RootPath      string `json:"rootPath"`
+	FolderPath    string `json:"folderPath"`
+	NewFolderName string `json:"newFolderName"`
+}
+
+type RenameMediaFolderResponse struct {
+	Success         bool   `json:"success"`
+	OldFolderPath   string `json:"oldFolderPath"`
+	NewFolderPath   string `json:"newFolderPath"`
+	MovedFilesCount int    `json:"movedFilesCount"`
+}
+
+type DeleteMediaFolderRequest struct {
+	RootPath   string `json:"rootPath"`
+	FolderPath string `json:"folderPath"`
+	Mode       string `json:"mode"` // "delete_all" or "move_to_parent"
+}
+
+type DeleteMediaFolderResponse struct {
+	Success           bool `json:"success"`
+	DeletedFilesCount int  `json:"deletedFilesCount"`
+	MovedFilesCount   int  `json:"movedFilesCount"`
+}
+
+type BatchMoveMediaRequest struct {
+	RootPath           string   `json:"rootPath"`
+	MediaRelativePaths []string `json:"mediaRelativePaths"`
+	TargetCategory     string   `json:"targetCategory"`
+}
+
+type BatchMoveMediaItemResult struct {
+	OldPath string   `json:"oldPath"`
+	NewPath string   `json:"newPath"`
+	Tags    []string `json:"tags"`
+}
+
+type BatchMoveMediaResponse struct {
+	Success    bool                       `json:"success"`
+	MovedCount int                        `json:"movedCount"`
+	MovedItems []BatchMoveMediaItemResult `json:"movedItems"`
+}
+
+type BatchDeleteMediaRequest struct {
+	RootPath           string   `json:"rootPath"`
+	MediaRelativePaths []string `json:"mediaRelativePaths"`
+}
+
+type BatchDeleteMediaResponse struct {
+	Success      bool `json:"success"`
+	DeletedCount int  `json:"deletedCount"`
+}
+
+type CleanOrphansRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type CleanOrphansResponse struct {
+	Success              bool `json:"success"`
+	PrunedFoldersCount   int  `json:"prunedFoldersCount"`
+	RemovedSidecarsCount int  `json:"removedSidecarsCount"`
+}
+

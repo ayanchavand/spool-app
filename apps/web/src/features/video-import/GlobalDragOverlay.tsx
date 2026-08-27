@@ -289,7 +289,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
                 </span>
                 <h3 data-drop-zone="video" className="text-xl font-bold text-white">Video Reference</h3>
                 <p data-drop-zone="video" className="text-xs text-white/60 font-mono leading-relaxed">
-                  Import video with title, tags, creator info, notes & star ratings into reference vault.
+                  Import video with title, tags, creator info, notes, and star ratings into your project.
                 </p>
               </div>
               <div
@@ -329,7 +329,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
                 </span>
                 <h3 data-drop-zone="media" className="text-xl font-bold text-white">Media Asset</h3>
                 <p data-drop-zone="media" className="text-xs text-white/60 font-mono leading-relaxed">
-                  Upload images, gifs, or clips directly to the project media root folder.
+                  Upload images, GIFs, or clips directly to your project media library.
                 </p>
               </div>
               <div

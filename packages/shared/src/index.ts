@@ -764,3 +764,96 @@ export interface RebuildSidecarsResponse {
   repopulatedCount: number;
   elapsedMs: number;
 }
+
+// ─── Media Organization & Folder Management Types (refvault_media) ──────────
+
+export interface MediaFolderNode {
+  name: string;
+  path: string; // e.g. "images/concepts/props" or "images" or "videos"
+  mediaType: "images" | "videos" | "gifs" | "all";
+  fileCount: number;
+  totalSizeBytes: number;
+  subfolders: MediaFolderNode[];
+}
+
+export interface GetMediaFoldersResponse {
+  rootPath: string;
+  folders: MediaFolderNode[];
+  totalFileCount: number;
+  totalSizeBytes: number;
+}
+
+export interface CreateMediaFolderRequest {
+  rootPath: string;
+  mediaType: "images" | "videos" | "gifs";
+  parentFolder?: string; // e.g. "concepts" or "" for root of mediaType
+  folderName: string;
+}
+
+export interface CreateMediaFolderResponse {
+  success: boolean;
+  folderPath: string; // relative to refvault_media, e.g. "images/concepts/props"
+}
+
+export interface RenameMediaFolderRequest {
+  rootPath: string;
+  folderPath: string; // relative to refvault_media, e.g. "images/old_name"
+  newFolderName: string; // e.g. "new_name"
+}
+
+export interface RenameMediaFolderResponse {
+  success: boolean;
+  oldFolderPath: string;
+  newFolderPath: string;
+  movedFilesCount: number;
+}
+
+export interface DeleteMediaFolderRequest {
+  rootPath: string;
+  folderPath: string; // relative to refvault_media, e.g. "images/concepts"
+  mode: "delete_all" | "move_to_parent";
+}
+
+export interface DeleteMediaFolderResponse {
+  success: boolean;
+  deletedFilesCount: number;
+  movedFilesCount: number;
+}
+
+export interface BatchMoveMediaRequest {
+  rootPath: string;
+  mediaRelativePaths: string[];
+  targetCategory: string; // e.g. "images/characters" or "images"
+}
+
+export interface BatchMoveMediaItemResult {
+  oldPath: string;
+  newPath: string;
+  tags: string[];
+}
+
+export interface BatchMoveMediaResponse {
+  success: boolean;
+  movedCount: number;
+  movedItems: BatchMoveMediaItemResult[];
+}
+
+export interface BatchDeleteMediaRequest {
+  rootPath: string;
+  mediaRelativePaths: string[];
+}
+
+export interface BatchDeleteMediaResponse {
+  success: boolean;
+  deletedCount: number;
+}
+
+export interface CleanOrphansRequest {
+  rootPath: string;
+}
+
+export interface CleanOrphansResponse {
+  success: boolean;
+  prunedFoldersCount: number;
+  removedSidecarsCount: number;
+}

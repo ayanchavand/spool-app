@@ -245,7 +245,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-[var(--surface-3)]">
               <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--text-ghost)]">
-                indexing
+                Loading…
               </span>
             </div>
           )}
@@ -725,7 +725,7 @@ export function VideoList({
       >
         <div className="space-y-4">
           <p className="text-xs text-[var(--color-text-secondary)] font-mono truncate">
-            Target: {renamingVideo?.relativePath}
+            Renaming: {renamingVideo?.relativePath.split("/").pop() || renamingVideo?.relativePath}
           </p>
           <Input
             label="Video Title"

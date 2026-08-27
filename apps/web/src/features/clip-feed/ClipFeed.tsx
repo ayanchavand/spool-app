@@ -391,7 +391,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           title={feed.onlyCensored ? "No censored images found" : "No media items found"}
           description={
             feed.onlyCensored
-              ? "No censored image copies (*_censored.*) were found in this library. Open any image in Lightbox to apply Censor Studio protection, or run Batch Censor in Settings."
+              ? "No protected image copies were found in this library. Open any image in Lightbox to apply Censor Studio protection, or configure automatic filters in Settings."
               : feed.hasActiveFilters
               ? "No items match your current filter or search criteria."
               : "No media items or clips were found in this library."
@@ -521,18 +521,18 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       <Dialog
         open={showTagModal}
         onClose={() => setShowTagModal(false)}
-        title="Edit Media Sidecar Tags"
+        title="Edit Tags"
       >
         <div className="space-y-4">
           <p className="text-xs font-mono text-[var(--text-secondary)] truncate">
-            Asset: <span className="text-[var(--accent)] font-semibold">{activeTagItem?.mediaPath}</span>
+            Media: <span className="text-[var(--accent)] font-semibold">{activeTagItem?.title || activeTagItem?.mediaPath.split("/").pop()}</span>
           </p>
           <TagInput
             tags={editingTags}
             onChange={setEditingTags}
             suggestions={feed.allTags}
             placeholder="Type tag name and press Enter..."
-            label="Sidecar Tags"
+            label="Tags"
           />
           <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
             <Button variant="ghost" onClick={() => setShowTagModal(false)}>Cancel</Button>

@@ -20,6 +20,7 @@ import {
   Sparkles,
   Search,
   PieChart,
+  FolderTree,
 } from "lucide-react";
 
 // Layout components (Wave 1)
@@ -55,6 +56,9 @@ const VideoDetail = lazy(() =>
 );
 const ClipFeed = lazy(() =>
   import("./features/clip-feed/ClipFeed").then((m) => ({ default: m.ClipFeed }))
+);
+const MediaOrganizer = lazy(() =>
+  import("./features/media-organizer/MediaOrganizer").then((m) => ({ default: m.MediaOrganizer }))
 );
 const PureRefCanvas = lazy(() =>
   import("./features/canvas/PureRefCanvas").then((m) => ({ default: m.PureRefCanvas }))
@@ -100,7 +104,7 @@ function extractTags(metadata?: JsonObject): string[] {
 
 interface MobileTabItem {
   label: string;
-  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "CANVAS" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "ORGANIZE_MEDIA" | "CANVAS" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
   icon: typeof Library;
   requiresProject: boolean;
 }
@@ -108,6 +112,7 @@ interface MobileTabItem {
 const mobileTabItems: MobileTabItem[] = [
   { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
   { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
+  { label: "Organize", view: "ORGANIZE_MEDIA", icon: FolderTree,   requiresProject: true },
   { label: "Canvas",   view: "CANVAS",         icon: LayoutGrid,   requiresProject: true },
   { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
   { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
@@ -250,7 +255,7 @@ function AppContent() {
         return;
       }
 
-      // Fast Navigation Shortcuts (⌘1..⌘6, ⌘,)
+      // Fast Navigation Shortcuts (⌘1..⌘7, ⌘,)
       if ((e.metaKey || e.ctrlKey) && !isInputFocused) {
         if (e.key === "1") {
           e.preventDefault();
@@ -260,14 +265,17 @@ function AppContent() {
           navigate({ view: "CLIP_FEED" });
         } else if (e.key === "3") {
           e.preventDefault();
-          navigate({ view: "CANVAS" });
+          navigate({ view: "ORGANIZE_MEDIA" });
         } else if (e.key === "4") {
           e.preventDefault();
-          navigate({ view: "BROWSE_TAGS" });
+          navigate({ view: "CANVAS" });
         } else if (e.key === "5") {
           e.preventDefault();
-          navigate({ view: "IMPORT_VIDEO" });
+          navigate({ view: "BROWSE_TAGS" });
         } else if (e.key === "6") {
+          e.preventDefault();
+          navigate({ view: "IMPORT_VIDEO" });
+        } else if (e.key === "7") {
           e.preventDefault();
           navigate({ view: "STATS" });
         } else if (e.key === ",") {
@@ -398,6 +406,13 @@ function AppContent() {
       ];
     }
 
+    if (activeRoute.view === "ORGANIZE_MEDIA") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Media Organizer" },
+      ];
+    }
+
     if (activeRoute.view === "BROWSE_TAGS") {
       return [
         { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
@@ -510,6 +525,12 @@ function AppContent() {
               {activeRoute.view === "CLIP_FEED" && activeRootPath && (
                 <div className="rv-view-enter">
                   <ClipFeed rootPath={activeRootPath} />
+                </div>
+              )}
+
+              {activeRoute.view === "ORGANIZE_MEDIA" && activeRootPath && (
+                <div className="rv-view-enter">
+                  <MediaOrganizer rootPath={activeRootPath} />
                 </div>
               )}
 

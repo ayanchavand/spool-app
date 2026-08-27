@@ -232,7 +232,7 @@ function QuickLookModal({
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold uppercase bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
               {entry.source === "clip" ? <Scissors className="h-3 w-3" /> : <Film className="h-3 w-3" />}
-              {entry.source === "clip" ? "Chopped Clip" : "Main Reference"}
+              {entry.source === "clip" ? "Clip" : "Main Video"}
             </span>
             <h3 className="font-bold text-sm truncate" title={title}>
               {title}
@@ -243,7 +243,7 @@ function QuickLookModal({
               type="button"
               onClick={handleCopyPath}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-4)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
-              title="Copy Media Relative Path"
+              title="Copy File Path"
             >
               <Copy className="h-3.5 w-3.5" />
               <span>Copy Path</span>
@@ -287,7 +287,7 @@ function QuickLookModal({
         <div className="p-4 overflow-y-auto space-y-3 bg-[var(--surface-2)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] mr-1">
-              Sidecar Tags:
+              Tags:
             </span>
             {allTags.length === 0 ? (
               <span className="text-xs text-[var(--text-ghost)] italic">No tags attached</span>
@@ -1161,7 +1161,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             </span>
           </div>
           <p className="mt-0.5 text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
-            Explore clips & reference videos by multi-dimensional taxonomy.
+            Find clips and videos by combining tags and categories.
           </p>
         </div>
 
@@ -1226,7 +1226,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                     : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                Match All (AND)
+                Match All Tags
               </button>
               <button
                 type="button"
@@ -1238,7 +1238,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                     : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                Match Any (OR)
+                Match Any Tag
               </button>
             </div>
 
@@ -1365,9 +1365,9 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                                   toggleSuggestion(item, true);
                                 }}
                                 className="p-0.5 rounded text-[10px] font-mono hover:bg-rose-500/20 text-rose-400 hover:text-rose-300"
-                                title="Exclude tag (NOT)"
+                                title="Exclude tag"
                               >
-                                [NOT]
+                                Exclude
                               </button>
                               {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}
                               {isExcluded && <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />}
@@ -1387,7 +1387,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         {isFilterActive && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] mr-1">
-              Active filters ({matchMode === "all" ? "AND" : "OR"}):
+              Active Filters:
             </span>
 
             {/* Included Video Tags */}

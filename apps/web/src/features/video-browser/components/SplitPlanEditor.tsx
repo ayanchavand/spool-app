@@ -172,7 +172,7 @@ export function SplitPlanEditor({
       setSaveSuccess(true);
       onSaveSuccess();
     } catch (err) {
-      setSaveError(err instanceof ApiError ? err.message : 'Failed to save split plan.');
+      setSaveError(err instanceof ApiError ? err.message : 'Failed to save clips.');
     } finally {
       setIsSaving(false);
     }
@@ -300,8 +300,8 @@ export function SplitPlanEditor({
 
               {/* Timecode previews */}
               <div className="flex justify-between font-mono text-[0.55rem] text-[var(--color-text-ghost)]">
-                <span>TC: {formatTimecode(seg.start)}</span>
-                <span>TC: {formatTimecode(seg.end)}</span>
+                <span>{formatTimecode(seg.start)}</span>
+                <span>{formatTimecode(seg.end)}</span>
               </div>
 
               {/* Tag Input */}
@@ -353,7 +353,7 @@ export function SplitPlanEditor({
             className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-semibold text-[#0A0B0D] hover:bg-[var(--color-accent-hover)] transition disabled:opacity-40"
           >
             <Save className="h-4 w-4" />
-            <span>{isSaving ? 'Saving...' : 'Save Split Plan'}</span>
+            <span>{isSaving ? 'Saving...' : 'Save Clips'}</span>
           </button>
           <button
             type="button"
@@ -368,7 +368,7 @@ export function SplitPlanEditor({
 
         {saveSuccess && (
           <span className="font-mono text-xs text-[var(--color-success)] font-medium">
-            Plan saved!
+            Clips saved!
           </span>
         )}
 

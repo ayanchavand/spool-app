@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 export type Route =
   | { view: "SELECT_LIBRARY" }
   | { view: "BROWSE_LIBRARY" }
+  | { view: "ORGANIZE_MEDIA" }
   | { view: "BROWSE_TAGS" }
   | { view: "CLIP_FEED" }
   | { view: "CANVAS"; boardId?: string }
@@ -14,6 +15,8 @@ export type Route =
 
 export function routeToPath(route: Route): string {
   switch (route.view) {
+    case "ORGANIZE_MEDIA":
+      return "/organize";
     case "BROWSE_TAGS":
       return "/tags";
     case "CLIP_FEED":
@@ -62,6 +65,7 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
 
   const route = useMemo<Route>(() => {
     const path = location.pathname;
+    if (path === "/organize") return { view: "ORGANIZE_MEDIA" };
     if (path === "/tags") return { view: "BROWSE_TAGS" };
     if (path === "/media" || path === "/feed") return { view: "CLIP_FEED" };
     if (path === "/canvas") {

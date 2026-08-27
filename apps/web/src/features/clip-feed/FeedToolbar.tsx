@@ -7,8 +7,10 @@ import {
   Grid2x2,
   SlidersHorizontal,
   Tv,
+  FolderTree,
 } from "lucide-react";
 import type { GridDensity, SortOption } from "./types";
+import { useVaultNavigate } from "../../lib/router";
 
 interface FeedToolbarProps {
   totalVisible: number;
@@ -37,6 +39,8 @@ export function FeedToolbar({
   onRefresh,
   isLoading,
 }: FeedToolbarProps) {
+  const navigate = useVaultNavigate();
+
   const densityBtn = (d: GridDensity, icon: React.ReactNode, title: string) => (
     <button
       onClick={() => setGridDensity(d)}
@@ -71,7 +75,7 @@ export function FeedToolbar({
           </span>
         </div>
         <p className="mt-1 text-xs text-white/50 font-mono">
-          Videos, clips, images, and GIFs with lazy loading & rich controls
+          Browse, filter, and discover all your visual references in one place
         </p>
       </div>
 
@@ -141,12 +145,23 @@ export function FeedToolbar({
           </button>
         </div>
 
+        {/* Organize Button */}
+        <button
+          onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}
+          title="Open Media Organizer"
+          aria-label="Open Media Organizer"
+          className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 font-mono text-[0.72rem] font-medium text-amber-300 hover:bg-amber-400/20 hover:border-amber-400/50 active:scale-95 transition-all"
+        >
+          <FolderTree className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+          Organize
+        </button>
+
         {/* Shuffle */}
         <button
           onClick={onShuffle}
           title="Randomize feed order"
           aria-label="Shuffle media feed"
-          className="rv-btn rv-btn-secondary flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-1.5 font-mono text-[0.72rem] font-medium text-amber-300 transition-all hover:bg-amber-400/20 hover:border-amber-400/50 active:scale-95 shadow-[0_0_15px_rgba(251,191,36,0.15)]"
+          className="rv-btn rv-btn-secondary flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 font-mono text-[0.72rem] font-medium text-white/80 hover:bg-white/[0.08] hover:text-white active:scale-95 transition-all"
         >
           <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
           Shuffle

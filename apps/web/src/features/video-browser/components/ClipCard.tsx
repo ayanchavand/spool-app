@@ -92,7 +92,7 @@ export function ClipCard({
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-[var(--surface-3)]">
             <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--text-ghost)]">
-              indexing
+              Loading…
             </span>
           </div>
         )}

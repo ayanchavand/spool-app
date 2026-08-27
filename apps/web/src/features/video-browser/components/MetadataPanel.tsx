@@ -456,7 +456,7 @@ export function MetadataPanel({
       <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-3">
         <div className="min-w-0 flex-1 pr-2">
           <span className="font-mono text-[0.62rem] uppercase tracking-widest text-[var(--color-accent)] font-semibold">
-            {isMainVideo ? 'Video Metadata' : `Clip Metadata (${activeClip?.mediaPath.split('/').pop()})`}
+            {isMainVideo ? 'Video Details' : `Clip Details (${activeClip?.mediaPath.split('/').pop()})`}
           </span>
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
             {isMainVideo
@@ -696,10 +696,10 @@ export function MetadataPanel({
                 setDeleteMode('mainOnly');
                 setIsConfirmingDelete(true);
               }}
-              title="Delete main.mp4 to free up disk space while keeping all clips"
+              title="Delete source video to free up storage space while keeping all clips"
             >
               <VideoOff className="h-3.5 w-3.5 text-rose-400" />
-              <span>Delete Main Video</span>
+              <span>Delete Source Video</span>
             </Button>
             <Button
               variant="danger"
@@ -708,7 +708,7 @@ export function MetadataPanel({
                 setDeleteMode('entireVideo');
                 setIsConfirmingDelete(true);
               }}
-              title="Delete entire video folder and all clips"
+              title="Delete video and all clips"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Delete All</span>
@@ -724,7 +724,7 @@ export function MetadataPanel({
             }}
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete {isMainVideo ? 'Video Folder' : 'Clip'}</span>
+            <span>Delete {isMainVideo ? 'Video' : 'Clip'}</span>
           </Button>
         )}
       </div>
@@ -735,16 +735,16 @@ export function MetadataPanel({
         onClose={() => setIsConfirmingDelete(false)}
         title={
           deleteMode === 'mainOnly'
-            ? 'Delete Main Video File?'
+            ? 'Delete Source Video File?'
             : `Delete ${isMainVideo || deleteMode === 'entireVideo' ? 'Entire Video' : 'Clip'}?`
         }
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--color-text-secondary)]">
             {deleteMode === 'mainOnly'
-              ? 'Are you sure you want to delete the main video file (main.mp4)? This will free up storage space. All your clips, metadata, thumbnails, and tags will remain preserved.'
+              ? 'Are you sure you want to delete the source video file? This will free up storage space. All your clips, custom details, preview images, and tags will remain preserved.'
               : `Are you sure you want to delete this ${
-                  isMainVideo || deleteMode === 'entireVideo' ? 'entire video folder and all clips' : 'clip'
+                  isMainVideo || deleteMode === 'entireVideo' ? 'video and all clips' : 'clip'
                 }? This operation cannot be undone.`}
           </p>
           <div className="flex items-center justify-end gap-2">
@@ -755,7 +755,7 @@ export function MetadataPanel({
               variant="danger"
               onClick={handleDelete}
             >
-              {deleteMode === 'mainOnly' ? 'Yes, Delete Main Video' : 'Yes, Delete'}
+              {deleteMode === 'mainOnly' ? 'Yes, Delete Source Video' : 'Yes, Delete'}
             </Button>
           </div>
         </div>

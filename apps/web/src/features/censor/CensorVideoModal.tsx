@@ -216,16 +216,16 @@ export function CensorVideoModal({
       <div className="flex flex-col gap-4">
         {/* Subheader with telemetry */}
         <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] -mt-2 mb-1">
-          <span>Choose filter effects, targeted anatomy regions, and boundary fitting before starting inference.</span>
+          <span>Choose filter effects, target regions, and boundary options before processing video.</span>
           <div className="flex items-center gap-1.5">
             {engineStatus?.cudaAvailable && (
               <Badge variant="accent" className="text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
-                CUDA GPU Active ({engineStatus.gpuName || "GPU"})
+                GPU Active ({engineStatus.gpuName || "GPU"})
               </Badge>
             )}
             {engineStatus?.nvencAvailable && (
               <Badge variant="accent" className="text-[10px] bg-cyan-500/10 text-cyan-400 border-cyan-500/30 font-mono">
-                NVENC HW Encoder
+                Hardware Accelerated
               </Badge>
             )}
           </div>
@@ -282,7 +282,7 @@ export function CensorVideoModal({
               )}
               <div className="p-2 rounded-lg bg-black/30 border border-[var(--border-subtle)] flex items-center gap-2 text-xs">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="font-mono text-[11px] text-cyan-300">YOLO11 GPU</span>
+                <span className="font-mono text-[11px] text-cyan-300">AI Accelerated</span>
               </div>
             </div>
 
@@ -402,14 +402,14 @@ export function CensorVideoModal({
                 <div className="flex flex-col select-none">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-cyan-200 transition-colors">
-                      Adaptive Areola / Mucosa Contour Fitting
+                      Smart Shape &amp; Contour Fitting
                     </span>
                     <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${adaptive ? "bg-amber-500/10 text-amber-300 border border-amber-500/30" : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"}`}>
                       {adaptive ? "High Precision (Slower)" : "Fast Mode (Recommended)"}
                     </span>
                   </div>
                   <span className="text-[11px] text-[var(--text-tertiary)] leading-normal mt-0.5">
-                    Dynamically analyzes color pigmentation contours inside each region. Turn off for 2-3x higher video FPS.
+                    Fits filters tightly to detected shapes. Turn off for faster video processing.
                   </span>
                 </div>
               </label>

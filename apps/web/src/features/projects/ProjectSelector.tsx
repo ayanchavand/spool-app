@@ -85,7 +85,7 @@ export function ProjectSelector({
               Projects ({projects.length})
             </span>
             <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--accent)] font-semibold">
-              /library
+              Library
             </span>
           </div>
 
@@ -176,7 +176,7 @@ export function ProjectSelector({
                   className="rv-input"
                 />
                 <p className="text-[11px] text-[var(--text-ghost)] pl-1">
-                  Will be created under <code className="text-[var(--accent)] font-mono">/library/{newProjectName ? newProjectName.trim().toLowerCase().replace(/\s+/g, '-') : "name"}</code> with video &amp; media folders auto-initialized.
+                  Creates a dedicated workspace folder for your video and media references.
                 </p>
               </div>
 

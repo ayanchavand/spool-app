@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -888,6 +889,8 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				targetDir := filepath.Join(mBase, subFolder)
 				_ = os.MkdirAll(targetDir, 0755)
 
+				r.Body = http.MaxBytesReader(w, r.Body, 1024*1024*1024)
+
 				targetFile := filepath.Join(targetDir, fileName)
 				out, err := os.Create(targetFile)
 				if err != nil {
@@ -898,10 +901,18 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 
 				bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
 				if _, err := io.Copy(bufWriter, r.Body); err != nil {
+					out.Close()
+					_ = os.Remove(targetFile)
+					if strings.Contains(err.Error(), "request body too large") || strings.Contains(err.Error(), "http: request body too large") {
+						sendError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size (1GB).", fileName)
+						return
+					}
 					sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
 					return
 				}
 				if err := bufWriter.Flush(); err != nil {
+					out.Close()
+					_ = os.Remove(targetFile)
 					sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
 					return
 				}
@@ -1702,17 +1713,31 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				} else {
 					videos, err := services.GetCachedVideos(canonicalRoot)
 					if err == nil {
+						var wg sync.WaitGroup
+						var mu sync.Mutex
+						sem := make(chan struct{}, 4)
+
 						for _, v := range videos {
 							videoDir := filepath.Join(canonicalRoot, v.RelativePath)
 							mainVid := filepath.Join(videoDir, "main.mp4")
 							thumbImg := filepath.Join(videoDir, "thumbnail.jpg")
 							if _, statErr := os.Stat(mainVid); statErr == nil {
 								_ = os.Remove(thumbImg)
-								if err := services.GenerateThumbnail(mainVid, thumbImg); err == nil {
-									count++
-								}
+								wg.Add(1)
+								go func(src, dst string) {
+									defer wg.Done()
+									sem <- struct{}{}
+									defer func() { <-sem }()
+
+									if genErr := services.GenerateThumbnail(src, dst); genErr == nil {
+										mu.Lock()
+										count++
+										mu.Unlock()
+									}
+								}(mainVid, thumbImg)
 							}
 						}
+						wg.Wait()
 					}
 				}
 

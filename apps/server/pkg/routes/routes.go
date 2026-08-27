@@ -779,7 +779,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				etag := fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano())
 
 				if strings.HasPrefix(cType, "image/") {
-					w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+					w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 				} else {
 					w.Header().Set("Cache-Control", "public, max-age=604800, must-revalidate")
 				}
@@ -839,7 +839,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 
 				etag := fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()/1000000)
 				w.Header().Set("Content-Type", "image/jpeg")
-				w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+				w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 				w.Header().Set("ETag", etag)
 
 				http.ServeFile(w, r, thumbPath)

@@ -86,18 +86,25 @@ export function FeedCard({
     setImgError(false);
   }, [displayImageSrc, item.id]);
 
-  // Intersection observer — start with a wide rootMargin for preloading thumbnails
+  // Intersection observer — continuous two-way tracking with sane 600px rootMargin
+  // Unmounts media elements when scrolled far away to free memory while preserving aspect ratio skeleton
   useEffect(() => {
     const node = cardRef.current;
     if (!node) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setIsInView(true);
-          observer.disconnect();
+        const isIntersecting = entries.some((e) => e.isIntersecting);
+        setIsInView(isIntersecting);
+        if (!isIntersecting) {
+          if (hoverTimerRef.current) {
+            clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = null;
+          }
+          setShowVideo(false);
+          setIsHovered(false);
         }
       },
-      { rootMargin: "2500px" }
+      { rootMargin: "600px" }
     );
     observer.observe(node);
     return () => observer.disconnect();

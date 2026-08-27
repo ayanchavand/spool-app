@@ -94,8 +94,26 @@ export function formatAspectRatio(ratio: number): string {
   return ratio > 1 ? `${ratio.toFixed(1)}:1` : `1:${(1 / ratio).toFixed(1)}`;
 }
 
-/** Module-level aspect ratio cache — persists across card renders without triggering re-renders */
-export const feedAspectRatioCache = new Map<string, number>();
+const MAX_ASPECT_RATIO_CACHE_SIZE = 2000;
+
+class BoundedAspectRatioCache extends Map<string, number> {
+  override set(key: string, value: number): this {
+    if (this.size >= MAX_ASPECT_RATIO_CACHE_SIZE && !this.has(key)) {
+      const firstKey = this.keys().next().value;
+      if (firstKey !== undefined) {
+        this.delete(firstKey);
+      }
+    }
+    return super.set(key, value);
+  }
+}
+
+/** Module-level aspect ratio cache — persists across card renders without triggering re-renders (bounded to 2,000 entries) */
+export const feedAspectRatioCache = new BoundedAspectRatioCache();
+
+export function clearFeedAspectRatioCache(): void {
+  feedAspectRatioCache.clear();
+}
 
 /**
  * Extracts folder categorization names from a relative media file path.

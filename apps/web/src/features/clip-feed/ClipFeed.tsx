@@ -19,12 +19,11 @@ import { ToastStack } from "./ToastStack";
 import { CensorModal } from "../censor/CensorModal";
 
 // ── Hooks ──────────────────────────────────────────────────────────────
-import { useMediaFeed, INITIAL_BATCH_SIZE, BATCH_INCREMENT } from "./hooks/useMediaFeed";
+import { useMediaFeed, INITIAL_BATCH_SIZE } from "./hooks/useMediaFeed";
 import { useToastQueue } from "./hooks/useToastQueue";
 
 // ── Types & utilities ──────────────────────────────────────────────────
 import type { FeedMediaItem } from "./types";
-import { feedAspectRatioCache } from "./utils";
 
 interface ClipFeedProps {
   rootPath: string;
@@ -114,43 +113,11 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     if (!node || feed.visibleLimit >= feed.filteredItems.length) return;
     const observer = new IntersectionObserver(
       (entries) => { if (entries.some((e) => e.isIntersecting)) feed.loadMore(); },
-      { rootMargin: "1600px" }
+      { rootMargin: "600px" }
     );
     observer.observe(node);
     return () => observer.disconnect();
   }, [feed.visibleLimit, feed.filteredItems.length, feed.loadMore]);
-
-  // ── Preload adjacent images (with cleanup + concurrency limit) ──
-  useEffect(() => {
-    const upcoming = feed.filteredItems.slice(feed.visibleLimit, feed.visibleLimit + BATCH_INCREMENT);
-    const preloadImages: HTMLImageElement[] = [];
-    const MAX_PRELOAD = 6;
-
-    upcoming.slice(0, MAX_PRELOAD).forEach((item) => {
-      const url = item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
-      if (url && !feedAspectRatioCache.has(item.id)) {
-        const img = new window.Image();
-        img.onload = () => {
-          if (img.naturalWidth && img.naturalHeight) {
-            feedAspectRatioCache.set(item.id, img.naturalWidth / img.naturalHeight);
-          }
-        };
-        img.onerror = () => {
-          console.warn('[ClipFeed] preload failed:', url);
-        };
-        img.src = url;
-        preloadImages.push(img);
-      }
-    });
-
-    return () => {
-      preloadImages.forEach((img) => {
-        img.onload = null;
-        img.onerror = null;
-        img.src = '';
-      });
-    };
-  }, [feed.filteredItems, feed.visibleLimit]);
 
   // ── Handlers ──
   const handleCopyPath = useCallback((path: string) => {

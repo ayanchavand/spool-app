@@ -10,6 +10,12 @@ import {
   ArrowDown,
   Palette,
   Sparkles,
+  FlipHorizontal,
+  FlipVertical,
+  Contrast,
+  SunMedium,
+  Eclipse,
+  Sliders,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 
@@ -35,6 +41,12 @@ export interface CanvasContextMenuProps {
   onChangeColor: (nodeId: string, color: string) => void;
   onGroupSelection?: () => void;
   onUngroupSelection?: () => void;
+  onFlipHorizontal?: (nodeId: string) => void;
+  onFlipVertical?: (nodeId: string) => void;
+  onToggleGrayscale?: (nodeId: string) => void;
+  onToggleHighContrast?: (nodeId: string) => void;
+  onToggleInvert?: (nodeId: string) => void;
+  onResetAdjustments?: (nodeId: string) => void;
 }
 
 const COLOR_OPTIONS = [
@@ -61,6 +73,12 @@ export function CanvasContextMenu({
   onChangeColor,
   onGroupSelection,
   onUngroupSelection,
+  onFlipHorizontal,
+  onFlipVertical,
+  onToggleGrayscale,
+  onToggleHighContrast,
+  onToggleInvert,
+  onResetAdjustments,
 }: CanvasContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -83,6 +101,15 @@ export function CanvasContextMenu({
     };
   }, [onClose]);
 
+  const isMediaNode = targetNode?.type === "image" || targetNode?.type === "video";
+  const hasAdjustments =
+    Boolean(targetNode?.flipH) ||
+    Boolean(targetNode?.flipV) ||
+    Boolean(targetNode?.grayscale) ||
+    Boolean(targetNode?.invert) ||
+    (targetNode?.contrast !== undefined && targetNode.contrast !== 100) ||
+    (targetNode?.opacity !== undefined && targetNode.opacity < 1);
+
   if (!position) return null;
 
   return createPortal(
@@ -99,6 +126,83 @@ export function CanvasContextMenu({
       {targetNode ? (
         <>
           <div className="rv-context-menu-header">Node Actions</div>
+
+          {/* Artist Inspection & Checks */}
+          {isMediaNode && (
+            <div className="rv-context-menu-section">
+              <div className="rv-context-menu-sublabel">
+                <Sliders size={12} /> Artist Checks
+              </div>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${targetNode.flipH ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onFlipHorizontal?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <FlipHorizontal size={14} /> Flip Horizontal (H)
+              </button>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${targetNode.flipV ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onFlipVertical?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <FlipVertical size={14} /> Flip Vertical (V)
+              </button>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${targetNode.grayscale ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onToggleGrayscale?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <Contrast size={14} /> Toggle Grayscale (Alt+G)
+              </button>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${(targetNode.contrast || 100) > 120 ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onToggleHighContrast?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <SunMedium size={14} /> High Contrast Check (Alt+C)
+              </button>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${targetNode.invert ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onToggleInvert?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <Eclipse size={14} /> Invert Colors (Alt+I)
+              </button>
+
+              {hasAdjustments && (
+                <button
+                  type="button"
+                  className="rv-context-menu-item"
+                  onClick={() => {
+                    onResetAdjustments?.(targetNode.id);
+                    onClose();
+                  }}
+                >
+                  <RotateCcw size={14} /> Reset Adjustments
+                </button>
+              )}
+            </div>
+          )}
 
           {targetNode.type === "text" && (
             <div className="rv-context-menu-section">

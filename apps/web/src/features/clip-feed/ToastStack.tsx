@@ -44,7 +44,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                 toast.action?.onClick();
                 onDismiss(toast.id);
               }}
-              className="ml-2 flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-400 hover:text-black transition border border-amber-400/50 shadow-md cursor-pointer active:scale-95"
+              className="ml-2 flex items-center gap-1.5 rounded-full bg-[var(--accent-muted)] px-3 py-1 text-[11px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition border border-[var(--accent-border)] shadow-md cursor-pointer active:scale-95"
             >
               <RotateCcw className="h-3 w-3" />
               <span>{toast.action.label}</span>

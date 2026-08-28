@@ -69,7 +69,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
     <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
       <div className="border-b border-white/10 pb-5">
         <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-          <Play className="h-5 w-5 text-amber-400" />
+          <Play className="h-5 w-5 text-[var(--accent)]" />
           Media Wall & Playback Preferences
         </h3>
         <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
@@ -108,7 +108,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
                   aria-pressed={isSelected}
                   className={`flex-1 min-w-[100px] rounded-xl px-3 py-2 font-mono text-xs transition-all ${
                     isSelected
-                      ? "bg-amber-400 text-black font-semibold shadow-md shadow-amber-400/10"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-md"
                       : "text-white/60 hover:text-white hover:bg-white/[0.05]"
                   }`}
                 >
@@ -122,12 +122,12 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
         {/* Interactive Hover Test Zone */}
         <div className="rounded-2xl border border-white/10 bg-black/40 p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5" />
               Interactive Hover Test Box
             </span>
             <span className="text-[10px] font-mono text-white/40">
-              Delay: <strong className="text-amber-300">{hoverDelayMs}ms</strong>
+              Delay: <strong className="text-[var(--accent)]">{hoverDelayMs}ms</strong>
             </span>
           </div>
 
@@ -151,7 +151,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
                 clearTimeout((window as any).__testHoverTimer);
               }
             }}
-            className="relative h-24 w-full rounded-xl border border-dashed border-white/20 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-all hover:border-amber-400"
+            className="relative h-24 w-full rounded-xl border border-dashed border-white/20 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-all hover:border-[var(--accent)]"
           >
             {hoverStreamStarted ? (
               <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs animate-pulse">
@@ -160,12 +160,12 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
               </div>
             ) : hoverPreviewing ? (
               <div className="space-y-1 text-center">
-                <span className="text-xs font-mono text-amber-300">
+                <span className="text-xs font-mono text-[var(--accent)]">
                   Waiting {hoverDelayMs / 1000}s hover threshold...
                 </span>
                 <div className="w-36 h-1.5 rounded-full bg-white/10 mx-auto overflow-hidden">
                   <div
-                    className="h-full bg-amber-400 transition-all ease-linear"
+                    className="h-full bg-[var(--accent)] transition-all ease-linear"
                     style={{
                       width: hoverPreviewing ? "100%" : "0%",
                       transitionDuration: `${hoverDelayMs}ms`,

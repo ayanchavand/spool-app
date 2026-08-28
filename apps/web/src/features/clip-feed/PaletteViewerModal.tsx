@@ -217,7 +217,7 @@ export function PaletteViewerModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-400 shadow-md">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] shadow-md">
               <Palette className="h-5 w-5" />
             </span>
             <div>
@@ -254,8 +254,8 @@ export function PaletteViewerModal({
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-20">
-              <Loader2 className="h-10 w-10 animate-spin text-amber-400" />
+            <div className="flex flex-col items-center justify-center py-20 space-y-3 font-mono text-xs text-white/60">
+              <Loader2 className="h-10 w-10 animate-spin text-[var(--accent)]" />
               <p className="mt-4 font-mono text-xs text-white/60 uppercase tracking-widest">
                 Running Color Thief & OKLCH Deduplication…
               </p>
@@ -333,7 +333,7 @@ export function PaletteViewerModal({
               {/* Variation Tabs Grid */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[0.7rem] uppercase tracking-wider text-amber-300 font-semibold flex items-center gap-1.5">
+                  <span className="font-mono text-[0.7rem] uppercase tracking-wider text-[var(--accent)] font-semibold flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" /> Select Palette Transformation:
                   </span>
                 </div>
@@ -345,7 +345,7 @@ export function PaletteViewerModal({
                       onClick={() => setActiveVariation(tab.id)}
                       className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 border transition-all ${
                         activeVariation === tab.id
-                          ? "bg-amber-400 text-black border-amber-400 font-bold shadow-[0_0_15px_rgba(251,191,36,0.3)] scale-[1.02]"
+                          ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold shadow-[var(--shadow-glow-sm)] scale-[1.02]"
                           : "bg-white/[0.04] text-white/70 border-white/10 hover:bg-white/[0.08] hover:text-white"
                       }`}
                     >
@@ -458,7 +458,7 @@ export function PaletteViewerModal({
               <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/10 pb-2">
                   <h4 className="font-mono text-xs text-white uppercase tracking-wider font-semibold flex items-center gap-2">
-                    Active Palette: <span className="text-amber-400">{activeVariation}</span>
+                    Active Palette: <span className="text-[var(--accent)]">{activeVariation}</span>
                   </h4>
 
                   {/* Format Selector Pills */}
@@ -470,7 +470,7 @@ export function PaletteViewerModal({
                         onClick={() => setFormatMode(f)}
                         className={`rounded px-2 py-0.5 uppercase transition ${
                           formatMode === f
-                            ? "bg-amber-400 text-black font-bold"
+                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold"
                             : "text-white/60 hover:text-white"
                         }`}
                       >
@@ -506,7 +506,7 @@ export function PaletteViewerModal({
                       <div
                         key={idx}
                         onClick={() => copyToClipboard(formatted)}
-                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-3)] shadow-md transition hover:-translate-y-1 hover:border-amber-400/50 hover:shadow-xl cursor-pointer"
+                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-3)] shadow-md transition hover:-translate-y-1 hover:border-[var(--accent)] hover:shadow-xl cursor-pointer"
                       >
                         <div
                           className="h-20 w-full relative flex items-end justify-end p-2"
@@ -525,7 +525,7 @@ export function PaletteViewerModal({
                             {isCopied ? (
                               <Check className="h-3.5 w-3.5 text-emerald-400" />
                             ) : (
-                              <Copy className="h-3.5 w-3.5 text-white/40 group-hover:text-amber-400 transition" />
+                              <Copy className="h-3.5 w-3.5 text-white/40 group-hover:text-[var(--accent)] transition" />
                             )}
                           </div>
                           <div className="text-[0.6rem] text-white/40 space-y-0.5">
@@ -574,7 +574,7 @@ export function PaletteViewerModal({
 
             <button
               onClick={downloadJson}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-black font-semibold hover:bg-amber-300 transition"
+              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-[var(--accent-text)] font-semibold hover:opacity-90 transition"
             >
               <Download className="h-3.5 w-3.5" />
               Export JSON

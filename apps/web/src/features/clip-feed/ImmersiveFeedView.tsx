@@ -243,8 +243,8 @@ export function ImmersiveFeedView({
       >
         {/* Item counter badge */}
         <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-xl border border-white/15 shadow-lg">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" aria-hidden="true" />
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+          <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse" aria-hidden="true" />
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
             {currentItem.mediaType}
           </span>
           <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
@@ -267,7 +267,7 @@ export function ImmersiveFeedView({
         onClick={(e) => { e.stopPropagation(); handlePrev(); }}
         title="Previous (↑ / k)"
         aria-label="Previous item"
-        className={`absolute left-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+        className={`absolute left-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       >
         <ChevronLeft className="w-5 h-5" />
       </button>
@@ -277,7 +277,7 @@ export function ImmersiveFeedView({
         onClick={(e) => { e.stopPropagation(); handleNext(); }}
         title="Next (↓ / j)"
         aria-label="Next item"
-        className={`absolute right-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-amber-400 hover:text-black transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+        className={`absolute right-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] transition hover:scale-110 shadow-2xl cursor-pointer transition-opacity duration-500 ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       >
         <ChevronRight className="w-5 h-5" />
       </button>
@@ -320,7 +320,7 @@ export function ImmersiveFeedView({
               aria-label="Video progress"
             >
               <div
-                className="h-full bg-amber-400 transition-all duration-200 ease-linear rounded-full shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear rounded-full shadow-[var(--shadow-glow-sm)]"
                 style={{ width: `${videoProgress}%` }}
               />
             </div>
@@ -350,10 +350,10 @@ export function ImmersiveFeedView({
             aria-label={`Edit tags (${currentItem.tags.length} tags)`}
             className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
           >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-amber-500/40 bg-amber-500/20 text-amber-300 transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
               <Tag className="w-5 h-5" />
             </div>
-            <span className="font-mono text-[9px] text-amber-300/70">{currentItem.tags.length} tags</span>
+            <span className="font-mono text-[9px] text-[var(--accent)]/80">{currentItem.tags.length} tags</span>
           </button>
 
           {/* Mute (video only) */}
@@ -377,7 +377,7 @@ export function ImmersiveFeedView({
             aria-label="Extract color palette"
             className="group/ab flex flex-col items-center gap-1.5 cursor-pointer"
           >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-amber-400 transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
+            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white hover:text-[var(--accent)] transition-all duration-200 group-hover/ab:scale-110 shadow-2xl">
               <Palette className="w-5 h-5" />
             </div>
             <span className="font-mono text-[9px] text-white/50">Colors</span>
@@ -428,7 +428,7 @@ export function ImmersiveFeedView({
       {isVideoOrClip && (
         <div className="absolute bottom-0 inset-x-0 h-1 bg-white/10 z-30">
           <div
-            className="h-full bg-amber-400/80 transition-all duration-200 ease-linear"
+            className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear"
             style={{ width: `${videoProgress}%` }}
           />
         </div>

@@ -8,6 +8,7 @@ export type Route =
   | { view: "BROWSE_TAGS" }
   | { view: "CLIP_FEED" }
   | { view: "CANVAS"; boardId?: string }
+  | { view: "GESTURE_DRAWING"; tag?: string; boardId?: string; mode?: string }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
   | { view: "STATS" }
@@ -23,6 +24,14 @@ export function routeToPath(route: Route): string {
       return "/feed";
     case "CANVAS":
       return route.boardId ? `/canvas?board=${encodeURIComponent(route.boardId)}` : "/canvas";
+    case "GESTURE_DRAWING": {
+      const params = new URLSearchParams();
+      if (route.tag) params.set("tag", route.tag);
+      if (route.boardId) params.set("board", route.boardId);
+      if (route.mode) params.set("mode", route.mode);
+      const q = params.toString();
+      return q ? `/practice?${q}` : "/practice";
+    }
     case "IMPORT_VIDEO":
       return "/import";
     case "STATS":
@@ -71,6 +80,12 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
     if (path === "/canvas") {
       const boardId = searchParams.get("board") || undefined;
       return { view: "CANVAS", boardId };
+    }
+    if (path === "/practice" || path === "/gesture") {
+      const tag = searchParams.get("tag") || undefined;
+      const boardId = searchParams.get("board") || undefined;
+      const mode = searchParams.get("mode") || undefined;
+      return { view: "GESTURE_DRAWING", tag, boardId, mode };
     }
     if (path === "/import") return { view: "IMPORT_VIDEO" };
     if (path === "/stats") return { view: "STATS" };

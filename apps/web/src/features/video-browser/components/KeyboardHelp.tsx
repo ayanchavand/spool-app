@@ -23,7 +23,6 @@ export function KeyboardHelp({ isOpen, onClose }: KeyboardHelpProps) {
 
   const globalShortcuts = [
     { key: '⌘K / Ctrl+K', description: 'Open Command Palette' },
-    { key: '⌘\\ / Ctrl+\\', description: 'Toggle Sidebar' },
     { key: '/', description: 'Focus search input in Library' },
     { key: '← → ↑ ↓', description: 'Navigate video grid' },
     { key: 'Enter', description: 'Open focused video detail' },

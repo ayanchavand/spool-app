@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
   Tv,
   FolderTree,
+  Flame,
 } from "lucide-react";
 import type { GridDensity, SortOption } from "./types";
 import { useVaultNavigate } from "../../lib/router";
@@ -49,8 +50,8 @@ export function FeedToolbar({
       aria-pressed={gridDensity === d}
       className={`rounded-lg p-1.5 transition-all ${
         gridDensity === d
-          ? "bg-amber-400 text-black shadow-[0_0_10px_rgba(251,191,36,0.35)]"
-          : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+          ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-sm)] font-semibold"
+          : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
       }`}
     >
       {icon}
@@ -58,23 +59,23 @@ export function FeedToolbar({
   );
 
   return (
-    <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-5 lg:flex-row lg:items-center lg:justify-between">
       {/* Title + count */}
       <div>
         <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-amber-400 animate-pulse" aria-hidden="true" />
-          <h2 className="text-xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-200 to-amber-400 sm:text-2xl">
+          <Sparkles className="h-5 w-5 text-[var(--accent)] animate-pulse" aria-hidden="true" />
+          <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
             Media Wall
           </h2>
           <span
-            className="rv-badge rv-badge-amber font-mono text-[0.65rem] font-semibold uppercase tracking-wider"
+            className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)]"
             aria-live="polite"
             aria-atomic="true"
           >
             {totalVisible} of {totalFiltered} {totalFiltered === 1 ? "item" : "items"}
           </span>
         </div>
-        <p className="mt-1 text-xs text-white/50 font-mono">
+        <p className="mt-1 text-xs text-[var(--text-tertiary)] font-mono">
           Browse, filter, and discover all your visual references in one place
         </p>
       </div>
@@ -84,7 +85,7 @@ export function FeedToolbar({
         {/* Grid density (only for grid mode) */}
         {feedViewMode === "grid" && (
           <div
-            className="flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 font-mono backdrop-blur-md"
+            className="flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono backdrop-blur-md"
             role="group"
             aria-label="Grid density"
           >
@@ -96,26 +97,26 @@ export function FeedToolbar({
 
         {/* Sort selector */}
         <div className="relative flex items-center">
-          <SlidersHorizontal className="absolute left-2.5 h-3.5 w-3.5 text-amber-400 pointer-events-none" aria-hidden="true" />
+          <SlidersHorizontal className="absolute left-2.5 h-3.5 w-3.5 text-[var(--accent)] pointer-events-none" aria-hidden="true" />
           <label htmlFor="feed-sort-select" className="sr-only">Sort order</label>
           <select
             id="feed-sort-select"
             value={sortOption}
             onChange={(e) => setSortOption(e.target.value as SortOption)}
-            className="rounded-xl border border-white/[0.08] bg-white/[0.03] pl-8 pr-3 py-1.5 font-mono text-[0.72rem] text-white focus:border-amber-400/50 focus:outline-none backdrop-blur-md cursor-pointer hover:bg-white/[0.06] transition"
+            className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-8 pr-3 py-1.5 font-mono text-[0.72rem] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none backdrop-blur-md cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
           >
-            <option value="shuffle" className="bg-[#121418] text-white">Sort: Shuffle / Random</option>
-            <option value="title-asc" className="bg-[#121418] text-white">Sort: Title (A → Z)</option>
-            <option value="title-desc" className="bg-[#121418] text-white">Sort: Title (Z → A)</option>
-            <option value="type" className="bg-[#121418] text-white">Sort: Media Type</option>
-            <option value="aspect-wide" className="bg-[#121418] text-white">Sort: Landscape First</option>
-            <option value="aspect-tall" className="bg-[#121418] text-white">Sort: Portrait First</option>
+            <option value="shuffle" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Shuffle / Random</option>
+            <option value="title-asc" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Title (A → Z)</option>
+            <option value="title-desc" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Title (Z → A)</option>
+            <option value="type" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Media Type</option>
+            <option value="aspect-wide" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Landscape First</option>
+            <option value="aspect-tall" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Portrait First</option>
           </select>
         </div>
 
         {/* View mode toggle */}
         <div
-          className="flex items-center rounded-xl border border-white/[0.1] bg-white/[0.04] p-1 font-mono text-[0.72rem] backdrop-blur-md"
+          className="flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono text-[0.72rem] backdrop-blur-md"
           role="group"
           aria-label="View mode"
         >
@@ -124,8 +125,8 @@ export function FeedToolbar({
             aria-pressed={feedViewMode === "feed"}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all ${
               feedViewMode === "feed"
-                ? "bg-amber-400 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
-                : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
             }`}
           >
             <Tv className="h-3.5 w-3.5" aria-hidden="true" />
@@ -136,8 +137,8 @@ export function FeedToolbar({
             aria-pressed={feedViewMode === "grid"}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all ${
               feedViewMode === "grid"
-                ? "bg-amber-400 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
-                : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
@@ -145,14 +146,25 @@ export function FeedToolbar({
           </button>
         </div>
 
+        {/* Gesture Drawing Practice Button */}
+        <button
+          onClick={() => navigate({ view: "GESTURE_DRAWING" })}
+          title="Start Timed Gesture Practice Studio with these references"
+          aria-label="Start Gesture Practice"
+          className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-3 py-1.5 font-mono text-[0.72rem] font-semibold text-amber-300 hover:from-amber-500/30 hover:to-orange-500/30 hover:border-amber-400 active:scale-95 transition-all shadow-sm"
+        >
+          <Flame className="h-3.5 w-3.5 text-amber-400 animate-pulse" aria-hidden="true" />
+          Practice
+        </button>
+
         {/* Organize Button */}
         <button
           onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}
           title="Open Media Organizer"
           aria-label="Open Media Organizer"
-          className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 font-mono text-[0.72rem] font-medium text-amber-300 hover:bg-amber-400/20 hover:border-amber-400/50 active:scale-95 transition-all"
+          className="flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] px-3 py-1.5 font-mono text-[0.72rem] font-medium text-[var(--accent)] hover:bg-[var(--surface-3)] hover:border-[var(--accent)] active:scale-95 transition-all"
         >
-          <FolderTree className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+          <FolderTree className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
           Organize
         </button>
 
@@ -161,7 +173,7 @@ export function FeedToolbar({
           onClick={onShuffle}
           title="Randomize feed order"
           aria-label="Shuffle media feed"
-          className="rv-btn rv-btn-secondary flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 font-mono text-[0.72rem] font-medium text-white/80 hover:bg-white/[0.08] hover:text-white active:scale-95 transition-all"
+          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] px-3.5 py-1.5 font-mono text-[0.72rem] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] active:scale-95 transition-all"
         >
           <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
           Shuffle
@@ -173,7 +185,7 @@ export function FeedToolbar({
           disabled={isLoading}
           title="Re-scan media library"
           aria-label="Refresh media library"
-          className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 font-mono text-[0.72rem] text-white/70 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition-all"
+          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] px-3 py-1.5 font-mono text-[0.72rem] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] disabled:opacity-40 transition-all"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" />
           Refresh

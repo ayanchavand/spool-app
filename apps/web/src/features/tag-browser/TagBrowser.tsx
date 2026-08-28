@@ -30,11 +30,19 @@ import {
   Play,
   RotateCcw,
   Ban,
-  Plus,
-  Minus,
   Sparkles,
+  Flame,
+  FlipHorizontal,
+  FlipVertical,
+  Contrast,
+  SunMedium,
+  Grid,
+  LayoutGrid,
 } from "lucide-react";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useVaultNavigate } from "../../lib/router";
+import { GestureGridOverlay } from "../gesture-drawing/GestureGridOverlay";
+import type { GridOverlayType } from "../gesture-drawing/types";
 
 interface TagBrowserProps {
   rootPath: string;
@@ -189,6 +197,7 @@ function QuickLookModal({
   onSelectTag,
 }: QuickLookModalProps) {
   const { showToast } = useToast();
+  const navigate = useVaultNavigate();
   const mediaUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
     entry.clip.mediaPath
   )}`;
@@ -200,6 +209,14 @@ function QuickLookModal({
   const clipTags = extractTags(entry.clip.metadata);
   const videoTags = extractTags(entry.video.metadata);
   const allTags = Array.from(new Set([...clipTags, ...videoTags]));
+
+  // Artist inspection checks
+  const [isFlippedH, setIsFlippedH] = useState(false);
+  const [isFlippedV, setIsFlippedV] = useState(false);
+  const [isGrayscale, setIsGrayscale] = useState(false);
+  const [isHighContrast, setIsHighContrast] = useState(false);
+  const [isInverted, setIsInverted] = useState(false);
+  const [gridOverlay, setGridOverlay] = useState<GridOverlayType>("none");
 
   const handleCopyPath = () => {
     navigator.clipboard.writeText(entry.clip.mediaPath);
@@ -213,10 +230,49 @@ function QuickLookModal({
   useEffect(() => {
     function handleKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") onClose();
+      else if (e.key === "h" || e.key === "H") {
+        e.preventDefault();
+        setIsFlippedH((prev) => !prev);
+      } else if (e.key === "v" || e.key === "V") {
+        e.preventDefault();
+        setIsFlippedV((prev) => !prev);
+      } else if (e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        setIsGrayscale((prev) => !prev);
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        setIsHighContrast((prev) => !prev);
+      } else if (e.key === "i" || e.key === "I") {
+        e.preventDefault();
+        setIsInverted((prev) => !prev);
+      } else if (e.key === "o" || e.key === "O") {
+        e.preventDefault();
+        setGridOverlay((prev) => {
+          if (prev === "none") return "thirds";
+          if (prev === "thirds") return "golden";
+          if (prev === "golden") return "square";
+          return "none";
+        });
+      }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  const mediaTransform = [
+    isFlippedH ? "scaleX(-1)" : "",
+    isFlippedV ? "scaleY(-1)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const mediaFilter = [
+    isGrayscale ? "grayscale(100%)" : "",
+    isHighContrast ? "contrast(165%) brightness(95%)" : "",
+    isInverted ? "invert(100%)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
 
   return createPortal(
     <div
@@ -238,7 +294,24 @@ function QuickLookModal({
               {title}
             </h3>
           </div>
+
           <div className="flex items-center gap-2">
+            {/* Quick Practice with Tag Button */}
+            {allTags.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate({ view: "GESTURE_DRAWING", tag: allTags[0] });
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-xs font-semibold text-amber-300 hover:border-amber-400 transition cursor-pointer"
+                title="Practice in Gesture Studio with this tag"
+              >
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                <span>Practice Tag</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleCopyPath}
@@ -248,6 +321,7 @@ function QuickLookModal({
               <Copy className="h-3.5 w-3.5" />
               <span>Copy Path</span>
             </button>
+
             {video && (
               <button
                 type="button"
@@ -258,9 +332,10 @@ function QuickLookModal({
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                <span>Open Detail Timeline</span>
+                <span>Timeline</span>
               </button>
             )}
+
             <button
               type="button"
               onClick={onClose}
@@ -272,15 +347,83 @@ function QuickLookModal({
           </div>
         </div>
 
-        {/* Video Player / Media Viewport */}
+        {/* Video Player / Media Viewport with Artist Inspection Overlays */}
         <div className="relative bg-black flex items-center justify-center min-h-[280px] max-h-[55vh] overflow-hidden">
           <video
             src={mediaUrl}
             controls
             autoPlay
             loop
-            className="w-full h-full max-h-[55vh] object-contain"
+            className="w-full h-full max-h-[55vh] object-contain transition-all duration-150"
+            style={{
+              transform: mediaTransform,
+              filter: mediaFilter,
+              transformOrigin: "center center",
+            }}
           />
+
+          <GestureGridOverlay type={gridOverlay} />
+
+          {/* Floating Artist Inspection Toolbar inside Viewport */}
+          <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1.5 bg-[rgba(18,18,24,0.85)] border border-[rgba(255,255,255,0.12)] p-1.5 rounded-full backdrop-blur-md shadow-lg">
+            <button
+              type="button"
+              onClick={() => setIsFlippedH((prev) => !prev)}
+              title="Flip Horizontal (H)"
+              className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                isFlippedH ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <FlipHorizontal className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFlippedV((prev) => !prev)}
+              title="Flip Vertical (V)"
+              className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                isFlippedV ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <FlipVertical className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsGrayscale((prev) => !prev)}
+              title="Toggle Grayscale (G)"
+              className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                isGrayscale ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <Contrast className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHighContrast((prev) => !prev)}
+              title="Toggle High Contrast (C)"
+              className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                isHighContrast ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <SunMedium className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setGridOverlay((prev) => {
+                  if (prev === "none") return "thirds";
+                  if (prev === "thirds") return "golden";
+                  if (prev === "golden") return "square";
+                  return "none";
+                })
+              }
+              title={`Grid Overlay (O): ${gridOverlay.toUpperCase()}`}
+              className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                gridOverlay !== "none" ? "bg-[rgba(56,189,248,0.2)] text-[#38bdf8]" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <Grid className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Metadata & Tags Footer */}
@@ -475,6 +618,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
 // ── Main TagBrowser Component ─────────────────────────────────────────────────
 export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: TagBrowserProps) {
   const { showToast } = useToast();
+  const navigate = useVaultNavigate();
 
   const videoMap = useMemo(() => {
     return new Map(videos.map((v) => [v.relativePath, v]));
@@ -1263,6 +1407,32 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               {matchedClips.length} matched
               {isPending && <span className="ml-0.5 animate-pulse text-[var(--accent)]">…</span>}
             </span>
+
+            {/* Gesture Practice Button */}
+            {selectedVideoTags.length > 0 || selectedClipTags.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const firstTag = selectedVideoTags[0] || selectedClipTags[0];
+                  navigate({ view: "GESTURE_DRAWING", tag: firstTag });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:from-amber-500/30 hover:to-orange-500/30 hover:border-amber-400 active:scale-95 transition-all shadow-sm cursor-pointer"
+                title="Start Timed Gesture Drawing session with these filtered tags"
+              >
+                <Flame className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
+                Practice Tags
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate({ view: "GESTURE_DRAWING" })}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                title="Open Gesture Drawing Studio"
+              >
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                Practice
+              </button>
+            )}
           </div>
         </div>
 

@@ -12,6 +12,10 @@ import {
   ChevronDown,
   Check,
   Folder,
+  Timer,
+  Sparkles,
+  FlipHorizontal,
+  Contrast,
 } from "lucide-react";
 import type {
   CanvasBoard,
@@ -31,6 +35,7 @@ import {
   scanLibrary,
   uploadMediaFile,
 } from "../../lib/api";
+import { useVaultNavigate } from "../../lib/router";
 import { CanvasNodeComponent } from "./CanvasNodeComponent";
 import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu";
 import { ClipDrawer, type DragMediaPayload } from "./ClipDrawer";
@@ -347,7 +352,110 @@ export function PureRefCanvas({
     [selectedNodeIds, updateNodes, onToast]
   );
 
-  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping)
+  const navigate = useVaultNavigate();
+
+  // Artist Inspection Handlers (Batch or Single Node)
+  const handleFlipHorizontal = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, flipH: !n.flipH } : n))
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleFlipVertical = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, flipV: !n.flipV } : n))
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleToggleGrayscale = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, grayscale: !n.grayscale } : n))
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleToggleHighContrast = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => {
+          if (!ids.includes(n.id)) return n;
+          const isHigh = (n.contrast || 100) > 120;
+          return { ...n, contrast: isHigh ? 100 : 160 };
+        })
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleToggleInvert = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, invert: !n.invert } : n))
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleResetAdjustments = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) =>
+          ids.includes(n.id)
+            ? {
+                ...n,
+                flipH: false,
+                flipV: false,
+                grayscale: false,
+                contrast: 100,
+                invert: false,
+                opacity: 1,
+              }
+            : n
+        )
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping, H/V/Alt+G for Artist checks)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const isInput =
@@ -368,9 +476,32 @@ export function PureRefCanvas({
         } else if ((e.key === "g" || e.key === "G") && e.shiftKey) {
           e.preventDefault();
           handleUngroupSelected();
+        } else if ((e.key === "g" || e.key === "G") && e.altKey) {
+          e.preventDefault();
+          handleToggleGrayscale();
         } else if (e.key === "g" || e.key === "G") {
           e.preventDefault();
           handleGroupSelected();
+        } else if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey) {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleFlipHorizontal();
+          }
+        } else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey) {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleFlipVertical();
+          }
+        } else if ((e.key === "c" || e.key === "C") && e.altKey) {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleToggleHighContrast();
+          }
+        } else if ((e.key === "i" || e.key === "I") && e.altKey) {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleToggleInvert();
+          }
         }
       }
     }
@@ -385,7 +516,17 @@ export function PureRefCanvas({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [selectedNodeIds, handleDeleteNode, handleGroupSelected, handleUngroupSelected]);
+  }, [
+    selectedNodeIds,
+    handleDeleteNode,
+    handleGroupSelected,
+    handleUngroupSelected,
+    handleFlipHorizontal,
+    handleFlipVertical,
+    handleToggleGrayscale,
+    handleToggleHighContrast,
+    handleToggleInvert,
+  ]);
 
   const hasMovedRef = useRef<boolean>(false);
 
@@ -764,6 +905,28 @@ export function PureRefCanvas({
           >
             <FileText size={14} /> Add Text Note
           </button>
+
+          {currentBoard && currentBoard.nodes.some((n) => n.type === "image" || n.type === "video") && (
+            <button
+              type="button"
+              className="rv-btn rv-btn-sm rv-btn-accent"
+              style={{
+                background: "linear-gradient(135deg, var(--accent) 0%, #f97316 100%)",
+                color: "#ffffff",
+                border: "none",
+                gap: "5px",
+              }}
+              title="Start Timed Gesture Practice with references from this board"
+              onClick={() => {
+                navigate({
+                  view: "GESTURE_DRAWING",
+                  boardId: currentBoard.id,
+                });
+              }}
+            >
+              <Timer size={14} /> Practice Board
+            </button>
+          )}
         </div>
 
         {/* Viewport Zoom Controls */}
@@ -997,6 +1160,12 @@ export function PureRefCanvas({
         onChangeColor={handleChangeColor}
         onGroupSelection={handleGroupSelected}
         onUngroupSelection={handleUngroupSelected}
+        onFlipHorizontal={handleFlipHorizontal}
+        onFlipVertical={handleFlipVertical}
+        onToggleGrayscale={handleToggleGrayscale}
+        onToggleHighContrast={handleToggleHighContrast}
+        onToggleInvert={handleToggleInvert}
+        onResetAdjustments={handleResetAdjustments}
       />
     </div>
   );

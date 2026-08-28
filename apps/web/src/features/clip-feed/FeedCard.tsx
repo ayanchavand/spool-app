@@ -155,7 +155,7 @@ export function FeedCard({
   };
 
   const typeIcon = {
-    video: <Video className="h-2.5 w-2.5 text-amber-400" />,
+    video: <Video className="h-2.5 w-2.5 text-[var(--accent)]" />,
     clip: <Film className="h-2.5 w-2.5 text-cyan-400" />,
     image: <ImageIcon className="h-2.5 w-2.5 text-emerald-400" />,
     gif: <Sparkles className="h-2.5 w-2.5 text-purple-400" />,
@@ -176,10 +176,10 @@ export function FeedCard({
           onClickCard();
         }
       }}
-      className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[var(--surface-2)] shadow-lg transition-all duration-300 hover:-translate-y-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)] ${
+      className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[var(--surface-2)] shadow-lg transition-all duration-300 hover:-translate-y-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)] ${
         isFavorite
-          ? "border-amber-400/60 shadow-[0_0_20px_rgba(251,191,36,0.15)]"
-          : "border-white/[0.08] hover:border-amber-400/50 hover:shadow-[0_10px_35px_rgba(251,191,36,0.2)]"
+          ? "border-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
+          : "border-[var(--border-default)] hover:border-[var(--accent)] hover:shadow-[var(--shadow-glow-sm)]"
       }`}
     >
       <div
@@ -202,7 +202,7 @@ export function FeedCard({
           <>
             {/* Type + Aspect badges (top-left) */}
             <div className="absolute left-3 top-3 z-30 flex items-center gap-1.5 pointer-events-none">
-              <div className="flex items-center gap-1 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-0.5 font-mono text-[0.58rem] font-bold tracking-wider text-amber-300 border border-white/10 shadow-sm uppercase">
+              <div className="flex items-center gap-1 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-0.5 font-mono text-[0.58rem] font-bold tracking-wider text-[var(--accent)] border border-white/10 shadow-sm uppercase">
                 {typeIcon}
                 <span>{item.mediaType}</span>
               </div>
@@ -234,7 +234,7 @@ export function FeedCard({
             {isHovered && isVideoOrClip && !showVideo && (
               <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-black/40 z-30">
                 <div
-                  className="h-full bg-amber-400/70 origin-left"
+                  className="h-full bg-[var(--accent)] origin-left"
                   style={{
                     animation: `rv-progress ${getHoverDelayMs()}ms linear forwards`,
                   }}
@@ -245,7 +245,7 @@ export function FeedCard({
             {/* Fallback icon if thumbnail errors */}
             {imgError && isVideoOrClip && !showVideo && (
               <div className="absolute inset-0 bg-[var(--surface-3)] flex items-center justify-center">
-                <Video className="h-8 w-8 text-amber-400/40" />
+                <Video className="h-8 w-8 text-[var(--accent)]/40" />
               </div>
             )}
 
@@ -279,7 +279,7 @@ export function FeedCard({
             {isVideoOrClip && showVideo && (
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50 z-30 overflow-hidden">
                 <div
-                  className="h-full bg-amber-400 transition-all duration-100 ease-linear shadow-[0_0_8px_rgba(251,191,36,0.8)]"
+                  className="h-full bg-[var(--accent)] transition-all duration-100 ease-linear shadow-[var(--shadow-glow-sm)]"
                   style={{ width: `${videoProgress}%` }}
                 />
               </div>
@@ -303,7 +303,7 @@ export function FeedCard({
                   }}
                   title="Edit tags"
                   aria-label="Edit tags"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/30 transition hover:scale-110 hover:bg-amber-400 hover:text-black shadow-md"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] transition hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md"
                 >
                   <Tag className="h-3.5 w-3.5" />
                 </button>
@@ -320,11 +320,11 @@ export function FeedCard({
                 aria-pressed={isFavorite}
                 className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md border transition hover:scale-110 shadow-md ${
                   isFavorite
-                    ? "bg-amber-400 text-black border-amber-400"
-                    : "bg-black/75 text-white/80 border-white/15 hover:bg-amber-400 hover:text-black hover:border-amber-400"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]"
+                    : "bg-black/75 text-white/80 border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)]"
                 }`}
               >
-                <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-black" : ""}`} />
+                <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
               </button>
 
               {/* Copy path */}
@@ -345,7 +345,7 @@ export function FeedCard({
                 }}
                 title="Extract color palette"
                 aria-label="Extract color palette"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/30 transition hover:scale-110 hover:bg-amber-400 hover:text-black shadow-md"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 transition hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md"
               >
                 <Palette className="h-3.5 w-3.5" />
               </button>
@@ -375,7 +375,7 @@ export function FeedCard({
                   title={globalMuted ? "Unmute preview" : "Mute preview"}
                   aria-label={globalMuted ? "Unmute video preview" : "Mute video preview"}
                   aria-pressed={globalMuted}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 transition hover:scale-110 hover:bg-amber-400 hover:text-black"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 transition hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)]"
                 >
                   {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
@@ -384,13 +384,13 @@ export function FeedCard({
               {/* Expand/Play indicator */}
               <div
                 aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-black shadow-md transition hover:scale-110"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-md transition hover:scale-110"
               >
                 {isVideoOrClip ? (
                   showVideo ? (
-                    <Pause className="h-3.5 w-3.5 fill-black" />
+                    <Pause className="h-3.5 w-3.5 fill-current" />
                   ) : (
-                    <Play className="h-3.5 w-3.5 fill-black ml-0.5" />
+                    <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
                   )
                 ) : (
                   <Maximize2 className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -433,7 +433,7 @@ export function FeedCard({
                         e.stopPropagation();
                         onOpenTagEditor(item);
                       }}
-                      className="flex items-center gap-1 rounded-md bg-amber-400/10 border border-amber-400/30 px-2 py-0.5 font-mono text-[0.6rem] font-semibold text-amber-300 hover:bg-amber-400 hover:text-black transition"
+                      className="flex items-center gap-1 rounded-md bg-[var(--accent-muted)] border border-[var(--accent-border)] px-2 py-0.5 font-mono text-[0.6rem] font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] transition"
                     >
                       <Plus className="h-3 w-3" />
                       <span>Add Tags</span>

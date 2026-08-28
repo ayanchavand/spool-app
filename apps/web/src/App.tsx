@@ -63,6 +63,11 @@ const MediaOrganizer = lazy(() =>
 const PureRefCanvas = lazy(() =>
   import("./features/canvas/PureRefCanvas").then((m) => ({ default: m.PureRefCanvas }))
 );
+const GestureDrawingView = lazy(() =>
+  import("./features/gesture-drawing/GestureDrawingView").then((m) => ({
+    default: m.GestureDrawingView,
+  }))
+);
 const VideoImport = lazy(() =>
   import("./features/video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
 );
@@ -153,25 +158,8 @@ function AppContent() {
 
   const deleteVideoMutation = useDeleteVideo(activeRootPath);
 
-  // Sidebar + Command Palette state
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem("rv_sidebar_collapsed") === "true";
-    } catch {
-      return false;
-    }
-  });
+  // Command Palette state
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("rv_sidebar_collapsed", String(next));
-      } catch {}
-      return next;
-    });
-  }, []);
 
   // Global Focus Blur Mode
   const [focusBlurEnabled, setFocusBlurEnabled] = useState(
@@ -247,13 +235,6 @@ function AppContent() {
         }
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
-        if (!isInputFocused) {
-          e.preventDefault();
-          toggleSidebar();
-        }
-        return;
-      }
 
       // Fast Navigation Shortcuts (⌘1..⌘7, ⌘,)
       if ((e.metaKey || e.ctrlKey) && !isInputFocused) {
@@ -286,7 +267,7 @@ function AppContent() {
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [commandPaletteOpen, toggleSidebar, navigate]);
+  }, [commandPaletteOpen, navigate]);
 
   // ─── Project Selection ────────────────────────────────────────────────────
 
@@ -399,6 +380,20 @@ function AppContent() {
       ];
     }
 
+    if (activeRoute.view === "CANVAS") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Moodboard Canvas" },
+      ];
+    }
+
+    if (activeRoute.view === "GESTURE_DRAWING") {
+      return [
+        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Gesture Practice Studio" },
+      ];
+    }
+
     if (activeRoute.view === "CLIP_FEED") {
       return [
         { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
@@ -479,8 +474,6 @@ function AppContent() {
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
         {/* Sidebar */}
         <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={toggleSidebar}
           activeRoute={activeRoute}
           hasActiveProject={!!activeRootPath}
           projects={projects}
@@ -496,9 +489,9 @@ function AppContent() {
           style={{
             flex: 1,
             minWidth: 0,
-            overflowY: activeRoute.view === "CANVAS" ? "hidden" : "auto",
+            overflowY: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? "hidden" : "auto",
             overflowX: "hidden",
-            padding: activeRoute.view === "CANVAS" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
+            padding: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
             background: "var(--surface-0)",
           }}
         >
@@ -540,6 +533,25 @@ function AppContent() {
                     libraryRoot={activeRootPath}
                     videos={scanResult?.videos || []}
                     boardIdParam={activeRoute.boardId}
+                  />
+                </div>
+              )}
+
+              {activeRoute.view === "GESTURE_DRAWING" && activeRootPath && (
+                <div className="rv-view-enter" style={{ height: "100%", width: "100%" }}>
+                  <GestureDrawingView
+                    rootPath={activeRootPath}
+                    initialTag={activeRoute.tag}
+                    initialBoardId={activeRoute.boardId}
+                    initialMode={activeRoute.mode}
+                    onToast={(msg, type) => {
+                      showToast({
+                        title: type === "error" ? "Error" : "Practice Studio",
+                        message: msg,
+                        type: type || "info",
+                        duration: 3500,
+                      });
+                    }}
                   />
                 </div>
               )}

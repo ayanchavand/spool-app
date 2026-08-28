@@ -352,6 +352,12 @@ type CanvasNode struct {
 	Color        *string  `json:"color,omitempty"`
 	Locked       *bool    `json:"locked,omitempty"`
 	GroupID      *string  `json:"groupId,omitempty"`
+	FlipH        *bool    `json:"flipH,omitempty"`
+	FlipV        *bool    `json:"flipV,omitempty"`
+	Grayscale    *bool    `json:"grayscale,omitempty"`
+	Contrast     *float64 `json:"contrast,omitempty"`
+	Invert       *bool    `json:"invert,omitempty"`
+	Opacity      *float64 `json:"opacity,omitempty"`
 }
 
 type CanvasViewport struct {

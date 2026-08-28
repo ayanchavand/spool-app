@@ -25,6 +25,13 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen]);
 
+  // Auto-close when parent collapses
+  useEffect(() => {
+    if (!showLabel && variant === "toolbar") {
+      setIsOpen(false);
+    }
+  }, [showLabel, variant]);
+
   if (variant === "full") {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">

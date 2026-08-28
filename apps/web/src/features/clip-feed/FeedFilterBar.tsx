@@ -79,7 +79,7 @@ export function FeedFilterBar({
       {/* Type tabs row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 font-mono text-[0.7rem] backdrop-blur-md"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono text-[0.7rem] backdrop-blur-md"
           role="tablist"
           aria-label="Filter by media type"
         >
@@ -94,8 +94,8 @@ export function FeedFilterBar({
               }}
               className={`rounded-lg px-3 py-1.5 transition-all ${
                 filterType === tab.id
-                  ? "bg-gradient-to-r from-amber-400 to-amber-500 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
-                  : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                  : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
               }`}
             >
               {tab.label} ({tab.count})
@@ -112,11 +112,11 @@ export function FeedFilterBar({
             }}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all ${
               onlyFavorites
-                ? "bg-amber-400 text-black font-semibold shadow-[0_0_15px_rgba(251,191,36,0.35)]"
-                : "text-amber-400 hover:bg-amber-400/10 hover:text-amber-300"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                : "text-[var(--accent)] hover:bg-[var(--accent-muted)] hover:text-[var(--accent)]"
             }`}
           >
-            <Star className={`h-3 w-3 ${onlyFavorites ? "fill-black" : "fill-amber-400"}`} aria-hidden="true" />
+            <Star className={`h-3 w-3 ${onlyFavorites ? "fill-[var(--accent-text)]" : "fill-[var(--accent)]"}`} aria-hidden="true" />
             Favorites ({counts.favorites})
           </button>
         </div>
@@ -127,11 +127,11 @@ export function FeedFilterBar({
         <div className="relative">
           {/* Left fade */}
           {canScrollLeft && (
-            <div className="absolute left-0 top-0 bottom-0 w-10 bg-gradient-to-r from-[#07070a] to-transparent z-10 pointer-events-none rounded-l-md" />
+            <div className="absolute left-0 top-0 bottom-0 w-10 bg-gradient-to-r from-[var(--surface-0)] to-transparent z-10 pointer-events-none rounded-l-md" />
           )}
           {/* Right fade */}
           {canScrollRight && (
-            <div className="absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-[#07070a] to-transparent z-10 pointer-events-none rounded-r-md" />
+            <div className="absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-[var(--surface-0)] to-transparent z-10 pointer-events-none rounded-r-md" />
           )}
 
           <div
@@ -140,8 +140,8 @@ export function FeedFilterBar({
             role="group"
             aria-label="Filter by folder category"
           >
-            <span className="text-[0.65rem] font-mono text-white/40 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Folder className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+            <span className="text-[0.65rem] font-mono text-[var(--text-ghost)] uppercase tracking-wider shrink-0 flex items-center gap-1">
+              <Folder className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
               Folders:
             </span>
 
@@ -150,8 +150,8 @@ export function FeedFilterBar({
               aria-pressed={selectedTag === null}
               className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
                 selectedTag === null
-                  ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
-                  : "bg-white/[0.05] text-white/60 hover:bg-white/[0.1] hover:text-white"
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                  : "bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
               }`}
             >
               All
@@ -167,8 +167,8 @@ export function FeedFilterBar({
                 aria-pressed={selectedTag === "Uncategorized"}
                 className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
                   selectedTag === "Uncategorized"
-                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
-                    : "bg-white/[0.05] text-amber-300/90 hover:bg-white/[0.1] hover:text-amber-200 border border-amber-400/20"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                    : "bg-[var(--surface-2)] text-[var(--accent)] hover:bg-[var(--accent-muted)] border border-[var(--accent-border)]"
                 }`}
                 title="Show files located directly in the root folder (not organized into any subfolder)"
               >
@@ -186,8 +186,8 @@ export function FeedFilterBar({
                 aria-pressed={selectedTag === folder}
                 className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition ${
                   selectedTag === folder
-                    ? "bg-amber-400 text-black font-semibold shadow-[0_0_10px_rgba(251,191,36,0.3)]"
-                    : "bg-white/[0.05] text-white/60 hover:bg-white/[0.1] hover:text-white"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
+                    : "bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <span>{folder}</span>
@@ -200,49 +200,49 @@ export function FeedFilterBar({
       {/* Active filter chips */}
       {hasActiveFilters && (
         <div
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-2.5 font-mono text-xs text-amber-300"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] p-2.5 font-mono text-xs text-[var(--text-primary)]"
           role="status"
           aria-live="polite"
         >
-          <span className="text-white/50 text-[0.7rem] uppercase tracking-wider font-semibold">Active Filters:</span>
+          <span className="text-[var(--text-tertiary)] text-[0.7rem] uppercase tracking-wider font-semibold">Active Filters:</span>
 
           {filterType !== "all" && (
-            <span className="flex items-center gap-1 rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[0.7rem]">
+            <span className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]">
               Type: {filterType}
-              <button onClick={() => setFilterType("all")} aria-label="Remove type filter" className="hover:text-white ml-0.5">
+              <button onClick={() => setFilterType("all")} aria-label="Remove type filter" className="hover:text-[var(--text-primary)] ml-0.5">
                 <X className="h-3 w-3" />
               </button>
             </span>
           )}
 
           {onlyFavorites && (
-            <span className="flex items-center gap-1 rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[0.7rem]">
+            <span className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]">
               ★ Favorites Only
-              <button onClick={() => setOnlyFavorites(false)} aria-label="Remove favorites filter" className="hover:text-white ml-0.5">
+              <button onClick={() => setOnlyFavorites(false)} aria-label="Remove favorites filter" className="hover:text-[var(--text-primary)] ml-0.5">
                 <X className="h-3 w-3" />
               </button>
             </span>
           )}
 
           {selectedTag && (
-            <span className="flex items-center gap-1 rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[0.7rem]">
-              <Folder className="h-3 w-3 text-amber-400" />
+            <span className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]">
+              <Folder className="h-3 w-3 text-[var(--accent)]" />
               Folder: {selectedTag === "Uncategorized" ? "Uncategorized (Root Folder)" : selectedTag}
-              <button onClick={() => setSelectedTag(null)} aria-label={`Remove folder filter ${selectedTag}`} className="hover:text-white ml-0.5">
+              <button onClick={() => setSelectedTag(null)} aria-label={`Remove folder filter ${selectedTag}`} className="hover:text-[var(--text-primary)] ml-0.5">
                 <X className="h-3 w-3" />
               </button>
             </span>
           )}
 
           {searchQuery && (
-            <span className="flex items-center gap-1 rounded-md bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[0.7rem]">
+            <span className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]">
               Search: "{searchQuery}"
             </span>
           )}
 
           <button
             onClick={onClearAll}
-            className="ml-auto text-[0.68rem] text-amber-400/80 hover:text-amber-300 underline underline-offset-2"
+            className="ml-auto text-[0.68rem] text-[var(--accent)] hover:underline underline-offset-2"
           >
             Clear All
           </button>

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
-import { Folder, ChevronDown, Plus, Check, Loader2, Sparkles, X } from "lucide-react";
+import { Folder, ChevronDown, Plus, Check, Loader2 } from "lucide-react";
 import { createProject } from "../../lib/api";
+import { Dialog } from "../../components/ui/Dialog";
 
 interface ProjectSelectorProps {
   projects: ProjectInfo[];
@@ -142,77 +143,61 @@ export function ProjectSelector({
       )}
 
       {/* Create Project Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/75 backdrop-blur-[var(--glass-blur-md)] p-4 animate-[rv-fade-in_0.2s_ease-out]">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-4)] p-6 shadow-2xl space-y-5 animate-[rv-scale-in_0.2s_var(--ease-spring)]">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-muted)] text-[var(--accent)]">
-                  <Sparkles className="h-4 w-4" />
-                </div>
-                <h3 className="text-base font-bold text-[var(--text-primary)]">Create New Project</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rv-icon-btn rv-icon-btn-sm"
-                aria-label="Close modal"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateProject} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
-                  Project Name
-                </label>
-                <input
-                  type="text"
-                  value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="e.g. Character Animation, Environment Ref…"
-                  autoFocus
-                  className="rv-input"
-                />
-                <p className="text-[11px] text-[var(--text-ghost)] pl-1">
-                  Creates a dedicated workspace folder for your video and media references.
-                </p>
-              </div>
-
-              {error && (
-                <p className="rv-error-banner text-xs">
-                  {error}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rv-btn rv-btn-ghost rv-btn-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating || !newProjectName.trim()}
-                  className="rv-btn rv-btn-primary rv-btn-sm"
-                >
-                  {isCreating ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Creating…</span>
-                    </>
-                  ) : (
-                    "Create Project"
-                  )}
-                </button>
-              </div>
-            </form>
+      <Dialog
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title="Create New Project"
+        maxWidth="440px"
+      >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+              Project Name
+            </label>
+            <input
+              type="text"
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder="e.g. Character Animation, Environment Ref…"
+              autoFocus
+              className="rv-input"
+            />
+            <p className="text-[11px] text-[var(--text-ghost)] pl-1">
+              Creates a dedicated workspace folder for your video and media references.
+            </p>
           </div>
-        </div>
-      )}
+
+          {error && (
+            <p className="rv-error-banner text-xs">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rv-btn rv-btn-ghost rv-btn-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isCreating || !newProjectName.trim()}
+              className="rv-btn rv-btn-primary rv-btn-sm"
+            >
+              {isCreating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Creating…</span>
+                </>
+              ) : (
+                "Create Project"
+              )}
+            </button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

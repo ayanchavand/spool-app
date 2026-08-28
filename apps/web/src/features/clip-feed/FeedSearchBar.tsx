@@ -13,7 +13,7 @@ export function FeedSearchBar({ searchQuery, setSearchQuery }: FeedSearchBarProp
   // We export the ref for parent to use
   return (
     <div className="relative flex-1 max-w-md">
-      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40 pointer-events-none" aria-hidden="true" />
+      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
       <input
         ref={inputRef}
         id="feed-search"
@@ -23,19 +23,19 @@ export function FeedSearchBar({ searchQuery, setSearchQuery }: FeedSearchBarProp
         placeholder="Search title, path, or tags…"
         aria-label="Search media items"
         autoComplete="off"
-        className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03] pl-9 pr-8 py-2 font-mono text-[0.75rem] text-white placeholder-white/30 focus:border-amber-400/50 focus:outline-none focus:ring-1 focus:ring-amber-400/50 transition-all"
+        className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-9 pr-8 py-2 font-mono text-[0.75rem] text-[var(--text-primary)] placeholder-[var(--text-ghost)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] transition-all"
       />
       {searchQuery ? (
         <button
           onClick={() => setSearchQuery("")}
           aria-label="Clear search"
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition"
         >
           <X className="h-3.5 w-3.5" />
         </button>
       ) : (
         <kbd
-          className="absolute right-3 top-1/2 -translate-y-1/2 rounded border border-white/20 px-1.5 py-0.5 font-mono text-[0.58rem] text-white/40 pointer-events-none"
+          className="absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[0.58rem] text-[var(--text-ghost)] pointer-events-none"
           aria-label="Press / to focus search"
         >
           /

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { createProject, ApiError } from "../../lib/api";
 import type { ProjectInfo } from "@reference-vault/shared";
+import { SpoolIcon } from "../../components/ui/SpoolIcon";
 
 interface OnboardingProps {
   onComplete(project: ProjectInfo): void;
@@ -127,31 +128,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
         <div
           style={{ display: "flex", alignItems: "center", gap: "var(--space-4)" }}
         >
-          <div
-            style={{
-              width: "44px",
-              height: "44px",
-              borderRadius: "var(--radius-xl)",
-              background: "var(--gradient-amber)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: "var(--shadow-glow-md)",
-              flexShrink: 0,
-            }}
-          >
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "15px",
-                fontWeight: "800",
-                color: "var(--accent-text)",
-                letterSpacing: "-0.03em",
-              }}
-            >
-              RV
-            </span>
-          </div>
+          <SpoolIcon size={44} glow />
           <div>
             <p
               style={{

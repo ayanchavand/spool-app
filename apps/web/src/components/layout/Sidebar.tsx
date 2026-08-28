@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   Library,
   Sparkles,
@@ -9,17 +9,16 @@ import {
   PieChart,
   LayoutGrid,
   Search,
-  PanelLeftClose,
-  PanelLeft,
+  Flame,
+  Timer,
 } from "lucide-react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
 import { ThemeSelector } from "../ui/ThemeSelector";
+import { SpoolIcon } from "../ui/SpoolIcon";
 
 export interface SidebarProps {
-  collapsed?: boolean;
-  onToggleCollapse?: () => void;
   activeRoute: Route;
   hasActiveProject: boolean;
   projects?: ProjectInfo[];
@@ -57,18 +56,26 @@ const navItems: NavItem[] = [
     group: "workspace",
   },
   {
-    label: "Organize",
-    view: "ORGANIZE_MEDIA",
-    icon: FolderTree,
+    label: "Canvas",
+    view: "CANVAS",
+    icon: LayoutGrid,
     shortcut: "⌘3",
     requiresProject: true,
     group: "workspace",
   },
   {
-    label: "Canvas",
-    view: "CANVAS",
-    icon: LayoutGrid,
+    label: "Practice",
+    view: "GESTURE_DRAWING",
+    icon: Flame,
     shortcut: "⌘4",
+    requiresProject: true,
+    group: "workspace",
+  },
+  {
+    label: "Organize",
+    view: "ORGANIZE_MEDIA",
+    icon: FolderTree,
+    shortcut: "⌘5",
     requiresProject: true,
     group: "workspace",
   },
@@ -76,7 +83,7 @@ const navItems: NavItem[] = [
     label: "Tags",
     view: "BROWSE_TAGS",
     icon: Tag,
-    shortcut: "⌘5",
+    shortcut: "⌘6",
     requiresProject: true,
     group: "workspace",
   },
@@ -84,7 +91,7 @@ const navItems: NavItem[] = [
     label: "Import",
     view: "IMPORT_VIDEO",
     icon: Upload,
-    shortcut: "⌘6",
+    shortcut: "⌘7",
     requiresProject: true,
     group: "workspace",
   },
@@ -92,7 +99,7 @@ const navItems: NavItem[] = [
     label: "Stats",
     view: "STATS",
     icon: PieChart,
-    shortcut: "⌘7",
+    shortcut: "⌘8",
     requiresProject: true,
     group: "system",
   },
@@ -162,8 +169,6 @@ function NavButton({
 }
 
 export function Sidebar({
-  collapsed = false,
-  onToggleCollapse,
   activeRoute,
   hasActiveProject,
   projects = [],
@@ -173,14 +178,17 @@ export function Sidebar({
   onOpenCommandPalette,
   isBusy,
 }: SidebarProps) {
+  const [isHovered, setIsHovered] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
   const navigate = useVaultNavigate();
-  const isExpanded = !collapsed;
+  const isExpanded = isHovered;
 
   const workspaceItems = navItems.filter((i) => i.group === "workspace");
   const systemItems = navItems.filter((i) => i.group === "system");
 
   return (
     <aside
+      ref={asideRef}
       className={`rv-sidebar ${
         isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
       } hidden sm:flex`}
@@ -189,6 +197,13 @@ export function Sidebar({
         userSelect: "none",
       }}
       aria-label="Sidebar Navigation"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        if (asideRef.current?.contains(document.activeElement)) {
+          (document.activeElement as HTMLElement)?.blur();
+        }
+      }}
     >
       {/* Sidebar Header & Brand */}
       <div
@@ -201,35 +216,11 @@ export function Sidebar({
           gap: "8px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: isExpanded ? "space-between" : "center", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: isExpanded ? "flex-start" : "center", gap: "8px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-            <div
-              style={{
-                width: "26px",
-                height: "26px",
-                borderRadius: "var(--radius-sm)",
-                background: "var(--gradient-accent)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-                boxShadow: "var(--shadow-glow-sm)",
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "11px",
-                  fontWeight: "800",
-                  color: "var(--accent-text)",
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                RV
-              </span>
-            </div>
+            <SpoolIcon size={26} glow />
             {isExpanded && (
-              <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
                 <span
                   style={{
                     fontFamily: "var(--font-mono)",
@@ -245,24 +236,17 @@ export function Sidebar({
               </div>
             )}
           </div>
-
-          {/* Toggle Sidebar Button */}
-          {onToggleCollapse && (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              className="rv-icon-btn rv-icon-btn-sm text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-              title={isExpanded ? "Collapse Sidebar (⌘\\)" : "Expand Sidebar (⌘\\)"}
-              aria-label={isExpanded ? "Collapse Sidebar" : "Expand Sidebar"}
-            >
-              {isExpanded ? <PanelLeftClose size={13} /> : <PanelLeft size={13} />}
-            </button>
-          )}
         </div>
 
         {/* Project Selector in Expanded Mode */}
-        {isExpanded && projects.length > 0 && onSelectProject && onProjectCreated && (
-          <div style={{ marginTop: "2px", width: "100%" }}>
+        {projects.length > 0 && onSelectProject && onProjectCreated && (
+          <div
+            style={{
+              marginTop: isExpanded ? "2px" : "0px",
+              width: "100%",
+              display: isExpanded ? "block" : "none",
+            }}
+          >
             <ProjectSelector
               projects={projects}
               activeProject={activeProject}

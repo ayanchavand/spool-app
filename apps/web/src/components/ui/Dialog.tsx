@@ -13,10 +13,13 @@ export interface DialogProps {
 
 export function Dialog({ open, onClose, title, children, footer, maxWidth = '540px' }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const previousActiveElement = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const getFocusableElements = () => {
@@ -28,16 +31,19 @@ export function Dialog({ open, onClose, title, children, footer, maxWidth = '540
       ).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
     };
 
+    // Focus first focusable only if focus is not already inside the dialog (e.g. from an autoFocus element)
     const timer = setTimeout(() => {
-      const focusables = getFocusableElements();
-      if (focusables.length > 0) {
-        focusables[0]?.focus();
+      if (!dialogRef.current?.contains(document.activeElement)) {
+        const focusables = getFocusableElements();
+        if (focusables.length > 0) {
+          focusables[0]?.focus();
+        }
       }
     }, 50);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -65,20 +71,20 @@ export function Dialog({ open, onClose, title, children, footer, maxWidth = '540
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       clearTimeout(timer);
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       if (previousActiveElement && typeof previousActiveElement.focus === 'function') {
         previousActiveElement.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   const titleId = title ? `dialog-title-${title.toLowerCase().replace(/\s+/g, '-')}` : undefined;
 
   return createPortal(
-    <div className="rv-dialog-backdrop" onClick={onClose}>
+    <div className="rv-dialog-backdrop" onClick={() => onCloseRef.current()}>
       <div 
         ref={dialogRef}
         className="rv-dialog-content" 
@@ -90,7 +96,7 @@ export function Dialog({ open, onClose, title, children, footer, maxWidth = '540
       >
         <div className="rv-dialog-header">
           {title && <h2 id={titleId} className="rv-section-title">{title}</h2>}
-          <button type="button" className="rv-icon-btn ml-auto" onClick={onClose} aria-label="Close dialog">
+          <button type="button" className="rv-icon-btn ml-auto" onClick={() => onCloseRef.current()} aria-label="Close dialog">
             <X size={18} />
           </button>
         </div>

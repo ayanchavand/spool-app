@@ -13,6 +13,9 @@ import {
   Command,
   Clock,
   CornerDownLeft,
+  Flame,
+  Timer,
+  FolderTree,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
 
@@ -40,9 +43,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const [recentIds, setRecentIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(RECENT_KEY);
-      return saved ? JSON.parse(saved) : ["nav-library", "nav-feed"];
+      return saved ? JSON.parse(saved) : ["nav-library", "nav-feed", "nav-practice"];
     } catch {
-      return ["nav-library", "nav-feed"];
+      return ["nav-library", "nav-feed", "nav-practice"];
     }
   });
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,10 +92,44 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       action: () => { navigate({ view: "CANVAS" }); onClose(); },
     },
     {
+      id: "nav-practice",
+      label: "Start Gesture Drawing Practice Studio",
+      icon: Flame,
+      shortcut: "⌘4",
+      group: "Practice & Study",
+      accentVar: "#f97316",
+      action: () => { navigate({ view: "GESTURE_DRAWING" }); onClose(); },
+    },
+    {
+      id: "action-warmup",
+      label: "Quick 10-Minute Warmup Workout",
+      icon: Timer,
+      group: "Practice & Study",
+      accentVar: "#f97316",
+      action: () => { navigate({ view: "GESTURE_DRAWING", mode: "warmup-10m" }); onClose(); },
+    },
+    {
+      id: "action-croquis",
+      label: "25-Minute Classic Croquis Session",
+      icon: Timer,
+      group: "Practice & Study",
+      accentVar: "#f97316",
+      action: () => { navigate({ view: "GESTURE_DRAWING", mode: "standard-croquis-25m" }); onClose(); },
+    },
+    {
+      id: "nav-organize",
+      label: "Media File Organizer & Folders",
+      icon: FolderTree,
+      shortcut: "⌘5",
+      group: "Workspace",
+      accentVar: "var(--accent-violet)",
+      action: () => { navigate({ view: "ORGANIZE_MEDIA" }); onClose(); },
+    },
+    {
       id: "nav-tags",
       label: "Browse by Tags & Categories",
       icon: Tag,
-      shortcut: "⌘4",
+      shortcut: "⌘6",
       group: "Navigation",
       accentVar: "var(--accent-cyan)",
       action: () => { navigate({ view: "BROWSE_TAGS" }); onClose(); },
@@ -101,7 +138,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       id: "nav-import",
       label: "Import Video Reference or Media",
       icon: Upload,
-      shortcut: "⌘5",
+      shortcut: "⌘7",
       group: "Actions",
       accentVar: "var(--accent)",
       action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
@@ -110,7 +147,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       id: "nav-stats",
       label: "Library & Storage Statistics",
       icon: PieChart,
-      shortcut: "⌘6",
+      shortcut: "⌘8",
       group: "Analytics",
       accentVar: "var(--accent-emerald)",
       action: () => { navigate({ view: "STATS" }); onClose(); },

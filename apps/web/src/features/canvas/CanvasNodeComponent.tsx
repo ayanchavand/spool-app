@@ -1,5 +1,21 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Lock, FileText, Image as ImageIcon, Video as VideoIcon, Trash2, Bold, Italic, Type } from "lucide-react";
+import {
+  Lock,
+  FileText,
+  Image as ImageIcon,
+  Video as VideoIcon,
+  Trash2,
+  Bold,
+  Italic,
+  Type,
+  FlipHorizontal,
+  FlipVertical,
+  Contrast,
+  SunMedium,
+  Eclipse,
+  RotateCcw,
+  Eye,
+} from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 
 import { buildMediaUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
@@ -180,6 +196,56 @@ export function CanvasNodeComponent({
 
   const noteColor = node.color || "#fbbf24";
 
+  const isMediaNode = node.type === "image" || node.type === "video";
+  const hasActiveAdjustments =
+    Boolean(node.flipH) ||
+    Boolean(node.flipV) ||
+    Boolean(node.grayscale) ||
+    Boolean(node.invert) ||
+    (node.contrast !== undefined && node.contrast !== 100) ||
+    (node.opacity !== undefined && node.opacity < 1);
+
+  const mediaTransform = [
+    node.flipH ? "scaleX(-1)" : "",
+    node.flipV ? "scaleY(-1)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
+  const mediaFilter = [
+    node.grayscale ? "grayscale(100%)" : "",
+    node.contrast && node.contrast !== 100 ? `contrast(${node.contrast}%)` : "",
+    node.invert ? "invert(100%)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
+  const mediaOpacity = node.opacity !== undefined ? node.opacity : 1;
+
+  const handleCycleOpacity = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const cur = node.opacity !== undefined ? node.opacity : 1;
+    let next = 1;
+    if (cur > 0.8) next = 0.75;
+    else if (cur > 0.6) next = 0.5;
+    else if (cur > 0.3) next = 0.25;
+    else next = 1;
+    onUpdate({ ...node, opacity: next });
+  };
+
+  const handleResetAdjustments = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onUpdate({
+      ...node,
+      flipH: false,
+      flipV: false,
+      grayscale: false,
+      contrast: 100,
+      invert: false,
+      opacity: 1,
+    });
+  };
+
   return (
     <div
       ref={nodeRef}
@@ -207,7 +273,7 @@ export function CanvasNodeComponent({
       {/* Locked Badge or Floating Action Toolbar when selected */}
       {isSelected ? (
         <div className="rv-node-action-toolbar" onPointerDown={(e) => e.stopPropagation()}>
-          {node.type === "text" && (
+          {node.type === "text" ? (
             <>
               {/* Bold Toggle */}
               <button
@@ -280,7 +346,102 @@ export function CanvasNodeComponent({
                 )}
               </div>
             </>
-          )}
+          ) : isMediaNode ? (
+            <>
+              {/* Flip Horizontal */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.flipH ? "rv-action-active" : ""}`}
+                title="Flip Horizontal (H) — Check proportions & silhouette"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, flipH: !node.flipH });
+                }}
+              >
+                <FlipHorizontal size={13} />
+              </button>
+
+              {/* Flip Vertical */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.flipV ? "rv-action-active" : ""}`}
+                title="Flip Vertical (V) — Check upside-down values"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, flipV: !node.flipV });
+                }}
+              >
+                <FlipVertical size={13} />
+              </button>
+
+              <div className="rv-node-toolbar-divider" />
+
+              {/* Grayscale Toggle */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.grayscale ? "rv-action-active" : ""}`}
+                title="Toggle Grayscale (Alt+G) — Check tonal values"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, grayscale: !node.grayscale });
+                }}
+              >
+                <Contrast size={13} />
+              </button>
+
+              {/* High Contrast / Value Check */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${(node.contrast || 100) > 120 ? "rv-action-active" : ""}`}
+                title="Toggle High Contrast (Alt+C) — Isolate shadow shapes"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const isHigh = (node.contrast || 100) > 120;
+                  onUpdate({ ...node, contrast: isHigh ? 100 : 160 });
+                }}
+              >
+                <SunMedium size={13} />
+              </button>
+
+              {/* Invert Colors */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${node.invert ? "rv-action-active" : ""}`}
+                title="Invert Colors (Alt+I) — Negative space check"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdate({ ...node, invert: !node.invert });
+                }}
+              >
+                <Eclipse size={13} />
+              </button>
+
+              {/* Opacity Cycle (100% -> 75% -> 50% -> 25%) */}
+              <button
+                type="button"
+                className={`rv-node-action-btn ${(node.opacity !== undefined && node.opacity < 1) ? "rv-action-active" : ""}`}
+                title={`Opacity: ${Math.round(mediaOpacity * 100)}% (Click to cycle)`}
+                onClick={handleCycleOpacity}
+              >
+                <Eye size={13} />
+                {(node.opacity !== undefined && node.opacity < 1) && (
+                  <span className="rv-node-opacity-badge">{Math.round(mediaOpacity * 100)}%</span>
+                )}
+              </button>
+
+              {/* Reset adjustments if any active */}
+              {hasActiveAdjustments && (
+                <button
+                  type="button"
+                  className="rv-node-action-btn rv-node-action-reset"
+                  title="Reset All Adjustments"
+                  onClick={handleResetAdjustments}
+                >
+                  <RotateCcw size={12} />
+                </button>
+              )}
+            </>
+          ) : null}
 
           <div className="rv-node-toolbar-divider" />
 
@@ -365,6 +526,12 @@ export function CanvasNodeComponent({
             loop
             playsInline
             className="rv-canvas-media-content"
+            style={{
+              transform: mediaTransform,
+              filter: mediaFilter,
+              opacity: mediaOpacity,
+              transition: "transform 0.15s ease, filter 0.15s ease, opacity 0.15s ease",
+            }}
             onLoadedMetadata={(e) => {
               const video = e.currentTarget;
               video.play().catch(() => {});
@@ -377,6 +544,12 @@ export function CanvasNodeComponent({
             src={mediaUrl}
             alt={node.relativePath || "Reference image"}
             className="rv-canvas-media-content"
+            style={{
+              transform: mediaTransform,
+              filter: mediaFilter,
+              opacity: mediaOpacity,
+              transition: "transform 0.15s ease, filter 0.15s ease, opacity 0.15s ease",
+            }}
             draggable={false}
             onError={(e) => {
               // Fallback placeholder if image stream fails

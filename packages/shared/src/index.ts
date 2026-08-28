@@ -409,6 +409,18 @@ export interface CanvasNode {
   locked?: boolean;
   /** Optional group ID if node is grouped */
   groupId?: string;
+  /** Horizontal mirror flip */
+  flipH?: boolean;
+  /** Vertical mirror flip */
+  flipV?: boolean;
+  /** Grayscale / desaturate toggle */
+  grayscale?: boolean;
+  /** Contrast boost percentage (e.g. 100 default, 160 for high contrast check) */
+  contrast?: number;
+  /** Color inversion toggle */
+  invert?: boolean;
+  /** Node opacity (0.1 to 1.0, default 1.0) */
+  opacity?: number;
 }
 
 export interface CanvasViewport {
@@ -857,3 +869,72 @@ export interface CleanOrphansResponse {
   prunedFoldersCount: number;
   removedSidecarsCount: number;
 }
+
+// ─── Timed Gesture Drawing / Croquis Mode Types ──────────────────────────────
+
+export type GestureTimerMode = "fixed" | "schedule";
+export type GestureSourceType = "all" | "tags" | "board" | "folder" | "favorites";
+
+export interface GestureScheduleStep {
+  durationSec: number;
+  count: number;
+  label?: string;
+}
+
+export interface GestureSchedulePreset {
+  id: string;
+  name: string;
+  description: string;
+  totalEstimatedSec: number;
+  steps: GestureScheduleStep[];
+}
+
+export interface GestureSessionConfig {
+  sourceType: GestureSourceType;
+  selectedTags?: string[];
+  tagMatchMode?: "all" | "any";
+  boardId?: string;
+  folderPath?: string;
+  mediaTypes?: ("image" | "video" | "gif")[];
+  timerMode: GestureTimerMode;
+  fixedIntervalSec: number;
+  totalPoseCount?: number; // 0 or undefined for unlimited
+  schedulePresetId?: string;
+  customSchedule?: GestureScheduleStep[];
+  restIntervalSec?: number;
+  autoFlip?: boolean;
+  autoGrayscale?: boolean;
+  soundEnabled?: boolean;
+  soundType?: "chime" | "bell" | "woodblock";
+  soundVolume?: number;
+}
+
+export interface GesturePoseItem {
+  id: string;
+  relativePath: string;
+  type: "image" | "video" | "gif";
+  title?: string;
+  tags?: string[];
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+}
+
+export interface GesturePoseRecord {
+  poseIndex: number;
+  item: GesturePoseItem;
+  durationSec: number;
+  timeSpentSec: number;
+  skipped: boolean;
+  timestamp: string;
+}
+
+export interface GestureSessionSummary {
+  startedAt: string;
+  endedAt: string;
+  totalDurationSec: number;
+  completedPosesCount: number;
+  records: GesturePoseRecord[];
+  config: GestureSessionConfig;
+}
+

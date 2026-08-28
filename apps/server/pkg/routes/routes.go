@@ -1159,6 +1159,12 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					`, filepath.ToSlash(relNew), mType, srcInfo.Size(), string(tagsBytes), srcInfo.ModTime().UnixMilli())
 				}
 
+				// Update moodboards / Canvas boards
+				_, _ = services.UpdateBoardsMediaPaths(canonicalRoot, map[string]string{
+					filepath.ToSlash(req.MediaRelativePath): filepath.ToSlash(relNew),
+					filepath.ToSlash(effectiveMediaRel):     filepath.ToSlash(relNew),
+				})
+
 				sendJSON(w, http.StatusOK, models.CategorizeMediaResponse{
 					Success:         true,
 					NewRelativePath: filepath.ToSlash(relNew),

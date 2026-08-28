@@ -280,6 +280,9 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 		}
 	}
 
+	// Update moodboards / Canvas boards with the new folder prefix
+	_, _ = UpdateBoardsFolderPrefix(libraryRoot, cleanOldRel, newRel)
+
 	return filepath.ToSlash(cleanOldRel), filepath.ToSlash(newRel), movedCount, nil
 }
 
@@ -314,6 +317,7 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 	movedCount := 0
 
 	if req.Mode == "move_to_parent" {
+		movedMap := make(map[string]string)
 		// Move all files inside targetAbs to parentDir
 		_ = filepath.WalkDir(targetAbs, func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
@@ -341,9 +345,13 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 			// Update SQLite
 			oldRel, _ := filepath.Rel(libraryRoot, path)
 			newRel, _ := filepath.Rel(libraryRoot, destPath)
+			oldSlash := filepath.ToSlash(oldRel)
+			newSlash := filepath.ToSlash(newRel)
+			movedMap[oldSlash] = newSlash
+
 			if database != nil {
-				database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(oldRel))
-				tags := ExtractTagsFromPath(filepath.ToSlash(newRel))
+				database.Exec("DELETE FROM media_items WHERE relative_path = ?", oldSlash)
+				tags := ExtractTagsFromPath(newSlash)
 				tagsBytes, _ := json.Marshal(tags)
 				info, _ := os.Stat(destPath)
 				var size int64
@@ -360,11 +368,15 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 						size_bytes = excluded.size_bytes,
 						tags_json = excluded.tags_json,
 						mtime_ms = excluded.mtime_ms
-				`, filepath.ToSlash(newRel), mType, size, string(tagsBytes), mtime)
+				`, newSlash, mType, size, string(tagsBytes), mtime)
 			}
 			movedCount++
 			return nil
 		})
+
+		if len(movedMap) > 0 {
+			_, _ = UpdateBoardsMediaPaths(libraryRoot, movedMap)
+		}
 
 		_ = os.RemoveAll(targetAbs)
 		return 0, movedCount, nil
@@ -406,6 +418,7 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 	var results []models.BatchMoveMediaItemResult
 	movedCount := 0
 	visitedOriginals := make(map[string]bool)
+	boardPathReplacements := make(map[string]string)
 
 	for _, srcRel := range req.MediaRelativePaths {
 		origRel := GetOriginalMediaPath(srcRel)
@@ -492,6 +505,11 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 		tags := ExtractTagsFromPath(forwardRelNewOrig)
 		tagsBytes, _ := json.Marshal(tags)
 
+		if origExists {
+			boardPathReplacements[filepath.ToSlash(origRel)] = forwardRelNewOrig
+			boardPathReplacements[srcRel] = forwardRelNewOrig
+		}
+
 		if database != nil {
 			database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path = ?",
 				filepath.ToSlash(origRel),
@@ -517,6 +535,7 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 			if censoredExists {
 				relNewCensored, _ := filepath.Rel(libraryRoot, destCensoredPath)
 				forwardRelNewCensored := filepath.ToSlash(relNewCensored)
+				boardPathReplacements[filepath.ToSlash(censoredRel)] = forwardRelNewCensored
 				if info, err := os.Stat(destCensoredPath); err == nil {
 					database.Exec(`
 						INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
@@ -529,6 +548,10 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 					`, forwardRelNewCensored, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
 				}
 			}
+		} else if censoredExists {
+			relNewCensored, _ := filepath.Rel(libraryRoot, destCensoredPath)
+			forwardRelNewCensored := filepath.ToSlash(relNewCensored)
+			boardPathReplacements[filepath.ToSlash(censoredRel)] = forwardRelNewCensored
 		}
 
 		results = append(results, models.BatchMoveMediaItemResult{
@@ -537,6 +560,10 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 			Tags:    tags,
 		})
 		movedCount++
+	}
+
+	if len(boardPathReplacements) > 0 {
+		_, _ = UpdateBoardsMediaPaths(libraryRoot, boardPathReplacements)
 	}
 
 	return movedCount, results, nil

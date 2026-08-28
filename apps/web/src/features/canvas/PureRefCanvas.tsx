@@ -116,10 +116,24 @@ export function PureRefCanvas({
     [libraryRoot, boardIdParam, onToast]
   );
 
+  const currentBoardIdRef = useRef<string | null>(null);
+  currentBoardIdRef.current = currentBoard?.id || null;
+
   useEffect(() => {
     if (libraryRoot) {
       loadBoardData();
     }
+  }, [libraryRoot, loadBoardData]);
+
+  // Listen for media reorganization events to refresh board nodes if media was moved
+  useEffect(() => {
+    const handleMediaMoved = () => {
+      if (libraryRoot) {
+        loadBoardData(currentBoardIdRef.current || undefined);
+      }
+    };
+    window.addEventListener("rv-media-moved", handleMediaMoved);
+    return () => window.removeEventListener("rv-media-moved", handleMediaMoved);
   }, [libraryRoot, loadBoardData]);
 
   // Auto-Save Board State to Server

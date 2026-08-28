@@ -464,6 +464,23 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 		t.Fatalf("Expected folders in tree response")
 	}
 
+	// 3.5 Create a moodboard referencing hero.jpg and hero_censored.jpg to verify board updates
+	boardsDir := filepath.Join(tempDir, "boards")
+	_ = os.MkdirAll(boardsDir, 0755)
+	boardHeroPath := "refvault_media/images/hero.jpg"
+	boardHeroCensoredPath := "refvault_media/images/hero_censored.jpg"
+	boardData, _ := json.MarshalIndent(models.CanvasBoard{
+		ID:        "test_board",
+		Name:      "Test Board",
+		CreatedAt: "2026-01-01T00:00:00Z",
+		UpdatedAt: "2026-01-01T00:00:00Z",
+		Nodes: []models.CanvasNode{
+			{ID: "node-hero", Type: "image", RelativePath: &boardHeroPath},
+			{ID: "node-censored", Type: "image", RelativePath: &boardHeroCensoredPath},
+		},
+	}, "", "  ")
+	_ = os.WriteFile(filepath.Join(boardsDir, "test_board.json"), boardData, 0644)
+
 	// 4. Test POST /api/media/batch-move (moving hero_censored.jpg should move hero.jpg and hero_censored.jpg and sidecar)
 	moveBody, _ := json.Marshal(models.BatchMoveMediaRequest{
 		RootPath: tempDir,
@@ -500,6 +517,17 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 		t.Errorf("hero sidecar not found in character_designs: %v", err)
 	}
 
+	// Verify moodboard was updated after batch-move
+	boardPostMoveBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
+	var boardPostMove models.CanvasBoard
+	_ = json.Unmarshal(boardPostMoveBytes, &boardPostMove)
+	if *boardPostMove.Nodes[0].RelativePath != "refvault_media/images/character_designs/hero.jpg" {
+		t.Errorf("Expected board hero node updated to character_designs/hero.jpg, got %s", *boardPostMove.Nodes[0].RelativePath)
+	}
+	if *boardPostMove.Nodes[1].RelativePath != "refvault_media/images/character_designs/hero_censored.jpg" {
+		t.Errorf("Expected board censored node updated to character_designs/hero_censored.jpg, got %s", *boardPostMove.Nodes[1].RelativePath)
+	}
+
 	// 5. Test POST /api/media/folder/rename
 	renameBody, _ := json.Marshal(models.RenameMediaFolderRequest{
 		RootPath:      tempDir,
@@ -516,6 +544,17 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "characters", "hero.jpg")); err != nil {
 		t.Errorf("hero.jpg not found in renamed folder images/characters")
+	}
+
+	// Verify moodboard was updated after folder rename
+	boardPostRenameBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
+	var boardPostRename models.CanvasBoard
+	_ = json.Unmarshal(boardPostRenameBytes, &boardPostRename)
+	if *boardPostRename.Nodes[0].RelativePath != "refvault_media/images/characters/hero.jpg" {
+		t.Errorf("Expected board hero node updated to characters/hero.jpg, got %s", *boardPostRename.Nodes[0].RelativePath)
+	}
+	if *boardPostRename.Nodes[1].RelativePath != "refvault_media/images/characters/hero_censored.jpg" {
+		t.Errorf("Expected board censored node updated to characters/hero_censored.jpg, got %s", *boardPostRename.Nodes[1].RelativePath)
 	}
 
 	// 6. Test POST /api/media/folder/delete with "move_to_parent"
@@ -535,6 +574,14 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	// Files should be back in refvault_media/images/
 	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "hero.jpg")); err != nil {
 		t.Errorf("Expected hero.jpg to be moved to parent images folder")
+	}
+
+	// Verify moodboard was updated after folder delete (move_to_parent)
+	boardPostDeleteBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
+	var boardPostDelete models.CanvasBoard
+	_ = json.Unmarshal(boardPostDeleteBytes, &boardPostDelete)
+	if *boardPostDelete.Nodes[0].RelativePath != "refvault_media/images/hero.jpg" {
+		t.Errorf("Expected board hero node updated back to images/hero.jpg, got %s", *boardPostDelete.Nodes[0].RelativePath)
 	}
 
 	// 7. Test POST /api/media/batch-delete

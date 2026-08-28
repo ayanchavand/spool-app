@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import {
-  Library,
+  Film,
   Sparkles,
   FolderTree,
   Tag,
@@ -32,7 +32,7 @@ export interface SidebarProps {
 interface NavItem {
   label: string;
   view: Route["view"];
-  icon: typeof Library;
+  icon: typeof Film;
   shortcut?: string;
   requiresProject: boolean;
   group: "workspace" | "system";
@@ -40,15 +40,15 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   {
-    label: "Library",
+    label: "Videos",
     view: "BROWSE_LIBRARY",
-    icon: Library,
+    icon: Film,
     shortcut: "⌘1",
     requiresProject: true,
     group: "workspace",
   },
   {
-    label: "Clip Feed",
+    label: "Media Wall",
     view: "CLIP_FEED",
     icon: Sparkles,
     shortcut: "⌘2",
@@ -231,7 +231,7 @@ export function Sidebar({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  Reference Vault
+                  Spool
                 </span>
               </div>
             )}

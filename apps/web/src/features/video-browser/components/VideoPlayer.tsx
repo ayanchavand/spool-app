@@ -33,6 +33,7 @@ interface VideoPlayerProps {
   onDurationChange?: (duration: number) => void;
   onBufferedUpdate?: (ranges: Array<{ start: number; end: number }>) => void;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
+  children?: React.ReactNode;
 }
 
 export function VideoPlayer({
@@ -47,6 +48,7 @@ export function VideoPlayer({
   onDurationChange,
   onBufferedUpdate,
   videoRef: externalVideoRef,
+  children,
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const internalVideoRef = useRef<HTMLVideoElement>(null);
@@ -591,6 +593,9 @@ export function VideoPlayer({
           </span>
         </div>
       )}
+
+      {/* Expandable Trimmer / Children Slot (Right above playback & frame-stepping controls) */}
+      {children}
 
       {/* Pro Control Toolbar Panel */}
       <div className="flex flex-col gap-3 p-3.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] shadow-[var(--shadow-lg)] backdrop-blur-xl text-xs">

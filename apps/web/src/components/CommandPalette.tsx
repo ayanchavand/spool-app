@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
+  Film,
   Library,
   Sparkles,
   Tag,
@@ -27,7 +28,7 @@ export interface CommandPaletteProps {
 interface CommandItem {
   id: string;
   label: string;
-  icon: typeof Library;
+  icon: typeof Film;
   shortcut?: string;
   group: string;
   accentVar: string;
@@ -66,8 +67,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const items = useMemo<CommandItem[]>(() => [
     {
       id: "nav-library",
-      label: "Go to Video Library",
-      icon: Library,
+      label: "Go to Videos",
+      icon: Film,
       shortcut: "⌘1",
       group: "Navigation",
       accentVar: "var(--accent)",
@@ -75,7 +76,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "nav-feed",
-      label: "Go to Clip Feed",
+      label: "Go to Media Wall",
       icon: Sparkles,
       shortcut: "⌘2",
       group: "Navigation",
@@ -365,7 +366,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               <span>Select</span>
             </span>
           </div>
-          <span className="text-[var(--accent-amber)] font-medium">Reference Vault</span>
+          <span className="text-[var(--accent-amber)] font-medium">Spool</span>
         </div>
       </div>
     </>,

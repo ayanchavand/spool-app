@@ -11,7 +11,7 @@ import type {
 } from "@reference-vault/shared";
 
 import {
-  Library,
+  Film,
   Tag,
   Upload,
   Image,
@@ -110,18 +110,18 @@ function extractTags(metadata?: JsonObject): string[] {
 interface MobileTabItem {
   label: string;
   view: "BROWSE_LIBRARY" | "CLIP_FEED" | "ORGANIZE_MEDIA" | "CANVAS" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
-  icon: typeof Library;
+  icon: typeof Film;
   requiresProject: boolean;
 }
 
 const mobileTabItems: MobileTabItem[] = [
-  { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
-  { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
-  { label: "Organize", view: "ORGANIZE_MEDIA", icon: FolderTree,   requiresProject: true },
-  { label: "Canvas",   view: "CANVAS",         icon: LayoutGrid,   requiresProject: true },
-  { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
-  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
-  { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
+  { label: "Videos",     view: "BROWSE_LIBRARY", icon: Film,         requiresProject: true },
+  { label: "Media Wall", view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
+  { label: "Organize",   view: "ORGANIZE_MEDIA", icon: FolderTree,   requiresProject: true },
+  { label: "Canvas",     view: "CANVAS",         icon: LayoutGrid,   requiresProject: true },
+  { label: "Tags",       view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
+  { label: "Import",     view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
+  { label: "Settings",   view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
 function isMobileTabActive(activeView: string, itemView: string): boolean {
@@ -375,63 +375,63 @@ function AppContent() {
         : "Loading…";
 
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: videoName },
       ];
     }
 
     if (activeRoute.view === "CANVAS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Moodboard Canvas" },
       ];
     }
 
     if (activeRoute.view === "GESTURE_DRAWING") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Gesture Practice Studio" },
       ];
     }
 
     if (activeRoute.view === "CLIP_FEED") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
-        { label: "Clip Feed" },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Media Wall" },
       ];
     }
 
     if (activeRoute.view === "ORGANIZE_MEDIA") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Media Organizer" },
       ];
     }
 
     if (activeRoute.view === "BROWSE_TAGS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Tag Browser" },
       ];
     }
 
     if (activeRoute.view === "IMPORT_VIDEO") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Import Video" },
       ];
     }
 
     if (activeRoute.view === "STATS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Storage Stats" },
       ];
     }
 
     if (activeRoute.view === "SETTINGS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Settings" },
       ];
     }

@@ -368,6 +368,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
 
       setSelectedIds(new Set());
       await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
         type: "error",
@@ -393,6 +394,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
 
       setSelectedIds(new Set());
       await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
         type: "error",
@@ -517,6 +519,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         setActiveFolderPath(res.newFolderPath);
       }
       await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
         type: "error",
@@ -553,6 +556,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         setActiveSmartBucket("all");
       }
       await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
         type: "error",

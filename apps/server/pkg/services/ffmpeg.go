@@ -224,38 +224,18 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	return nil
 }
 
-// ChopVideoSegment slices a segment from a main video file into a clip file using stream copy (-c copy), with fallback to re-encoding.
+// ChopVideoSegment slices a segment from a main video file into a clip file with frame-accurate precision.
 func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
 	duration := end - start
-	if duration < 0 {
-		duration = 0
+	if duration <= 0 {
+		duration = 0.001
 	}
 
-	// Try stream copy first: near-zero CPU usage, instantaneous copy, 100% loss-free
-	copyArgs := []string{
-		"-y",
-		"-ss", fmt.Sprintf("%.3f", start),
-		"-i", mainVideoPath,
-		"-t", fmt.Sprintf("%.3f", duration),
-		"-c", "copy",
-		"-avoid_negative_ts", "make_zero",
-		"-movflags", "+faststart",
-		outputPath,
-	}
-
-	cmd := exec.CommandContext(ctx, "ffmpeg", copyArgs...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err == nil {
-		return nil
-	}
-
-	// Fallback to re-encoding if stream copy fails (e.g. non-seekable stream or codec container mismatch)
-	reencodeArgs := []string{
+	// Frame-accurate extraction with ultrafast high-quality encoding (exact to the millisecond/frame)
+	args := []string{
 		"-y",
 		"-ss", fmt.Sprintf("%.3f", start),
 		"-i", mainVideoPath,
@@ -264,19 +244,20 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		"-preset", "ultrafast",
 		"-crf", "18",
 		"-c:a", "aac",
+		"-avoid_negative_ts", "make_zero",
 		"-movflags", "+faststart",
 		outputPath,
 	}
 
-	cmdReencode := exec.CommandContext(ctx, "ffmpeg", reencodeArgs...)
-	var stderrReencode bytes.Buffer
-	cmdReencode.Stderr = &stderrReencode
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
-	if err := cmdReencode.Run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return fmt.Errorf("ffmpeg clip chopping timed out after 120s")
 		}
-		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderrReencode.String())
+		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderr.String())
 	}
 
 	return nil

@@ -70,7 +70,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     {
       icon: Zap,
       title: "Images, GIFs & moodboards",
-      desc: "Store concept art, screenshots, and loops in a visual feed.",
+      desc: "Store concept art, screenshots, and loops in a visual media wall.",
       accent: "var(--accent-mint)",
     },
   ];
@@ -141,7 +141,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                 marginBottom: "4px",
               }}
             >
-              Reference Vault
+              Spool
             </p>
             <h1
               style={{
@@ -177,7 +177,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               lineHeight: "var(--leading-relaxed)",
             }}
           >
-            Reference Vault organizes your reference material into projects within your library storage location. Name your first project to begin.
+            Spool organizes your reference material into projects within your library storage location. Name your first project to begin.
           </p>
 
           {/* Project name form */}

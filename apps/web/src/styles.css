@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Reference Vault — Studio Design System Stylesheet
+   Spool — Studio Design System Stylesheet
    Disciplined dark chrome. Amber-only accent. Functional over decorative.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -563,7 +563,7 @@ button, input, textarea, select {
   margin-bottom: var(--space-1-5);
 }
 
-/* Page-level heading (Library, Clip Feed, etc.) */
+/* Page-level heading (Videos, Media Wall, etc.) */
 .rv-page-title {
   font-size: var(--text-heading);
   font-weight: var(--weight-bold);
@@ -2050,7 +2050,7 @@ html.rv-focus-blur-enabled .rv-clip-card:focus-within .rv-clip-card-thumb img,
   transform: scale(1.25);
 }
 
-/* Collapsible Bottom Clip Feed Drawer */
+/* Collapsible Bottom Media Wall Drawer */
 
 .rv-clip-drawer {
   background: var(--bg-glass);

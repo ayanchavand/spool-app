@@ -188,7 +188,7 @@ export function ClipDrawer({
           onClick={onToggleExpand}
         >
           <Sparkles size={14} className="rv-accent-icon" />
-          <span className="rv-drawer-title">Reference Clip Feed</span>
+          <span className="rv-drawer-title">Reference Media Wall</span>
           <span className="rv-drawer-badge">{filteredItems.length} items</span>
           {isExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
         </button>

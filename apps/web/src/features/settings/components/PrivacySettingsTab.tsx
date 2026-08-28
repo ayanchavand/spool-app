@@ -441,7 +441,7 @@ export function PrivacySettingsTab({ videoLibraryPath }: PrivacySettingsTabProps
               <span>AI Censor Engine Setup</span>
             </div>
             <p className="text-white/80 leading-relaxed">
-              To enable automatic AI censoring in Reference Vault, start the resident Python sidecar on your host machine:
+              To enable automatic AI censoring in Spool, start the resident Python sidecar on your host machine:
             </p>
             <div className="rounded-lg bg-black/50 p-2.5 font-mono text-[11px] text-amber-300 space-y-1 select-all border border-white/5">
               <p className="text-white/40"># 1. Install dependencies (with CUDA acceleration)</p>
@@ -465,7 +465,7 @@ export function PrivacySettingsTab({ videoLibraryPath }: PrivacySettingsTabProps
               )}
             </div>
             <p className="text-xs text-[var(--text-tertiary)]">
-              When enabled, Reference Vault will globally hide all raw uncensored images across the Media Wall and strictly load only protected censored copies.
+              When enabled, Spool will globally hide all raw uncensored images across the Media Wall and strictly load only protected censored copies.
             </p>
           </div>
           <button

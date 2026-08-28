@@ -548,7 +548,7 @@ export function VideoList({
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Title & Count */}
           <div className="flex items-baseline gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">Library</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">Videos</h1>
             <span className="font-mono text-xs text-[var(--text-secondary)]">
               {totalVideoCount} video{totalVideoCount !== 1 ? "s" : ""}
             </span>

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,4 +173,225 @@ func TestChopVideoSegment(t *testing.T) {
 		t.Fatalf("Expected non-empty output clip at %s", outputClip)
 	}
 }
+
+func TestUpdateBoardsMediaPaths(t *testing.T) {
+	tempDir := t.TempDir()
+	boardsDir := filepath.Join(tempDir, "boards")
+	_ = os.MkdirAll(boardsDir, 0755)
+
+	path1 := "refvault_media/images/portrait.jpg"
+	path2 := "refvault_media/images/character_censored.png"
+	pathOther := "refvault_media/images/unrelated.jpg"
+
+	board := models.CanvasBoard{
+		ID:        "main_board",
+		Name:      "Main Board",
+		CreatedAt: "2026-01-01T00:00:00Z",
+		UpdatedAt: "2026-01-01T00:00:00Z",
+		Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
+		Nodes: []models.CanvasNode{
+			{
+				ID:           "node-1",
+				Type:         "image",
+				RelativePath: &path1,
+			},
+			{
+				ID:           "node-2",
+				Type:         "image",
+				RelativePath: &path2,
+			},
+			{
+				ID:           "node-3",
+				Type:         "image",
+				RelativePath: &pathOther,
+			},
+			{
+				ID:   "node-4",
+				Type: "text",
+			},
+		},
+	}
+
+	boardData, _ := json.MarshalIndent(board, "", "  ")
+	_ = os.WriteFile(filepath.Join(boardsDir, "main_board.json"), boardData, 0644)
+
+	replacements := map[string]string{
+		"refvault_media/images/portrait.jpg":           "refvault_media/images/people/portrait.jpg",
+		"refvault_media/images/character_censored.png": "refvault_media/images/people/character_censored.png",
+	}
+
+	updatedCount, err := UpdateBoardsMediaPaths(tempDir, replacements)
+	if err != nil {
+		t.Fatalf("UpdateBoardsMediaPaths failed: %v", err)
+	}
+	if updatedCount != 1 {
+		t.Fatalf("Expected 1 board updated, got %d", updatedCount)
+	}
+
+	// Verify the board contents on disk
+	updatedData, err := os.ReadFile(filepath.Join(boardsDir, "main_board.json"))
+	if err != nil {
+		t.Fatalf("Failed reading updated board: %v", err)
+	}
+
+	var updatedBoard models.CanvasBoard
+	_ = json.Unmarshal(updatedData, &updatedBoard)
+
+	if *updatedBoard.Nodes[0].RelativePath != "refvault_media/images/people/portrait.jpg" {
+		t.Errorf("Expected node-1 path updated, got %s", *updatedBoard.Nodes[0].RelativePath)
+	}
+	if *updatedBoard.Nodes[1].RelativePath != "refvault_media/images/people/character_censored.png" {
+		t.Errorf("Expected node-2 path updated, got %s", *updatedBoard.Nodes[1].RelativePath)
+	}
+	if *updatedBoard.Nodes[2].RelativePath != "refvault_media/images/unrelated.jpg" {
+		t.Errorf("Expected node-3 path unchanged, got %s", *updatedBoard.Nodes[2].RelativePath)
+	}
+	if updatedBoard.Nodes[3].RelativePath != nil {
+		t.Errorf("Expected node-4 RelativePath to remain nil")
+	}
+}
+
+func TestUpdateBoardsFolderPrefix(t *testing.T) {
+	tempDir := t.TempDir()
+	boardsDir := filepath.Join(tempDir, "boards")
+	_ = os.MkdirAll(boardsDir, 0755)
+
+	path1 := "refvault_media/images/concepts/hero.png"
+	path2 := "refVault_Media/images/concepts/sub/villain.png"
+	path3 := "refvault_media/images/reference/tree.png"
+
+	board := models.CanvasBoard{
+		ID:        "concept_board",
+		Name:      "Concepts",
+		CreatedAt: "2026-01-01T00:00:00Z",
+		UpdatedAt: "2026-01-01T00:00:00Z",
+		Nodes: []models.CanvasNode{
+			{ID: "n1", Type: "image", RelativePath: &path1},
+			{ID: "n2", Type: "image", RelativePath: &path2},
+			{ID: "n3", Type: "image", RelativePath: &path3},
+		},
+	}
+
+	boardData, _ := json.MarshalIndent(board, "", "  ")
+	_ = os.WriteFile(filepath.Join(boardsDir, "concept_board.json"), boardData, 0644)
+
+	updatedCount, err := UpdateBoardsFolderPrefix(tempDir, "images/concepts", "images/character_designs")
+	if err != nil {
+		t.Fatalf("UpdateBoardsFolderPrefix failed: %v", err)
+	}
+	if updatedCount != 1 {
+		t.Fatalf("Expected 1 board updated, got %d", updatedCount)
+	}
+
+	updatedData, _ := os.ReadFile(filepath.Join(boardsDir, "concept_board.json"))
+	var updatedBoard models.CanvasBoard
+	_ = json.Unmarshal(updatedData, &updatedBoard)
+
+	if *updatedBoard.Nodes[0].RelativePath != "refvault_media/images/character_designs/hero.png" {
+		t.Errorf("Expected node 1 updated, got %s", *updatedBoard.Nodes[0].RelativePath)
+	}
+	if *updatedBoard.Nodes[1].RelativePath != "refVault_Media/images/character_designs/sub/villain.png" {
+		t.Errorf("Expected node 2 updated, got %s", *updatedBoard.Nodes[1].RelativePath)
+	}
+	if *updatedBoard.Nodes[2].RelativePath != "refvault_media/images/reference/tree.png" {
+		t.Errorf("Expected node 3 untouched, got %s", *updatedBoard.Nodes[2].RelativePath)
+	}
+}
+
+func TestBatchMoveAndRenameUpdatesBoards(t *testing.T) {
+	tempDir := t.TempDir()
+	mBase := filepath.Join(tempDir, "refvault_media")
+	imgDir := filepath.Join(mBase, "images")
+	_ = os.MkdirAll(imgDir, 0755)
+
+	// Create test image files
+	_ = os.WriteFile(filepath.Join(imgDir, "item1.jpg"), []byte("data1"), 0644)
+	_ = os.WriteFile(filepath.Join(imgDir, "item1_censored.jpg"), []byte("data1_censored"), 0644)
+
+	// Create a moodboard referencing item1.jpg and item1_censored.jpg
+	boardsDir := filepath.Join(tempDir, "boards")
+	_ = os.MkdirAll(boardsDir, 0755)
+
+	rel1 := "refvault_media/images/item1.jpg"
+	relCensored := "refvault_media/images/item1_censored.jpg"
+	board := models.CanvasBoard{
+		ID:        "main_board",
+		Name:      "Main Board",
+		CreatedAt: "2026-01-01T00:00:00Z",
+		UpdatedAt: "2026-01-01T00:00:00Z",
+		Nodes: []models.CanvasNode{
+			{ID: "n1", Type: "image", RelativePath: &rel1},
+			{ID: "n2", Type: "image", RelativePath: &relCensored},
+		},
+	}
+	bData, _ := json.MarshalIndent(board, "", "  ")
+	_ = os.WriteFile(filepath.Join(boardsDir, "main_board.json"), bData, 0644)
+
+	// 1. BatchMoveMedia
+	movedCount, _, err := BatchMoveMedia(tempDir, models.BatchMoveMediaRequest{
+		RootPath:           tempDir,
+		MediaRelativePaths: []string{"refvault_media/images/item1.jpg"},
+		TargetCategory:     "images/props",
+	})
+	if err != nil {
+		t.Fatalf("BatchMoveMedia failed: %v", err)
+	}
+	if movedCount != 1 {
+		t.Fatalf("Expected 1 moved item, got %d", movedCount)
+	}
+
+	// Verify board was updated for both original and companion censored
+	bDataAfterMove, _ := os.ReadFile(filepath.Join(boardsDir, "main_board.json"))
+	var boardAfterMove models.CanvasBoard
+	_ = json.Unmarshal(bDataAfterMove, &boardAfterMove)
+
+	if *boardAfterMove.Nodes[0].RelativePath != "refvault_media/images/props/item1.jpg" {
+		t.Errorf("Expected node 0 updated to props/item1.jpg, got %s", *boardAfterMove.Nodes[0].RelativePath)
+	}
+	if *boardAfterMove.Nodes[1].RelativePath != "refvault_media/images/props/item1_censored.jpg" {
+		t.Errorf("Expected node 1 updated to props/item1_censored.jpg, got %s", *boardAfterMove.Nodes[1].RelativePath)
+	}
+
+	// 2. RenameMediaFolder
+	_, _, _, err = RenameMediaFolder(tempDir, models.RenameMediaFolderRequest{
+		RootPath:      tempDir,
+		FolderPath:    "images/props",
+		NewFolderName: "weapons",
+	})
+	if err != nil {
+		t.Fatalf("RenameMediaFolder failed: %v", err)
+	}
+
+	// Verify board was updated to weapons
+	bDataAfterRename, _ := os.ReadFile(filepath.Join(boardsDir, "main_board.json"))
+	var boardAfterRename models.CanvasBoard
+	_ = json.Unmarshal(bDataAfterRename, &boardAfterRename)
+
+	if *boardAfterRename.Nodes[0].RelativePath != "refvault_media/images/weapons/item1.jpg" {
+		t.Errorf("Expected node 0 updated to weapons/item1.jpg, got %s", *boardAfterRename.Nodes[0].RelativePath)
+	}
+	if *boardAfterRename.Nodes[1].RelativePath != "refvault_media/images/weapons/item1_censored.jpg" {
+		t.Errorf("Expected node 1 updated to weapons/item1_censored.jpg, got %s", *boardAfterRename.Nodes[1].RelativePath)
+	}
+
+	// 3. DeleteMediaFolder with move_to_parent
+	_, _, err = DeleteMediaFolder(tempDir, models.DeleteMediaFolderRequest{
+		RootPath:   tempDir,
+		FolderPath: "images/weapons",
+		Mode:       "move_to_parent",
+	})
+	if err != nil {
+		t.Fatalf("DeleteMediaFolder failed: %v", err)
+	}
+
+	// Verify board was updated back to images/item1.jpg
+	bDataAfterDelete, _ := os.ReadFile(filepath.Join(boardsDir, "main_board.json"))
+	var boardAfterDelete models.CanvasBoard
+	_ = json.Unmarshal(bDataAfterDelete, &boardAfterDelete)
+
+	if *boardAfterDelete.Nodes[0].RelativePath != "refvault_media/images/item1.jpg" {
+		t.Errorf("Expected node 0 updated back to images/item1.jpg, got %s", *boardAfterDelete.Nodes[0].RelativePath)
+	}
+}
+
 

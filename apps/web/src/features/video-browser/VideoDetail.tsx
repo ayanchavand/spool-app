@@ -779,18 +779,58 @@ export function VideoDetail({
               onDurationChange={setDuration}
               onBufferedUpdate={setBufferedRanges}
               videoRef={videoRef}
-            />
+            >
+              {/* ── Expandable Clip Studio (Above frame stepping / shuttle controls, below video viewport) ── */}
+              <div
+                className={`grid transition-[grid-template-rows,opacity,margin] duration-300 ease-out overflow-hidden w-full ${
+                  isEditingSegments
+                    ? 'grid-rows-[1fr] opacity-100 my-2'
+                    : 'grid-rows-[0fr] opacity-0 my-0 pointer-events-none'
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  {isEditingSegments && (
+                    <SplitPlanEditor
+                      rootPath={rootPath}
+                      video={video}
+                      globalTags={globalTags}
+                      currentTime={currentTime}
+                      duration={duration}
+                      videoRef={videoRef}
+                      onSaveSuccess={async () => {
+                        try {
+                          const result = await getVideoDetail({
+                            rootPath,
+                            videoRelativePath: video.relativePath,
+                          });
+                          onUpdateVideoDetail(result.video);
+                          setIsEditingSegments(false);
+                          showToast({
+                            type: 'success',
+                            title: 'Clips Created',
+                            message: 'New video reference clips successfully generated.',
+                          });
+                        } catch {
+                          setIsEditingSegments(false);
+                        }
+                      }}
+                      onCancel={() => setIsEditingSegments(false)}
+                    />
+                  )}
+                </div>
+              </div>
+            </VideoPlayer>
           )}
         </div>
       </div>
 
       {/* ── YouTube-Style Full-Width Bottom Video Clips Shelf ─────────────────── */}
-      <div className="flex flex-col gap-4 pt-4 border-t border-[var(--border-subtle)]">
+      <div className="flex flex-col gap-4 pt-4 border-t border-[var(--border-subtle)] transition-all duration-300">
         {/* Shelf Header: Title, Search & Split Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h2 className="text-base font-bold text-[var(--text-primary)] tracking-tight">
-              {isEditingSegments ? 'Video Trimmer' : 'Clips'}
+              Clips
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--surface-2)] text-[var(--text-secondary)]">
               {filteredClips.length}
@@ -799,7 +839,7 @@ export function VideoDetail({
 
           {/* Right Controls: Search bar + Split button */}
           <div className="flex items-center gap-2.5">
-            {!isEditingSegments && filteredClips.length > 0 && (
+            {filteredClips.length > 0 && (
               <div className="relative min-w-[200px] sm:min-w-[260px]">
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
                 <input
@@ -844,36 +884,8 @@ export function VideoDetail({
           </div>
         </div>
 
-        {/* Content: Segment Splitter Studio vs YouTube Thumbnail Grid vs Empty State */}
-        {isEditingSegments ? (
-          <div className="animate-[rv-fade-in_0.2s_ease-out]">
-            <SplitPlanEditor
-              rootPath={rootPath}
-              video={video}
-              globalTags={globalTags}
-              currentTime={currentTime}
-              videoRef={videoRef}
-              onSaveSuccess={async () => {
-                try {
-                  const result = await getVideoDetail({
-                    rootPath,
-                    videoRelativePath: video.relativePath,
-                  });
-                  onUpdateVideoDetail(result.video);
-                  setIsEditingSegments(false);
-                  showToast({
-                    type: 'success',
-                    title: 'Clips Created',
-                    message: 'New video reference clips successfully generated.',
-                  });
-                } catch {
-                  setIsEditingSegments(false);
-                }
-              }}
-              onCancel={() => setIsEditingSegments(false)}
-            />
-          </div>
-        ) : filteredClips.length === 0 ? (
+        {/* Content: YouTube Thumbnail Grid vs Empty State */}
+        {filteredClips.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-[var(--surface-1)] p-10 text-center">
             <div className="p-4 rounded-2xl bg-[var(--surface-2)] text-[var(--text-tertiary)]">
               <Film className="h-8 w-8 text-[var(--accent)]" />

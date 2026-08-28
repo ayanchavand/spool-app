@@ -1350,6 +1350,7 @@ func SortMediaByAspects(canonicalRoot string, req models.SortMediaByAspectsReque
 	var movedFiles []string
 	matchedCount := 0
 	movedCount := 0
+	movedBoardMap := make(map[string]string)
 
 	database, _ := db.GetVaultDb(canonicalRoot)
 
@@ -1453,6 +1454,7 @@ func SortMediaByAspects(canonicalRoot string, req models.SortMediaByAspectsReque
 				_ = RenameSidecar(absP, destPath)
 				relNew, _ := filepath.Rel(canonicalRoot, destPath)
 				slashNew := filepath.ToSlash(relNew)
+				movedBoardMap[relP] = slashNew
 
 				// Update SQLite database
 				if database != nil {
@@ -1478,6 +1480,10 @@ func SortMediaByAspects(canonicalRoot string, req models.SortMediaByAspectsReque
 				movedCount++
 			}
 		}
+	}
+
+	if len(movedBoardMap) > 0 {
+		_, _ = UpdateBoardsMediaPaths(canonicalRoot, movedBoardMap)
 	}
 
 	return models.SortMediaByAspectsResponse{

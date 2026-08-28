@@ -30,7 +30,7 @@ export function Toolbar({
         <SpoolIcon size={24} glow aria-hidden="true" />
         <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
           <span className="rv-toolbar-brand-name font-bold tracking-tight text-[var(--text-primary)]">
-            Reference Vault
+            Spool
           </span>
         </div>
       </div>

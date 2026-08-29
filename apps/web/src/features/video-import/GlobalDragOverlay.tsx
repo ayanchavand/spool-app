@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
-import { Film, Folder, Sparkles, CheckCircle2 } from "lucide-react";
+import { Film, Folder, Sparkles, Globe, ImageDown, Download, CheckCircle2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Dialog, useToast } from "../../components/ui";
+import { importMediaFromUrl } from "../../lib/api";
+import {
+  isMediaDrag,
+  extractMediaFromDataTransfer,
+  getDragSourceType,
+  type DragSourceType,
+} from "../../utils/webMediaDrag";
 import type { LibraryConfig } from "@reference-vault/shared";
 
 const VideoImport = lazy(() =>
@@ -12,31 +19,7 @@ interface GlobalDragOverlayProps {
   rootPath: string;
   libraryConfig?: LibraryConfig;
   onImportSuccess?: () => void;
-}
-
-/**
- * Safely check if a DragEvent carries file data.
- * Must handle DOMStringList (Firefox) vs string[] (Chrome/Safari).
- */
-function hasFiles(dt: DataTransfer | null): boolean {
-  if (!dt || !dt.types) return false;
-  try {
-    const types = dt.types;
-    // DOMStringList (Firefox) has .contains(), Array has .includes()
-    if (typeof (types as any).contains === "function") {
-      return (types as any).contains("Files");
-    }
-    if (typeof (types as any).includes === "function") {
-      return (types as any).includes("Files");
-    }
-    // Fallback: iterate
-    for (let i = 0; i < types.length; i++) {
-      if (types[i] === "Files") return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
+  disabled?: boolean;
 }
 
 /**
@@ -45,8 +28,6 @@ function hasFiles(dt: DataTransfer | null): boolean {
  * we only want to dismiss the overlay when the cursor exits the window.
  */
 function isCursorOutsideViewport(e: DragEvent): boolean {
-  // When cursor leaves the browser window, relatedTarget is null
-  // and coordinates are at viewport edges or (0,0)
   if (e.relatedTarget !== null) return false;
   const { clientX, clientY } = e;
   return (
@@ -57,12 +38,16 @@ function isCursorOutsideViewport(e: DragEvent): boolean {
   );
 }
 
-export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: GlobalDragOverlayProps) {
+export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, disabled = false }: GlobalDragOverlayProps) {
   const { showToast } = useToast();
 
   // Overlay visibility — controls CSS classes, NOT conditional rendering
   const [isVisible, setIsVisible] = useState(false);
   const isVisibleRef = useRef(false);
+
+  // Distinguish between local desktop files vs web images from browser tabs
+  const [dragSourceType, setDragSourceType] = useState<DragSourceType>("local-files");
+  const dragSourceTypeRef = useRef<DragSourceType>("local-files");
 
   // Which zone the cursor is hovering over (for visual highlight only)
   const [hoveredZone, setHoveredZone] = useState<"video" | "media" | null>(null);
@@ -89,7 +74,11 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
   // Throttle zone highlight updates during dragover (fires 60+ fps)
   const lastZoneUpdate = useRef(0);
 
-  const show = useCallback(() => {
+  const show = useCallback((sourceType: DragSourceType) => {
+    const activeType = sourceType !== "none" ? sourceType : "local-files";
+    dragSourceTypeRef.current = activeType;
+    setDragSourceType(activeType);
+
     if (!isVisibleRef.current) {
       isVisibleRef.current = true;
       setIsVisible(true);
@@ -107,9 +96,13 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
   }, []);
 
   useEffect(() => {
+    if (disabled) {
+      hide();
+      return;
+    }
+
     function onDragEnter(e: DragEvent) {
-      // Check for files BEFORE calling preventDefault
-      if (!hasFiles(e.dataTransfer)) return;
+      if (!isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
 
       dragDepth.current += 1;
@@ -117,13 +110,19 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
       // Don't show overlay if import dialog is already open
       if (importModalOpenRef.current) return;
 
+      const detectedSource = getDragSourceType(e.dataTransfer);
+      if (detectedSource === "web-media" || detectedSource === "local-files") {
+        dragSourceTypeRef.current = detectedSource;
+        setDragSourceType(detectedSource);
+      }
+
       if (dragDepth.current === 1) {
-        show();
+        show(detectedSource);
       }
     }
 
     function onDragLeave(e: DragEvent) {
-      if (!hasFiles(e.dataTransfer)) return;
+      if (!isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
 
       dragDepth.current -= 1;
@@ -135,14 +134,19 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
     }
 
     function onDragOver(e: DragEvent) {
-      // ALWAYS preventDefault on dragover — if we skip it even once,
-      // Firefox considers the page a non-drop-zone and navigates to
-      // the file URL on drop, loading a binary into the tab → crash.
       e.preventDefault();
       if (e.dataTransfer) {
-        e.dataTransfer.dropEffect = hasFiles(e.dataTransfer) ? "copy" : "none";
+        e.dataTransfer.dropEffect = isMediaDrag(e.dataTransfer) ? "copy" : "none";
       }
-      if (!hasFiles(e.dataTransfer)) return;
+      if (!isMediaDrag(e.dataTransfer)) return;
+
+      const detectedSource = getDragSourceType(e.dataTransfer);
+      if (detectedSource === "web-media" || detectedSource === "local-files") {
+        if (dragSourceTypeRef.current !== detectedSource) {
+          dragSourceTypeRef.current = detectedSource;
+          setDragSourceType(detectedSource);
+        }
+      }
 
       // Don't update zone state if overlay isn't visible
       if (!isVisibleRef.current) return;
@@ -161,22 +165,18 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
       setHoveredZone((prev) => (prev !== zone ? zone : prev));
     }
 
-    function onDrop(e: DragEvent) {
+    async function onDrop(e: DragEvent) {
       // Always prevent default to stop browser from navigating to the file
       e.preventDefault();
       e.stopPropagation();
 
-      const hadFiles = hasFiles(e.dataTransfer);
+      const extracted = extractMediaFromDataTransfer(e.dataTransfer);
 
       // Reset overlay state regardless
       hide();
 
-      if (!hadFiles) return;
+      if (extracted.type === "none" || extracted.type === "internal") return;
       if (importModalOpenRef.current) return;
-
-      const rawFiles = e.dataTransfer?.files;
-      const droppedFiles = rawFiles ? Array.from(rawFiles) : [];
-      if (droppedFiles.length === 0) return;
 
       // Detect drop zone using elementFromPoint (reliable, no state dependency)
       let targetType: "video" | "media" = "video";
@@ -188,25 +188,72 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
         targetType = "media";
       } else if (detectedZone === "video") {
         targetType = "video";
-      } else {
-        // Fallback: auto-detect from file type
-        const first = droppedFiles[0];
-        targetType = first?.type?.startsWith("video/") ? "video" : "media";
       }
 
-      // Open the import modal
-      setImportModalState({
-        open: true,
-        files: droppedFiles,
-        importType: targetType,
-      });
+      // Case 1: Local desktop files (Show choice modal or targeted import)
+      if (extracted.type === "files" && extracted.files.length > 0) {
+        if (!detectedZone) {
+          const first = extracted.files[0];
+          targetType = first?.type?.startsWith("video/") ? "video" : "media";
+        }
 
-      showToast({
-        type: "info",
-        title: `📥 File Received: ${droppedFiles[0]?.name || "Media"}`,
-        message: `Opening Quick Import as ${targetType === "video" ? "Video Reference" : "Media Asset"}.`,
-        duration: 4000,
-      });
+        setImportModalState({
+          open: true,
+          files: extracted.files,
+          importType: targetType,
+        });
+
+        showToast({
+          type: "info",
+          title: `📥 File Received: ${extracted.files[0]?.name || "Media"}`,
+          message: `Opening Quick Import as ${targetType === "video" ? "Video Reference" : "Media Asset"}.`,
+          duration: 4000,
+        });
+        return;
+      }
+
+      // Case 2: Web URLs / Images from external websites
+      if (extracted.type === "web-urls" && extracted.urls.length > 0) {
+        showToast({
+          type: "info",
+          title: "📥 Downloading Web Media",
+          message: `Saving ${extracted.urls.length} item${extracted.urls.length > 1 ? "s" : ""} to library...`,
+          duration: 3500,
+        });
+
+        try {
+          let lastImported = "";
+          for (let i = 0; i < extracted.urls.length; i++) {
+            const u = extracted.urls[i]!;
+            const res = await importMediaFromUrl({
+              rootPath,
+              url: u,
+              fileName: extracted.suggestedName,
+              tags: ["web-import"],
+            });
+            lastImported = res.fileName;
+          }
+
+          showToast({
+            type: "success",
+            title: "✨ Import Complete",
+            message: `Successfully saved "${lastImported}" to library!`,
+            duration: 4000,
+          });
+
+          if (onImportSuccess) {
+            onImportSuccess();
+          }
+        } catch (err: any) {
+          showToast({
+            type: "error",
+            title: "Import Failed",
+            message: err instanceof Error ? err.message : String(err),
+            duration: 5000,
+          });
+        }
+        return;
+      }
     }
 
     window.addEventListener("dragenter", onDragEnter);
@@ -220,7 +267,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [show, hide, showToast]);
+  }, [show, hide, showToast, rootPath, onImportSuccess, disabled]);
 
   // ESC key to dismiss overlay
   useEffect(() => {
@@ -242,108 +289,153 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess }: 
       <div
         className={`fixed inset-0 z-[100] flex flex-col items-center justify-center p-6 text-white select-none transition-all duration-200 ${
           isVisible
-            ? "opacity-100 visible pointer-events-auto bg-[#0a0b0f]/95"
+            ? "opacity-100 visible pointer-events-auto bg-[#0a0b0f]/95 backdrop-blur-md"
             : "opacity-0 invisible pointer-events-none bg-transparent"
         }`}
         aria-hidden={!isVisible}
       >
         <div className="max-w-4xl w-full flex flex-col items-center gap-8">
-          {/* Header */}
-          <div className="text-center space-y-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono font-bold tracking-wider uppercase shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-              <Sparkles className="w-4 h-4 text-amber-400" /> Quick Import
+          {/* Header (Dynamic for Local Files vs Web Media) */}
+          {dragSourceType === "web-media" ? (
+            <div className="text-center space-y-2 animate-in fade-in zoom-in-95 duration-200">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-mono font-bold tracking-wider uppercase shadow-[0_0_20px_rgba(6,182,212,0.2)]">
+                <Globe className="w-4 h-4 text-cyan-400" /> Web Media Import
+              </div>
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                Drop Web Image to Vault
+              </h2>
+              <p className="text-sm font-mono text-white/70 max-w-lg">
+                Release anywhere or choose a destination below to download directly to your vault
+              </p>
             </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              Drop File to Import
-            </h2>
-            <p className="text-sm font-mono text-white/70 max-w-lg">
-              Release your file over your chosen option below
-            </p>
-          </div>
-
-          {/* Drop Option Cards — with data-drop-zone attributes for elementFromPoint detection */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 w-full max-w-3xl">
-
-            {/* Option 1: Video Reference */}
-            <div
-              data-drop-zone="video"
-              className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 ${
-                hoveredZone === "video"
-                  ? "border-amber-400 bg-amber-500/20 shadow-[0_0_60px_rgba(245,158,11,0.4)] scale-[1.03]"
-                  : "border-amber-500/30 bg-[#12141a]/80"
-              }`}
-            >
-              <div
-                data-drop-zone="video"
-                className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
-                  hoveredZone === "video"
-                    ? "bg-amber-400 text-black shadow-[0_0_30px_rgba(245,158,11,0.6)] scale-110"
-                    : "bg-amber-500/15 border border-amber-500/40 text-amber-400"
-                }`}
-              >
-                <Film data-drop-zone="video" className="w-8 h-8" />
+          ) : (
+            <div className="text-center space-y-2 animate-in fade-in zoom-in-95 duration-200">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono font-bold tracking-wider uppercase shadow-[0_0_20px_rgba(245,158,11,0.2)]">
+                <Sparkles className="w-4 h-4 text-amber-400" /> Quick Import Choice
               </div>
-              <div data-drop-zone="video" className="space-y-2">
-                <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-md bg-amber-400/10 text-amber-300 font-mono text-[10px] uppercase font-bold tracking-wider">
-                  Option 01
-                </span>
-                <h3 data-drop-zone="video" className="text-xl font-bold text-white">Video Reference</h3>
-                <p data-drop-zone="video" className="text-xs text-white/60 font-mono leading-relaxed">
-                  Import video with title, tags, creator info, notes, and star ratings into your project.
-                </p>
-              </div>
-              <div
-                data-drop-zone="video"
-                className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
-                  hoveredZone === "video"
-                    ? "bg-amber-400 text-black shadow-lg"
-                    : "bg-amber-400/10 border border-amber-400/20 text-amber-300"
-                }`}
-              >
-                {hoveredZone === "video" ? "✨ Release to Import Video Reference!" : "Drop here for Video Reference"}
-              </div>
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                Drop Local File to Import
+              </h2>
+              <p className="text-sm font-mono text-white/70 max-w-lg">
+                Choose how you want to import your local desktop file below
+              </p>
             </div>
+          )}
 
-            {/* Option 2: Media Asset */}
-            <div
-              data-drop-zone="media"
-              className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 ${
-                hoveredZone === "media"
-                  ? "border-sky-400 bg-sky-500/20 shadow-[0_0_60px_rgba(56,189,248,0.4)] scale-[1.03]"
-                  : "border-sky-500/30 bg-[#12141a]/80"
-              }`}
-            >
+          {/* Dynamic Drop Area */}
+          {dragSourceType === "web-media" ? (
+            <div className="w-full max-w-2xl flex flex-col items-center">
+              {/* Unified Web Image Drop Card */}
               <div
                 data-drop-zone="media"
-                className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
-                  hoveredZone === "media"
-                    ? "bg-sky-400 text-black shadow-[0_0_30px_rgba(56,189,248,0.6)] scale-110"
-                    : "bg-sky-500/15 border border-sky-500/40 text-sky-400"
-                }`}
+                className="relative flex flex-col items-center text-center p-10 sm:p-12 w-full rounded-3xl border-2 border-cyan-400 bg-cyan-500/20 shadow-[0_0_80px_rgba(6,182,212,0.4)] scale-[1.02] transition-all duration-200"
               >
-                <Folder data-drop-zone="media" className="w-8 h-8" />
-              </div>
-              <div data-drop-zone="media" className="space-y-2">
-                <span data-drop-zone="media" className="inline-block px-2.5 py-0.5 rounded-md bg-sky-400/10 text-sky-300 font-mono text-[10px] uppercase font-bold tracking-wider">
-                  Option 02
-                </span>
-                <h3 data-drop-zone="media" className="text-xl font-bold text-white">Media Asset</h3>
-                <p data-drop-zone="media" className="text-xs text-white/60 font-mono leading-relaxed">
-                  Upload images, GIFs, or clips directly to your project media library.
-                </p>
-              </div>
-              <div
-                data-drop-zone="media"
-                className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
-                  hoveredZone === "media"
-                    ? "bg-sky-400 text-black shadow-lg"
-                    : "bg-sky-400/10 border border-sky-400/20 text-sky-300"
-                }`}
-              >
-                {hoveredZone === "media" ? "✨ Release to Import Media Asset!" : "Drop here for Media Asset"}
+                <div
+                  data-drop-zone="media"
+                  className="w-20 h-20 rounded-2xl flex items-center justify-center mb-5 bg-cyan-400 text-black shadow-[0_0_40px_rgba(6,182,212,0.6)] scale-110"
+                >
+                  <ImageDown data-drop-zone="media" className="w-10 h-10" />
+                </div>
+                <div data-drop-zone="media" className="space-y-2 max-w-md">
+                  <span data-drop-zone="media" className="inline-block px-3 py-1 rounded-md bg-cyan-400/15 text-cyan-300 font-mono text-xs uppercase font-bold tracking-wider">
+                    Direct Download
+                  </span>
+                  <h3 data-drop-zone="media" className="text-2xl font-bold text-white">Save to Media Library</h3>
+                  <p data-drop-zone="media" className="text-xs sm:text-sm text-white/70 font-mono leading-relaxed">
+                    Downloads high-res image locally into your vault, extracts dimensions, generates sidecar tags, and syncs your library.
+                  </p>
+                </div>
+                <div
+                  data-drop-zone="media"
+                  className="mt-8 px-6 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold bg-cyan-400 text-black shadow-lg animate-pulse"
+                >
+                  ✨ Release anywhere to Save Web Image!
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 w-full max-w-3xl">
+              {/* Option 1: Video Reference */}
+              <div
+                data-drop-zone="video"
+                className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 cursor-pointer ${
+                  hoveredZone === "video"
+                    ? "border-amber-400 bg-amber-500/20 shadow-[0_0_60px_rgba(245,158,11,0.4)] scale-[1.03]"
+                    : "border-amber-500/30 bg-[#12141a]/80"
+                }`}
+              >
+                <div
+                  data-drop-zone="video"
+                  className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
+                    hoveredZone === "video"
+                      ? "bg-amber-400 text-black shadow-[0_0_30px_rgba(245,158,11,0.6)] scale-110"
+                      : "bg-amber-500/15 border border-amber-500/40 text-amber-400"
+                  }`}
+                >
+                  <Film data-drop-zone="video" className="w-8 h-8" />
+                </div>
+                <div data-drop-zone="video" className="space-y-2">
+                  <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-md bg-amber-400/10 text-amber-300 font-mono text-[10px] uppercase font-bold tracking-wider">
+                    Option 01
+                  </span>
+                  <h3 data-drop-zone="video" className="text-xl font-bold text-white">Video Reference</h3>
+                  <p data-drop-zone="video" className="text-xs text-white/60 font-mono leading-relaxed">
+                    Import video with title, tags, creator info, notes, and star ratings into your project.
+                  </p>
+                </div>
+                <div
+                  data-drop-zone="video"
+                  className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
+                    hoveredZone === "video"
+                      ? "bg-amber-400 text-black shadow-lg"
+                      : "bg-amber-400/10 border border-amber-400/20 text-amber-300"
+                  }`}
+                >
+                  {hoveredZone === "video" ? "✨ Release to Import Video Reference!" : "Drop here for Video Reference"}
+                </div>
+              </div>
+
+              {/* Option 2: Media Asset */}
+              <div
+                data-drop-zone="media"
+                className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 cursor-pointer ${
+                  hoveredZone === "media"
+                    ? "border-sky-400 bg-sky-500/20 shadow-[0_0_60px_rgba(56,189,248,0.4)] scale-[1.03]"
+                    : "border-sky-500/30 bg-[#12141a]/80"
+                }`}
+              >
+                <div
+                  data-drop-zone="media"
+                  className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
+                    hoveredZone === "media"
+                      ? "bg-sky-400 text-black shadow-[0_0_30px_rgba(56,189,248,0.6)] scale-110"
+                      : "bg-sky-500/15 border border-sky-500/40 text-sky-400"
+                  }`}
+                >
+                  <Folder data-drop-zone="media" className="w-8 h-8" />
+                </div>
+                <div data-drop-zone="media" className="space-y-2">
+                  <span data-drop-zone="media" className="inline-block px-2.5 py-0.5 rounded-md bg-sky-400/10 text-sky-300 font-mono text-[10px] uppercase font-bold tracking-wider">
+                    Option 02
+                  </span>
+                  <h3 data-drop-zone="media" className="text-xl font-bold text-white">Media Asset</h3>
+                  <p data-drop-zone="media" className="text-xs text-white/60 font-mono leading-relaxed">
+                    Upload images, GIFs, or clips directly to your project media library.
+                  </p>
+                </div>
+                <div
+                  data-drop-zone="media"
+                  className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
+                    hoveredZone === "media"
+                      ? "bg-sky-400 text-black shadow-lg"
+                      : "bg-sky-400/10 border border-sky-400/20 text-sky-300"
+                  }`}
+                >
+                  {hoveredZone === "media" ? "✨ Release to Import Media Asset!" : "Drop here for Media Asset"}
+                </div>
+              </div>
+            </div>
+          )}
 
           <p className="text-xs font-mono text-white/40">
             Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/70">ESC</kbd> or drag outside window to cancel

@@ -86,6 +86,8 @@ import type {
   BlenderSendRequest,
   BlenderSendResponse,
   BlenderStatusResponse,
+  ImportMediaFromUrlRequest,
+  ImportMediaFromUrlResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -459,6 +461,24 @@ export function uploadMediaFile(
 
     xhr.send(file);
   });
+}
+
+export async function importMediaFromUrl(
+  request: ImportMediaFromUrlRequest,
+): Promise<ImportMediaFromUrlResponse> {
+  const response = await fetch("/api/media/import-url", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to import media from URL.");
+  }
+
+  return payload as ImportMediaFromUrlResponse;
 }
 
 export async function captureFrame(

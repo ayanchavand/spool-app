@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus, Loader2 } from "lucide-react";
-import { createVideoPlaceholder, uploadVideo, uploadMediaFile, putVideoMetadata, ApiError } from "../../lib/api";
+import { createVideoPlaceholder, uploadVideo, uploadMediaFile, importMediaFromUrl, putVideoMetadata, ApiError } from "../../lib/api";
+import { extractMediaFromDataTransfer } from "../../utils/webMediaDrag";
 import { Button, Input, Textarea, TagInput, StarRating, Badge, Card } from "../../components/ui";
 import { PinterestImportTab } from "../pinterest-import/PinterestImportTab";
 import type { LibraryConfig, LibraryConfigField, JsonObject } from "@reference-vault/shared";
@@ -172,13 +173,51 @@ export function VideoImport({
     setIsDragOver(false);
   }, []);
 
-  const onDropHandler = useCallback((e: React.DragEvent) => {
+  const onDropHandler = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFilesChange(Array.from(e.dataTransfer.files));
+    const extracted = extractMediaFromDataTransfer(e.dataTransfer);
+
+    if (extracted.type === "files" && extracted.files.length > 0) {
+      handleFilesChange(extracted.files);
+      return;
     }
-  }, [importType]);
+
+    if (extracted.type === "web-urls" && extracted.urls.length > 0) {
+      setIsImporting(true);
+      setImportStep("uploading_video");
+      setErrorMessage(null);
+      setUploadPercent(30);
+
+      try {
+        for (let i = 0; i < extracted.urls.length; i++) {
+          const u = extracted.urls[i]!;
+          setUploadingFileName(extracted.suggestedName || u);
+          setUploadingFileIndex(i);
+
+          await importMediaFromUrl({
+            rootPath,
+            url: u,
+            fileName: extracted.suggestedName,
+            tags: tagsInput ? tagsInput.split(",").map((t) => t.trim()).filter(Boolean) : undefined,
+          });
+
+          const pct = Math.round(((i + 1) / extracted.urls.length) * 100);
+          setUploadPercent(pct);
+        }
+
+        setImportStep("done");
+        setUploadPercent(100);
+        setTimeout(() => {
+          onImportSuccess();
+        }, 1000);
+      } catch (err: any) {
+        setIsImporting(false);
+        setImportStep("idle");
+        setErrorMessage(err instanceof Error ? err.message : "Failed to import web media.");
+      }
+    }
+  }, [rootPath, tagsInput, onImportSuccess, handleFilesChange]);
 
   const handleAreaClick = () => {
     fileInputRef.current?.click();

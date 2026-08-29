@@ -922,6 +922,35 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, map[string]bool{"success": true})
 			})
 
+			// POST /api/media/import-url
+			r.Post("/import-url", func(w http.ResponseWriter, r *http.Request) {
+				var req models.ImportMediaFromUrlRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid request body.", "")
+					return
+				}
+
+				if strings.TrimSpace(req.URL) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_URL", "URL must not be empty.", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+				req.RootPath = canonicalRoot
+
+				res, err := services.ImportMediaFromURL(r.Context(), canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "IMPORT_FAILED", err.Error(), req.URL)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, res)
+			})
+
 			// POST /api/media/delete
 			r.Post("/delete", func(w http.ResponseWriter, r *http.Request) {
 				var req models.DeleteMediaRequest

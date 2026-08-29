@@ -15,6 +15,7 @@ import {
   Eclipse,
   RotateCcw,
   Eye,
+  Loader2,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 
@@ -465,7 +466,13 @@ export function CanvasNodeComponent({
       ) : null}
 
       {/* Node Content */}
-      {node.type === "text" ? (
+      {node.loading || (!node.relativePath && node.type !== "text") ? (
+        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/90 border border-amber-500/40 rounded-2xl p-6 text-center shadow-2xl backdrop-blur-xl animate-pulse select-none">
+          <Loader2 className="w-8 h-8 text-amber-400 animate-spin mb-2.5" />
+          <span className="text-xs font-mono font-bold text-amber-300">Downloading Image...</span>
+          <span className="text-[10px] font-mono text-white/50 mt-1">Importing from web URL</span>
+        </div>
+      ) : node.type === "text" ? (
         <div
           className="rv-canvas-text-note"
           style={{

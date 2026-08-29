@@ -2,7 +2,11 @@ package routes
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -686,5 +690,39 @@ func TestBlenderBridgeEndpoints(t *testing.T) {
 	}
 }
 
+func TestImportMediaFromURLRoute(t *testing.T) {
+	r, tempDir := setupTestServer(t)
 
+	// Create test png data uri
+	img := image.NewRGBA(image.Rect(0, 0, 60, 40))
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	b64 := base64.StdEncoding.EncodeToString(buf.Bytes())
+	dataURI := fmt.Sprintf("data:image/png;base64,%s", b64)
 
+	customName := "route_test_img"
+	body, _ := json.Marshal(models.ImportMediaFromUrlRequest{
+		RootPath: tempDir,
+		URL:      dataURI,
+		FileName: &customName,
+		Tags:     []string{"test-tag"},
+	})
+
+	req := httptest.NewRequest("POST", "/api/media/import-url", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/media/import-url, got %d. Body: %s", w.Code, w.Body.String())
+	}
+
+	var res models.ImportMediaFromUrlResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatalf("Failed to parse response: %v", err)
+	}
+
+	if !res.Success || res.Width != 60 || res.Height != 40 {
+		t.Errorf("Unexpected response: %+v", res)
+	}
+}

@@ -683,11 +683,12 @@ function AppContent() {
         onClose={() => setCommandPaletteOpen(false)}
       />
 
-      {/* Global Drag & Drop Overlay */}
+      {/* Global Drag & Drop Overlay (disabled on Infinite Canvas so canvas drag-and-drop handles drops directly) */}
       {activeRootPath && (
         <GlobalDragOverlay
           rootPath={activeRootPath}
           libraryConfig={libraryConfig}
+          disabled={activeRoute.view === "CANVAS"}
           onImportSuccess={async () => {
             await scanQuery.refetch();
             configQuery.refetch();

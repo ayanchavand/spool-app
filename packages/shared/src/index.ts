@@ -421,6 +421,8 @@ export interface CanvasNode {
   invert?: boolean;
   /** Node opacity (0.1 to 1.0, default 1.0) */
   opacity?: number;
+  /** Transient loading/downloading state */
+  loading?: boolean;
 }
 
 export interface CanvasViewport {
@@ -1063,5 +1065,23 @@ export interface BlenderHeartbeatResponse {
   timestamp: number;
 }
 
+// ─── Web Media Import Types ──────────────────────────────────────────────────
 
+export interface ImportMediaFromUrlRequest {
+  rootPath: string;
+  url: string;
+  targetFolder?: string;
+  fileName?: string;
+  tags?: string[];
+}
 
+export interface ImportMediaFromUrlResponse {
+  success: boolean;
+  relativePath: string;
+  fileName: string;
+  mediaType: "image" | "gif" | "video" | string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  sourceUrl: string;
+}

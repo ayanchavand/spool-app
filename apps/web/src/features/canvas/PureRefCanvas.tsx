@@ -34,7 +34,10 @@ import {
   scanMedia,
   scanLibrary,
   uploadMediaFile,
+  importMediaFromUrl,
 } from "../../lib/api";
+import { extractMediaFromDataTransfer } from "../../utils/webMediaDrag";
+import { calculateStandardizedDimensions } from "../clip-feed/utils";
 import { useVaultNavigate } from "../../lib/router";
 import { CanvasNodeComponent } from "./CanvasNodeComponent";
 import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu";
@@ -60,6 +63,8 @@ export function PureRefCanvas({
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const [boards, setBoards] = useState<CanvasBoardInfo[]>([]);
   const [currentBoard, setCurrentBoard] = useState<CanvasBoard | null>(null);
+  const currentBoardRef = useRef<CanvasBoard | null>(currentBoard);
+  currentBoardRef.current = currentBoard;
   const [internalMediaItems, setInternalMediaItems] = useState<ScannedMediaItem[]>([]);
   const [internalVideos, setInternalVideos] = useState<ScannedVideo[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -171,31 +176,37 @@ export function PureRefCanvas({
   // Commit Viewport Changes to Board & Server
   const commitViewport = useCallback(
     (finalViewport: CanvasViewport) => {
-      if (!currentBoard) return;
-      const updatedBoard: CanvasBoard = {
-        ...currentBoard,
-        viewport: finalViewport,
-      };
-      setCurrentBoard(updatedBoard);
-      triggerAutoSave(updatedBoard);
+      setCurrentBoard((prev) => {
+        if (!prev) return prev;
+        const updatedBoard: CanvasBoard = {
+          ...prev,
+          viewport: finalViewport,
+        };
+        currentBoardRef.current = updatedBoard;
+        triggerAutoSave(updatedBoard);
+        return updatedBoard;
+      });
     },
-    [currentBoard, triggerAutoSave]
+    [triggerAutoSave]
   );
 
   // Update Board Nodes
   const updateNodes = useCallback(
     (updater: (prevNodes: CanvasNode[]) => CanvasNode[]) => {
-      if (!currentBoard) return;
-      const newNodes = updater(currentBoard.nodes);
-      const updatedBoard: CanvasBoard = {
-        ...currentBoard,
-        nodes: newNodes,
-        viewport: viewportRef.current,
-      };
-      setCurrentBoard(updatedBoard);
-      triggerAutoSave(updatedBoard);
+      setCurrentBoard((prev) => {
+        if (!prev) return prev;
+        const newNodes = updater(prev.nodes || []);
+        const updatedBoard: CanvasBoard = {
+          ...prev,
+          nodes: newNodes,
+          viewport: viewportRef.current,
+        };
+        currentBoardRef.current = updatedBoard;
+        triggerAutoSave(updatedBoard);
+        return updatedBoard;
+      });
     },
-    [currentBoard, triggerAutoSave]
+    [triggerAutoSave]
   );
 
   // Selection & Grouping State
@@ -705,6 +716,84 @@ export function PureRefCanvas({
     []
   );
 
+  // Refresh media drawer when new items are added
+  const refreshMediaLibrary = useCallback(() => {
+    if (libraryRoot) {
+      scanMedia(libraryRoot)
+        .then((res) => setInternalMediaItems(res.items || []))
+        .catch(() => {});
+      scanLibrary(libraryRoot)
+        .then((res) => setInternalVideos(res.videos || []))
+        .catch(() => {});
+    }
+  }, [libraryRoot]);
+
+  // Standardized helper to create canvas media node identically to ClipDrawer drops
+  const createStandardMediaNode = useCallback(
+    (params: {
+      id?: string;
+      type: "image" | "video";
+      relativePath: string;
+      worldPos: { x: number; y: number };
+      width?: number;
+      height?: number;
+      offsetIndex?: number;
+      existingNodes?: CanvasNode[];
+    }): CanvasNode => {
+      const dim = calculateStandardizedDimensions(params.width, params.height, 720);
+      const baseNodes = params.existingNodes || currentBoardRef.current?.nodes || [];
+      const maxZ =
+        Math.max(0, ...(baseNodes.map((n) => n.zIndex) || [0])) +
+        1 +
+        (params.offsetIndex || 0);
+
+      return {
+        id: params.id || `node-${Date.now()}-${params.offsetIndex || 0}`,
+        type: params.type,
+        relativePath: params.relativePath,
+        x: params.worldPos.x + (params.offsetIndex || 0) * 20,
+        y: params.worldPos.y + (params.offsetIndex || 0) * 20,
+        width: dim.width,
+        height: dim.height,
+        zIndex: maxZ,
+      };
+    },
+    []
+  );
+
+  // Helper to extract dimensions from local file
+  const getLocalMediaDimensions = useCallback((file: File): Promise<{ width: number; height: number }> => {
+    return new Promise((resolve) => {
+      if (file.type.startsWith("image/")) {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: img.naturalWidth || 720, height: img.naturalHeight || 405 });
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: 720, height: 405 });
+        };
+        img.src = objectUrl;
+      } else if (file.type.startsWith("video/")) {
+        const video = document.createElement("video");
+        const objectUrl = URL.createObjectURL(file);
+        video.onloadedmetadata = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: video.videoWidth || 720, height: video.videoHeight || 405 });
+        };
+        video.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: 720, height: 405 });
+        };
+        video.src = objectUrl;
+      } else {
+        resolve({ width: 720, height: 405 });
+      }
+    });
+  }, []);
+
   // Handle Canvas Drag and Drop
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -717,14 +806,17 @@ export function PureRefCanvas({
     e.stopPropagation();
     const worldPos = screenToWorld(e.clientX, e.clientY);
 
+    const extracted = extractMediaFromDataTransfer(e.dataTransfer);
+
     // Case 1: Dropped files from OS Desktop / File Explorer
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const droppedFiles = Array.from(e.dataTransfer.files);
+    if (extracted.type === "files" && extracted.files.length > 0) {
+      const droppedFiles = extracted.files;
       for (let i = 0; i < droppedFiles.length; i++) {
         const file = droppedFiles[i];
         if (!file) continue;
         const fileName = file.name;
         try {
+          // 1. Import file normally to library
           await uploadMediaFile(libraryRoot, fileName, file);
           const isVideo =
             file.type.startsWith("video/") ||
@@ -732,58 +824,127 @@ export function PureRefCanvas({
             fileName.endsWith(".webm") ||
             fileName.endsWith(".mov");
           const relativePath = isVideo
-            ? `media/videos/${fileName}`
-            : `media/images/${fileName}`;
+            ? `refvault_media/videos/${fileName}`
+            : `refvault_media/images/${fileName}`;
 
-          const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1 + i;
-          const newNode: CanvasNode = {
-            id: `node-${Date.now()}-${i}`,
-            type: isVideo ? "video" : "image",
-            relativePath,
-            x: worldPos.x + i * 20,
-            y: worldPos.y + i * 20,
-            width: 640,
-            height: 420,
-            zIndex: maxZ,
-          };
-          updateNodes((prev) => [...prev, newNode]);
-          setSelectedNodeIds([newNode.id]);
+          // Extract natural dimensions
+          const dims = await getLocalMediaDimensions(file);
+
+          // 2. Trigger standardized instantiation like items dragged from the media bar
+          updateNodes((prevNodes) => {
+            const newNode = createStandardMediaNode({
+              type: isVideo ? "video" : "image",
+              relativePath,
+              worldPos,
+              width: dims.width,
+              height: dims.height,
+              offsetIndex: i,
+              existingNodes: prevNodes,
+            });
+            return [...prevNodes, newNode];
+          });
+
           onToast?.(`Uploaded and added ${fileName} to canvas!`, "success");
         } catch (err: any) {
           onToast?.(`Failed to upload file ${fileName}`, "error");
         }
       }
+      refreshMediaLibrary();
       return;
     }
 
-    // Case 2: Dropped clip item from ClipDrawer carousel
-    try {
-      const rawJson =
-        e.dataTransfer.getData("application/json") ||
-        e.dataTransfer.getData("text/plain");
+    // Case 2: Dropped clip item from ClipDrawer carousel or internal drag
+    if (extracted.type === "internal" && extracted.internalPayload?.relativePath) {
+      const payload = extracted.internalPayload;
+      let createdId = "";
+      updateNodes((prevNodes) => {
+        const newNode = createStandardMediaNode({
+          type: payload.type || "image",
+          relativePath: payload.relativePath,
+          worldPos,
+          width: payload.width,
+          height: payload.height,
+          existingNodes: prevNodes,
+        });
+        createdId = newNode.id;
+        return [...prevNodes, newNode];
+      });
 
-      if (rawJson) {
-        const payload: DragMediaPayload = JSON.parse(rawJson);
-        if (payload.relativePath) {
-          const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
-          const newNode: CanvasNode = {
-            id: `node-${Date.now()}`,
-            type: payload.type,
-            relativePath: payload.relativePath,
-            x: worldPos.x,
-            y: worldPos.y,
-            width: payload.width || 640,
-            height: payload.height || 420,
+      if (createdId) setSelectedNodeId(createdId);
+      onToast?.("Added reference clip to canvas!", "success");
+      return;
+    }
+
+    // Case 3: Dropped image / link from external website
+    if (extracted.type === "web-urls" && extracted.urls.length > 0) {
+      const urlsToImport = extracted.urls.slice(0, 10);
+      for (let i = 0; i < urlsToImport.length; i++) {
+        const targetUrl = urlsToImport[i];
+        if (!targetUrl) continue;
+
+        const tempNodeId = `node-web-${Date.now()}-${i}`;
+
+        // 1. Place optimistic loading node on canvas
+        updateNodes((prevNodes) => {
+          const maxZ = Math.max(0, ...prevNodes.map((n) => n.zIndex)) + 1 + i;
+          const loadingNode: CanvasNode = {
+            id: tempNodeId,
+            type: "image",
+            relativePath: "",
+            x: worldPos.x + i * 20,
+            y: worldPos.y + i * 20,
+            width: 480,
+            height: 360,
             zIndex: maxZ,
+            loading: true,
           };
+          return [...prevNodes, loadingNode];
+        });
+        setSelectedNodeIds([tempNodeId]);
+        onToast?.("📥 Downloading image from web...", "info");
 
-          updateNodes((prev) => [...prev, newNode]);
-          setSelectedNodeId(newNode.id);
-          onToast?.("Added reference clip to canvas!", "success");
+        try {
+          // 2. First import the image normally into the vault library
+          const res = await importMediaFromUrl({
+            rootPath: libraryRoot,
+            url: targetUrl,
+            fileName: extracted.suggestedName,
+            tags: ["web-import"],
+          });
+
+          // 3. Trigger standardized instantiation like items dragged from the media bar
+          updateNodes((prevNodes) => {
+            const standardizedNode = createStandardMediaNode({
+              id: tempNodeId,
+              type: res.mediaType === "video" ? "video" : "image",
+              relativePath: res.relativePath,
+              worldPos,
+              width: res.width,
+              height: res.height,
+              offsetIndex: i,
+              existingNodes: prevNodes,
+            });
+
+            const exists = prevNodes.some((n) => n.id === tempNodeId);
+            if (exists) {
+              return prevNodes.map((n) => (n.id === tempNodeId ? standardizedNode : n));
+            } else {
+              return [...prevNodes, standardizedNode];
+            }
+          });
+
+          setSelectedNodeIds([tempNodeId]);
+          onToast?.(`✨ Added web image "${res.fileName}" to canvas!`, "success");
+        } catch (err: any) {
+          updateNodes((prevNodes) => prevNodes.filter((n) => n.id !== tempNodeId));
+          onToast?.(
+            `Failed to download image from web: ${err instanceof Error ? err.message : String(err)}`,
+            "error"
+          );
         }
       }
-    } catch (err) {
-      // Ignore invalid drag payload
+      refreshMediaLibrary();
+      return;
     }
   };
 

@@ -854,5 +854,23 @@ type BlenderHeartbeatResponse struct {
 	Timestamp int64 `json:"timestamp"`
 }
 
+// ─── Web Media Import Types ──────────────────────────────────────────────────
 
+type ImportMediaFromUrlRequest struct {
+	RootPath     string   `json:"rootPath"`
+	URL          string   `json:"url"`
+	TargetFolder *string  `json:"targetFolder,omitempty"`
+	FileName     *string  `json:"fileName,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+}
 
+type ImportMediaFromUrlResponse struct {
+	Success      bool    `json:"success"`
+	RelativePath string  `json:"relativePath"`
+	FileName     string  `json:"fileName"`
+	MediaType    string  `json:"mediaType"`
+	Width        int     `json:"width,omitempty"`
+	Height       int     `json:"height,omitempty"`
+	AspectRatio  float64 `json:"aspectRatio,omitempty"`
+	SourceURL    string  `json:"sourceUrl"`
+}

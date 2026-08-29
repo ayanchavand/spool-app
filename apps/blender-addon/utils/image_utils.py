@@ -32,8 +32,7 @@ def import_as_empty_image(filepath: str, name: str = "RefVault_RefImage", scale:
         empty_obj.image_user.frame_duration = 100000
         empty_obj.image_user.frame_start = 1
 
-    aspect = get_image_aspect_ratio(img)
-    empty_obj.scale = (aspect, 1.0, 1.0)
+    empty_obj.scale = (1.0, 1.0, 1.0)
     
     # Safe collection linking
     scene = bpy.context.scene if (bpy.context and bpy.context.scene) else (bpy.data.scenes[0] if bpy.data.scenes else None)
@@ -53,14 +52,18 @@ def import_as_empty_image(filepath: str, name: str = "RefVault_RefImage", scale:
             pass
     
     # Align rotation to active 3D Viewport view if available
+    aligned_view = False
     if bpy.context and bpy.context.screen:
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
                 rv3d = getattr(area.spaces.active, "region_3d", None)
                 if rv3d:
                     empty_obj.rotation_euler = rv3d.view_rotation.to_euler()
+                    aligned_view = True
                 area.tag_redraw()
                 break
+    if not aligned_view:
+        empty_obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
             
     return empty_obj
 
@@ -73,8 +76,12 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
     is_video = ext in (".mp4", ".mkv", ".mov", ".avi", ".webm")
     
     aspect = get_image_aspect_ratio(img)
-    width = scale * aspect
-    height = scale
+    if aspect >= 1.0:
+        width = scale
+        height = scale / aspect
+    else:
+        height = scale
+        width = scale * aspect
     
     mesh = bpy.data.meshes.new(name=f"{name}_Mesh")
     
@@ -117,6 +124,20 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
             bpy.context.view_layer.objects.active = obj
         except Exception:
             pass
+
+    # Align rotation to active 3D Viewport view if available
+    aligned_view = False
+    if bpy.context and bpy.context.screen:
+        for area in bpy.context.screen.areas:
+            if area.type == 'VIEW_3D':
+                rv3d = getattr(area.spaces.active, "region_3d", None)
+                if rv3d:
+                    obj.rotation_euler = rv3d.view_rotation.to_euler()
+                    aligned_view = True
+                area.tag_redraw()
+                break
+    if not aligned_view:
+        obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
     
     mat = bpy.data.materials.new(name=f"{name}_Mat")
     mat.use_nodes = True

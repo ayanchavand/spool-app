@@ -228,9 +228,9 @@ export function PureRefCanvas({
           return [...prev, nodeId];
         }
 
-        const clickedNode = currentBoard?.nodes.find((n) => n.id === nodeId);
+        const clickedNode = currentBoardRef.current?.nodes.find((n) => n.id === nodeId);
         if (clickedNode?.groupId) {
-          const groupNodeIds = (currentBoard?.nodes || [])
+          const groupNodeIds = (currentBoardRef.current?.nodes || [])
             .filter((n) => n.groupId === clickedNode.groupId)
             .map((n) => n.id);
           return Array.from(new Set([nodeId, ...groupNodeIds]));
@@ -238,8 +238,30 @@ export function PureRefCanvas({
 
         return [nodeId];
       });
+
+      // Bring selected node(s) to the top of the canvas
+      updateNodes((prevNodes) => {
+        const targetIds = new Set<string>([nodeId]);
+        const clickedNode = prevNodes.find((n) => n.id === nodeId);
+        if (clickedNode?.groupId) {
+          prevNodes
+            .filter((n) => n.groupId === clickedNode.groupId)
+            .forEach((n) => targetIds.add(n.id));
+        }
+
+        const maxZ = Math.max(0, ...prevNodes.map((n) => n.zIndex || 0));
+        let offset = 1;
+        return prevNodes.map((n) => {
+          if (targetIds.has(n.id)) {
+            const newZ = maxZ + offset;
+            offset++;
+            return { ...n, zIndex: newZ };
+          }
+          return n;
+        });
+      });
     },
-    [currentBoard]
+    [updateNodes]
   );
 
   // Grouping Actions
@@ -662,6 +684,22 @@ export function PureRefCanvas({
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {}
+
+      if (selectedNodeIds.length > 0) {
+        updateNodes((prevNodes) => {
+          const targetIds = new Set(selectedNodeIds);
+          const maxZ = Math.max(0, ...prevNodes.map((n) => n.zIndex || 0));
+          let offset = 1;
+          return prevNodes.map((n) => {
+            if (targetIds.has(n.id)) {
+              const newZ = maxZ + offset;
+              offset++;
+              return { ...n, zIndex: newZ };
+            }
+            return n;
+          });
+        });
+      }
     }
   };
 
@@ -1036,6 +1074,47 @@ export function PureRefCanvas({
     }
   };
 
+  // Delete Current Board
+  const handleDeleteCurrentBoard = async () => {
+    if (!currentBoard) return;
+
+    const boardName = currentBoard.name || "Untitled Board";
+    const isLastBoard = boards.length <= 1;
+
+    const message = isLastBoard
+      ? `Are you sure you want to delete moodboard "${boardName}"?\n\nThis is the only moodboard. A new blank board will be created in its place.`
+      : `Are you sure you want to delete moodboard "${boardName}"?\n\nAll references and notes on this board will be permanently deleted. This cannot be undone.`;
+
+    if (!window.confirm(message)) {
+      return;
+    }
+
+    try {
+      await deleteBoard(libraryRoot, currentBoard.id);
+      onToast?.(`Deleted board "${boardName}"`, "success");
+
+      if (isLastBoard) {
+        // Create a new default board
+        const defaultBoard: CanvasBoard = {
+          id: `board_${Date.now()}`,
+          name: "Main Board",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          viewport: { x: 0, y: 0, zoom: 1.0 },
+          nodes: [],
+        };
+        await saveBoard(libraryRoot, defaultBoard);
+        await loadBoardData(defaultBoard.id);
+      } else {
+        const remaining = boards.filter((b) => b.id !== currentBoard.id);
+        const nextTarget = remaining[0]?.id;
+        await loadBoardData(nextTarget);
+      }
+    } catch (err: any) {
+      onToast?.(err.message || "Failed to delete board.", "error");
+    }
+  };
+
   // Clear Board
   const handleClearBoard = () => {
     if (window.confirm("Are you sure you want to clear all elements from this board?")) {
@@ -1069,6 +1148,14 @@ export function PureRefCanvas({
             onClick={handleCreateNewBoard}
           >
             <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm rv-danger-hover"
+            title={`Delete board "${currentBoard?.name || "current"}"`}
+            onClick={handleDeleteCurrentBoard}
+          >
+            <Trash2 size={13} />
           </button>
         </div>
 
@@ -1342,6 +1429,7 @@ export function PureRefCanvas({
           commitViewport(resetV);
         }}
         onClearBoard={handleClearBoard}
+        onDeleteBoard={handleDeleteCurrentBoard}
         onDeleteNode={(id) => handleDeleteNode(id)}
         onToggleLockNode={handleToggleLockNode}
         onBringToFront={handleBringToFront}

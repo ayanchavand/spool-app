@@ -709,6 +709,19 @@ type BatchMoveMediaResponse struct {
 	MovedItems []BatchMoveMediaItemResult `json:"movedItems"`
 }
 
+type MoveMediaToProjectRequest struct {
+	SourceRootPath     string   `json:"sourceRootPath"`
+	TargetProjectPath  string   `json:"targetProjectPath"`
+	MediaRelativePaths []string `json:"mediaRelativePaths"`
+	TargetFolder       string   `json:"targetFolder,omitempty"`
+}
+
+type MoveMediaToProjectResponse struct {
+	Success    bool     `json:"success"`
+	MovedCount int      `json:"movedCount"`
+	MovedItems []string `json:"movedItems"`
+}
+
 type BatchDeleteMediaRequest struct {
 	RootPath           string   `json:"rootPath"`
 	MediaRelativePaths []string `json:"mediaRelativePaths"`

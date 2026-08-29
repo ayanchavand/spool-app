@@ -1,4 +1,4 @@
-import { FolderInput, Trash2, CheckSquare, Square, X } from "lucide-react";
+import { FolderInput, Trash2, CheckSquare, Square, X, ArrowRightLeft } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
@@ -6,6 +6,7 @@ interface BatchActionBarProps {
   selectedCount: number;
   totalCount: number;
   onMoveClick: () => void;
+  onMoveToProjectClick?: () => void;
   onDeleteClick: () => void;
   onSendToBlenderClick?: () => void;
   onSelectAll: () => void;
@@ -17,6 +18,7 @@ export function BatchActionBar({
   selectedCount,
   totalCount,
   onMoveClick,
+  onMoveToProjectClick,
   onDeleteClick,
   onSendToBlenderClick,
   onSelectAll,
@@ -59,6 +61,18 @@ export function BatchActionBar({
             <FolderInput size={13} />
             <span>Move to Folder…</span>
           </Button>
+
+          {onMoveToProjectClick && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={onMoveToProjectClick}
+              className="flex items-center gap-1.5 text-xs bg-[var(--surface-3)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] border border-[var(--border-default)]"
+            >
+              <ArrowRightLeft size={13} />
+              <span>Move to Project…</span>
+            </Button>
+          )}
 
           <Button
             size="sm"

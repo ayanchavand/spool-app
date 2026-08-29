@@ -328,6 +328,12 @@ button, input, textarea, select {
   color: var(--accent-hover);
 }
 
+.rv-danger-hover:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.15);
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #f43f5e;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    INPUTS & TEXTAREAS (.rv-input, .rv-textarea)
    ═══════════════════════════════════════════════════════════════════════════ */

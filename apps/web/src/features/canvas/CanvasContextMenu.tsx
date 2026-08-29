@@ -35,6 +35,7 @@ export interface CanvasContextMenuProps {
   onAddTextNode: (canvasX: number, canvasY: number) => void;
   onResetView: () => void;
   onClearBoard: () => void;
+  onDeleteBoard?: () => void;
   onDeleteNode: (nodeId: string) => void;
   onToggleLockNode: (nodeId: string) => void;
   onBringToFront: (nodeId: string) => void;
@@ -68,6 +69,7 @@ export function CanvasContextMenu({
   onAddTextNode,
   onResetView,
   onClearBoard,
+  onDeleteBoard,
   onDeleteNode,
   onToggleLockNode,
   onBringToFront,
@@ -356,6 +358,19 @@ export function CanvasContextMenu({
           >
             <Trash2 size={14} /> Clear Canvas
           </button>
+
+          {onDeleteBoard && (
+            <button
+              type="button"
+              className="rv-context-menu-item rv-context-menu-danger"
+              onClick={() => {
+                onDeleteBoard();
+                onClose();
+              }}
+            >
+              <Trash2 size={14} /> Delete Moodboard
+            </button>
+          )}
         </>
       )}
     </div>,

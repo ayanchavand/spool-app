@@ -852,6 +852,19 @@ export interface BatchMoveMediaResponse {
   movedItems: BatchMoveMediaItemResult[];
 }
 
+export interface MoveMediaToProjectRequest {
+  sourceRootPath: string;
+  targetProjectPath: string;
+  mediaRelativePaths: string[];
+  targetFolder?: string;
+}
+
+export interface MoveMediaToProjectResponse {
+  success: boolean;
+  movedCount: number;
+  movedItems: string[];
+}
+
 export interface BatchDeleteMediaRequest {
   rootPath: string;
   mediaRelativePaths: string[];

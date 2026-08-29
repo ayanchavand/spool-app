@@ -19,6 +19,7 @@ interface MediaCardProps {
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
   onClickItem: (item: OrganizerMediaItem) => void;
   onMoveSingle: (item: OrganizerMediaItem) => void;
+  onMoveToProjectSingle?: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
   onSendToBlender?: (item: OrganizerMediaItem) => void;
   selectedPaths: string[];
@@ -38,6 +39,7 @@ export function MediaCard({
   onToggleSelect,
   onClickItem,
   onMoveSingle,
+  onMoveToProjectSingle,
   onDeleteSingle,
   onSendToBlender,
   selectedPaths,
@@ -161,7 +163,7 @@ export function MediaCard({
             {showMenu && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
-                <div className="absolute right-0 bottom-full mb-1 w-40 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
+                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
                   {onSendToBlender && (
                     <button
                       type="button"
@@ -186,8 +188,22 @@ export function MediaCard({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                   >
                     <FolderInput size={12} className="text-amber-400" />
-                    <span>Move…</span>
+                    <span>Move to Folder…</span>
                   </button>
+                  {onMoveToProjectSingle && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onMoveToProjectSingle(item);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+                    >
+                      <FolderInput size={12} className="text-sky-400" />
+                      <span>Move to Project…</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {

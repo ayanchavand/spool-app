@@ -73,6 +73,8 @@ import type {
   DeleteMediaFolderResponse,
   BatchMoveMediaRequest,
   BatchMoveMediaResponse,
+  MoveMediaToProjectRequest,
+  MoveMediaToProjectResponse,
   BatchDeleteMediaRequest,
   BatchDeleteMediaResponse,
   CleanOrphansRequest,
@@ -956,6 +958,22 @@ export async function batchMoveMedia(
   return payload as BatchMoveMediaResponse;
 }
 
+export async function moveMediaToProject(
+  request: MoveMediaToProjectRequest
+): Promise<MoveMediaToProjectResponse> {
+  const response = await fetch("/api/media/move-to-project", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to move media to project.");
+  }
+  return payload as MoveMediaToProjectResponse;
+}
+
 export async function batchDeleteMedia(
   request: BatchDeleteMediaRequest
 ): Promise<BatchDeleteMediaResponse> {
@@ -1089,6 +1107,8 @@ export async function clearBlenderQueue(): Promise<{ success: boolean }> {
   }
   return payload as { success: boolean };
 }
+
+export type { ProjectInfo };
 
 
 

@@ -6,6 +6,7 @@ import {
   renameMediaFolder,
   deleteMediaFolder,
   batchMoveMedia,
+  moveMediaToProject,
   batchDeleteMedia,
   cleanOrphanMedia,
   deleteMedia,
@@ -42,6 +43,7 @@ import { FolderTree } from "./FolderTree";
 import { MediaCard } from "./MediaCard";
 import { MediaRow } from "./MediaRow";
 import { MoveToFolderModal } from "./MoveToFolderModal";
+import { MoveToProjectModal } from "./MoveToProjectModal";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import { BatchActionBar } from "./BatchActionBar";
 import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
@@ -121,6 +123,9 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   // ─── Modals State ──────────────────────────────────────────────────────────
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [itemsToMove, setItemsToMove] = useState<OrganizerMediaItem[]>([]);
+
+  const [showMoveToProjectModal, setShowMoveToProjectModal] = useState(false);
+  const [itemsToMoveToProject, setItemsToMoveToProject] = useState<OrganizerMediaItem[]>([]);
 
   const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<MediaFolderNode | null>(null);
@@ -351,6 +356,47 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const handleMoveSingle = (item: OrganizerMediaItem) => {
     setItemsToMove([item]);
     setShowMoveModal(true);
+  };
+
+  const handleMoveToProjectBatch = () => {
+    if (selectedItems.length === 0) return;
+    setItemsToMoveToProject(selectedItems);
+    setShowMoveToProjectModal(true);
+  };
+
+  const handleMoveToProjectSingle = (item: OrganizerMediaItem) => {
+    setItemsToMoveToProject([item]);
+    setShowMoveToProjectModal(true);
+  };
+
+  const handleConfirmMoveToProject = async (targetProjectPath: string, targetFolder?: string) => {
+    const pathsToMove = itemsToMoveToProject.map((i) => i.relativePath);
+    if (pathsToMove.length === 0) return;
+
+    try {
+      const res = await moveMediaToProject({
+        sourceRootPath: rootPath,
+        targetProjectPath,
+        mediaRelativePaths: pathsToMove,
+        targetFolder,
+      });
+
+      showToast({
+        type: "success",
+        title: "Media Moved to Project",
+        message: `Successfully transferred ${res.movedCount} item${res.movedCount === 1 ? "" : "s"} to destination project.`,
+      });
+
+      setSelectedIds(new Set());
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Project Move Failed",
+        message: err instanceof Error ? err.message : "Failed to move media to project.",
+      });
+    }
   };
 
   const handleConfirmMove = async (targetCategory: string) => {
@@ -828,6 +874,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
                     onToggleSelect={handleToggleSelect}
                     onClickItem={handlePreviewItem}
                     onMoveSingle={handleMoveSingle}
+                    onMoveToProjectSingle={handleMoveToProjectSingle}
                     onDeleteSingle={handleDeleteSingle}
                     onSendToBlender={(item) =>
                       sendToBlenderWorkspace({
@@ -851,6 +898,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
                     onToggleSelect={handleToggleSelect}
                     onClickItem={handlePreviewItem}
                     onMoveSingle={handleMoveSingle}
+                    onMoveToProjectSingle={handleMoveToProjectSingle}
                     onDeleteSingle={handleDeleteSingle}
                     onSendToBlender={(item) =>
                       sendToBlenderWorkspace({
@@ -874,6 +922,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         selectedCount={selectedIds.size}
         totalCount={filteredItems.length}
         onMoveClick={handleMoveBatch}
+        onMoveToProjectClick={handleMoveToProjectBatch}
         onDeleteClick={handleDeleteBatch}
         onSendToBlenderClick={() => {
           const selectedItems = mediaItems.filter((i) => selectedIds.has(i.id));
@@ -899,6 +948,15 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         folders={folders}
         selectedCount={itemsToMove.length}
         onConfirmMove={handleConfirmMove}
+      />
+
+      {/* ── Move To Project Modal ────────────────────────────────────────────── */}
+      <MoveToProjectModal
+        isOpen={showMoveToProjectModal}
+        onClose={() => setShowMoveToProjectModal(false)}
+        currentRootPath={rootPath}
+        selectedCount={itemsToMoveToProject.length}
+        onConfirmMove={handleConfirmMoveToProject}
       />
 
       {/* ── Delete Folder Dialog ─────────────────────────────────────────────── */}

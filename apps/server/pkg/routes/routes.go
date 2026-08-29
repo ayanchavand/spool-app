@@ -1397,6 +1397,39 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				})
 			})
 
+			// POST /api/media/move-to-project
+			r.Post("/move-to-project", func(w http.ResponseWriter, r *http.Request) {
+				var req models.MoveMediaToProjectRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				srcRoot, apiErr, status := resolveAndValidateLibraryRoot(req.SourceRootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.SourceRootPath)
+					return
+				}
+				tgtRoot, apiErr2, status2 := resolveAndValidateLibraryRoot(req.TargetProjectPath)
+				if apiErr2 != nil {
+					sendError(w, status2, apiErr2.Error, apiErr2.Message, req.TargetProjectPath)
+					return
+				}
+				req.SourceRootPath = srcRoot
+				req.TargetProjectPath = tgtRoot
+
+				movedCount, movedItems, err := services.MoveMediaToProject(req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "MOVE_TO_PROJECT_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.MoveMediaToProjectResponse{
+					Success:    true,
+					MovedCount: movedCount,
+					MovedItems: movedItems,
+				})
+			})
+
 			// POST /api/media/batch-delete
 			r.Post("/batch-delete", func(w http.ResponseWriter, r *http.Request) {
 				var req models.BatchDeleteMediaRequest

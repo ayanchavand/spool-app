@@ -18,6 +18,7 @@ interface MediaRowProps {
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
   onClickItem: (item: OrganizerMediaItem) => void;
   onMoveSingle: (item: OrganizerMediaItem) => void;
+  onMoveToProjectSingle?: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
   onSendToBlender?: (item: OrganizerMediaItem) => void;
   selectedPaths: string[];
@@ -37,6 +38,7 @@ export function MediaRow({
   onToggleSelect,
   onClickItem,
   onMoveSingle,
+  onMoveToProjectSingle,
   onDeleteSingle,
   onSendToBlender,
   selectedPaths,
@@ -160,7 +162,7 @@ export function MediaRow({
           </button>
           <button
             type="button"
-            title="Move file"
+            title="Move to Folder"
             onClick={(e) => {
               e.stopPropagation();
               onMoveSingle(item);
@@ -169,6 +171,19 @@ export function MediaRow({
           >
             <FolderInput size={13} />
           </button>
+          {onMoveToProjectSingle && (
+            <button
+              type="button"
+              title="Move to Project"
+              onClick={(e) => {
+                e.stopPropagation();
+                onMoveToProjectSingle(item);
+              }}
+              className="p-1 hover:bg-white/10 rounded text-sky-400 hover:text-sky-300 transition-colors"
+            >
+              <FolderInput size={13} className="rotate-90" />
+            </button>
+          )}
           <button
             type="button"
             title="Delete file"

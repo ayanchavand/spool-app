@@ -259,7 +259,7 @@ export function CanvasNodeComponent({
         top: `${localPos.y}px`,
         width: `${localPos.width}px`,
         height: `${localPos.height}px`,
-        zIndex: node.zIndex,
+        zIndex: isSelected ? 10000 + (node.zIndex || 0) : (node.zIndex || 0),
         transform: node.rotation ? `rotate(${node.rotation}deg)` : undefined,
       }}
       onPointerDown={handlePointerDownMove}

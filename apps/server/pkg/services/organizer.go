@@ -569,6 +569,168 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 	return movedCount, results, nil
 }
 
+// MoveMediaToProject moves a list of media relative paths from sourceRootPath project to targetProjectPath project.
+// Transfers media files and companion censored files (plus sidecars), registers them in target project's DB,
+// and deletes them from source project's DB and disk.
+func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, error) {
+	srcRoot := filepath.Clean(req.SourceRootPath)
+	tgtRoot := filepath.Clean(req.TargetProjectPath)
+
+	if srcRoot == "" || tgtRoot == "" {
+		return 0, nil, fmt.Errorf("source and target project paths cannot be empty")
+	}
+	if srcRoot == tgtRoot {
+		return 0, nil, fmt.Errorf("source and target projects must be different")
+	}
+
+	srcMBase := GetMediaBaseDir(srcRoot)
+	tgtMBase := GetMediaBaseDir(tgtRoot)
+
+	srcDb, _ := db.GetVaultDb(srcRoot)
+	tgtDb, _ := db.GetVaultDb(tgtRoot)
+
+	targetFolderClean := strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(req.TargetFolder), "refvault_media/"), "refVault_Media/")
+	targetFolderClean = strings.Trim(targetFolderClean, "/")
+
+	movedCount := 0
+	var movedItems []string
+	visitedOriginals := make(map[string]bool)
+
+	for _, srcRel := range req.MediaRelativePaths {
+		origRel := GetOriginalMediaPath(srcRel)
+		if visitedOriginals[origRel] {
+			continue
+		}
+		visitedOriginals[origRel] = true
+
+		origAbs := filepath.Join(srcRoot, origRel)
+		censoredRel := GetCensoredOutputPath(origRel)
+		censoredAbs := filepath.Join(srcRoot, censoredRel)
+
+		origExists := false
+		if info, err := os.Stat(origAbs); err == nil && !info.IsDir() {
+			origExists = true
+		}
+		censoredExists := false
+		if info, err := os.Stat(censoredAbs); err == nil && !info.IsDir() {
+			censoredExists = true
+		}
+
+		if !origExists && !censoredExists {
+			continue
+		}
+
+		if origExists && !isContainedStrict(srcMBase, origAbs) {
+			continue
+		}
+		if censoredExists && !isContainedStrict(srcMBase, censoredAbs) {
+			continue
+		}
+
+		filename := filepath.Base(origAbs)
+		ext := strings.ToLower(filepath.Ext(filename))
+		expectedSubfolder := "images"
+		if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
+			expectedSubfolder = "videos"
+		} else if ext == ".gif" {
+			expectedSubfolder = "gifs"
+		}
+
+		targetRelDir := targetFolderClean
+		if targetRelDir == "" {
+			targetRelDir = expectedSubfolder
+		} else if !strings.HasPrefix(targetRelDir, expectedSubfolder) {
+			targetRelDir = filepath.Join(expectedSubfolder, targetRelDir)
+		}
+
+		destDir := filepath.Join(tgtMBase, targetRelDir)
+		_ = os.MkdirAll(destDir, 0755)
+
+		destOrigPath := GetUniqueDestPath(destDir, filename, origAbs)
+		destCensoredPath := GetCensoredOutputPath(destOrigPath)
+
+		// 1. Move original media file and its sidecar
+		if origExists {
+			if err := os.Rename(origAbs, destOrigPath); err != nil {
+				if err := CopyFile(origAbs, destOrigPath); err == nil {
+					_ = os.Remove(origAbs)
+				}
+			}
+			origSidecar := GetSidecarPath(origAbs)
+			destSidecar := GetSidecarPath(destOrigPath)
+			if _, err := os.Stat(origSidecar); err == nil {
+				_ = os.MkdirAll(filepath.Dir(destSidecar), 0755)
+				if err := os.Rename(origSidecar, destSidecar); err != nil {
+					if err := CopyFile(origSidecar, destSidecar); err == nil {
+						_ = os.Remove(origSidecar)
+					}
+				}
+			}
+		}
+
+		// 2. Move companion censored file if it exists
+		if censoredExists {
+			if err := os.Rename(censoredAbs, destCensoredPath); err != nil {
+				if err := CopyFile(censoredAbs, destCensoredPath); err == nil {
+					_ = os.Remove(censoredAbs)
+				}
+			}
+			PurgeCensoredSidecar(censoredAbs)
+			PurgeCensoredSidecar(destCensoredPath)
+		}
+
+		// 3. Delete from source SQLite database
+		if srcDb != nil {
+			srcDb.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path = ?",
+				filepath.ToSlash(origRel),
+				filepath.ToSlash(censoredRel),
+			)
+		}
+
+		// 4. Insert into target SQLite database
+		relNewOrig, _ := filepath.Rel(tgtRoot, destOrigPath)
+		forwardRelNewOrig := filepath.ToSlash(relNewOrig)
+		tags := ExtractTagsFromPath(forwardRelNewOrig)
+		tagsBytes, _ := json.Marshal(tags)
+		mType := inferMediaType(filename)
+
+		if tgtDb != nil && origExists {
+			if info, err := os.Stat(destOrigPath); err == nil {
+				tgtDb.Exec(`
+					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
+					VALUES (?, ?, ?, ?, ?)
+					ON CONFLICT(relative_path) DO UPDATE SET
+						type = excluded.type,
+						size_bytes = excluded.size_bytes,
+						tags_json = excluded.tags_json,
+						mtime_ms = excluded.mtime_ms
+				`, forwardRelNewOrig, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
+			}
+		}
+
+		if tgtDb != nil && censoredExists {
+			relNewCensored, _ := filepath.Rel(tgtRoot, destCensoredPath)
+			forwardRelNewCensored := filepath.ToSlash(relNewCensored)
+			if info, err := os.Stat(destCensoredPath); err == nil {
+				tgtDb.Exec(`
+					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
+					VALUES (?, ?, ?, ?, ?)
+					ON CONFLICT(relative_path) DO UPDATE SET
+						type = excluded.type,
+						size_bytes = excluded.size_bytes,
+						tags_json = excluded.tags_json,
+						mtime_ms = excluded.mtime_ms
+				`, forwardRelNewCensored, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
+			}
+		}
+
+		movedItems = append(movedItems, forwardRelNewOrig)
+		movedCount++
+	}
+
+	return movedCount, movedItems, nil
+}
+
 // BatchDeleteMedia deletes a list of media relative paths from refvault_media.
 // Deletes both original and companion censored media files (and their sidecars) together.
 func BatchDeleteMedia(libraryRoot string, req models.BatchDeleteMediaRequest) (int, error) {

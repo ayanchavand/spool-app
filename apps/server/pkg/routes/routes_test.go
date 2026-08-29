@@ -726,3 +726,56 @@ func TestImportMediaFromURLRoute(t *testing.T) {
 		t.Errorf("Unexpected response: %+v", res)
 	}
 }
+
+func TestMoveMediaToProjectRoute(t *testing.T) {
+	r, srcDir := setupTestServer(t)
+	tgtDir := t.TempDir()
+
+	// Setup source media
+	srcImgDir := filepath.Join(srcDir, "refvault_media", "images")
+	_ = os.MkdirAll(srcImgDir, 0755)
+	srcFile := filepath.Join(srcImgDir, "transfer_photo.jpg")
+	_ = os.WriteFile(srcFile, []byte("fake image data"), 0644)
+	srcSidecar := services.GetSidecarPath(srcFile)
+	_ = os.WriteFile(srcSidecar, []byte(`{"tags":["source-tag"]}`), 0644)
+
+	// Move to target project
+	body, _ := json.Marshal(models.MoveMediaToProjectRequest{
+		SourceRootPath:    srcDir,
+		TargetProjectPath: tgtDir,
+		MediaRelativePaths: []string{
+			"refvault_media/images/transfer_photo.jpg",
+		},
+		TargetFolder: "images/imported_from_src",
+	})
+
+	req := httptest.NewRequest("POST", "/api/media/move-to-project", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/media/move-to-project, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp models.MoveMediaToProjectResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.MovedCount != 1 {
+		t.Errorf("Expected 1 moved item, got %d", resp.MovedCount)
+	}
+
+	// Verify file moved to target
+	tgtExpected := filepath.Join(tgtDir, "refvault_media", "images", "imported_from_src", "transfer_photo.jpg")
+	if _, err := os.Stat(tgtExpected); err != nil {
+		t.Errorf("Target file not found at %s: %v", tgtExpected, err)
+	}
+	tgtSidecar := services.GetSidecarPath(tgtExpected)
+	if _, err := os.Stat(tgtSidecar); err != nil {
+		t.Errorf("Target sidecar not found at %s: %v", tgtSidecar, err)
+	}
+
+	// Verify file removed from source
+	if _, err := os.Stat(srcFile); !os.IsNotExist(err) {
+		t.Errorf("Source file should have been removed")
+	}
+}

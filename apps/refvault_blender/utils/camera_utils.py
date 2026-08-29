@@ -8,12 +8,19 @@ def attach_as_camera_background(filepath: str, opacity: float = 0.6) -> bpy.type
     scene = context.scene
     
     # Ensure active camera exists
-    camera_obj = scene.camera
+    camera_obj = scene.camera if scene else None
     if not camera_obj or camera_obj.type != 'CAMERA':
         cam_data = bpy.data.cameras.new(name="RefVault_Camera")
         camera_obj = bpy.data.objects.new(name="RefVault_Camera", object_data=cam_data)
-        context.collection.objects.link(camera_obj)
-        scene.camera = camera_obj
+        
+        # Safe collection linking
+        collection = scene.collection if scene else (context.collection if context else None)
+        if not collection and bpy.data.collections:
+            collection = bpy.data.collections[0]
+        if collection:
+            collection.objects.link(camera_obj)
+        if scene:
+            scene.camera = camera_obj
 
     cam_data = camera_obj.data
     cam_data.show_background_images = True

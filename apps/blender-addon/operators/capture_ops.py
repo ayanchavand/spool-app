@@ -32,11 +32,12 @@ class REFVAULT_OT_capture_viewport(Operator):
         # Render OpenGL viewport preview
         scene = context.scene
         orig_filepath = scene.render.filepath
+        orig_format = scene.render.image_settings.file_format
         scene.render.filepath = temp_img_path
+        scene.render.image_settings.file_format = 'PNG'
         
         try:
             bpy.ops.render.opengl(write_still=True)
-            scene.render.filepath = orig_filepath
             
             if not os.path.exists(temp_img_path):
                 self.report({'ERROR'}, "Viewport capture failed: render file not created")
@@ -53,12 +54,19 @@ class REFVAULT_OT_capture_viewport(Operator):
             )
             
             if success:
-                self.report({'INFO'}, f"Uploaded capture to Reference Vault!")
+                self.report({'INFO'}, "Uploaded capture to Reference Vault!")
                 return {'FINISHED'}
             else:
                 self.report({'ERROR'}, f"Capture upload error: {msg}")
                 return {'CANCELLED'}
         except Exception as e:
-            scene.render.filepath = orig_filepath
             self.report({'ERROR'}, f"Error capturing viewport: {e}")
             return {'CANCELLED'}
+        finally:
+            scene.render.filepath = orig_filepath
+            scene.render.image_settings.file_format = orig_format
+            if os.path.exists(temp_img_path):
+                try:
+                    os.remove(temp_img_path)
+                except Exception:
+                    pass

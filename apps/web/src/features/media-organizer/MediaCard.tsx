@@ -11,6 +11,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import type { OrganizerMediaItem } from "./types";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaCardProps {
   item: OrganizerMediaItem;
@@ -19,6 +20,7 @@ interface MediaCardProps {
   onClickItem: (item: OrganizerMediaItem) => void;
   onMoveSingle: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
+  onSendToBlender?: (item: OrganizerMediaItem) => void;
   selectedPaths: string[];
 }
 
@@ -37,6 +39,7 @@ export function MediaCard({
   onClickItem,
   onMoveSingle,
   onDeleteSingle,
+  onSendToBlender,
   selectedPaths,
 }: MediaCardProps) {
   const [showMenu, setShowMenu] = useState(false);
@@ -158,7 +161,21 @@ export function MediaCard({
             {showMenu && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
-                <div className="absolute right-0 bottom-full mb-1 w-36 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
+                <div className="absolute right-0 bottom-full mb-1 w-40 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
+                  {onSendToBlender && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onSendToBlender(item);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-amber-400 hover:bg-amber-500/10"
+                    >
+                      <BlenderIcon size={12} />
+                      <span>Send to Blender</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {

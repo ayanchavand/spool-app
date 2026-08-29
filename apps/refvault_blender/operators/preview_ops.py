@@ -15,6 +15,7 @@ class REFVAULT_OT_hover_preview(Operator):
     bl_options = {'REGISTER'}
 
     relative_path: StringProperty(name="Relative Path") # type: ignore
+    root_path: StringProperty(name="Root Path", default="") # type: ignore
     title: StringProperty(name="Title", default="") # type: ignore
 
     def execute(self, context):
@@ -26,7 +27,7 @@ class REFVAULT_OT_hover_preview(Operator):
         server_url = prefs.server_url if prefs else "http://localhost:4310"
         
         client = ReferenceVaultAPIClient(server_url)
-        ok, local_path = client.download_media_file(self.relative_path)
+        ok, local_path = client.download_media_file(self.relative_path, root_path=self.root_path)
 
         if ok and local_path and os.path.exists(local_path):
             ViewportPreviewOverlay.set_hover_preview(local_path)

@@ -39,6 +39,8 @@ import { useVaultNavigate } from "../../lib/router";
 import { CanvasNodeComponent } from "./CanvasNodeComponent";
 import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu";
 import { ClipDrawer, type DragMediaPayload } from "./ClipDrawer";
+import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
+import { useSendToBlender } from "../../lib/useSendToBlender";
 
 export interface PureRefCanvasProps {
   libraryRoot: string;
@@ -55,6 +57,7 @@ export function PureRefCanvas({
   boardIdParam,
   onToast,
 }: PureRefCanvasProps) {
+  const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const [boards, setBoards] = useState<CanvasBoardInfo[]>([]);
   const [currentBoard, setCurrentBoard] = useState<CanvasBoard | null>(null);
   const [internalMediaItems, setInternalMediaItems] = useState<ScannedMediaItem[]>([]);
@@ -66,6 +69,7 @@ export function PureRefCanvas({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
+  const [pinterestModalOpen, setPinterestModalOpen] = useState<boolean>(false);
 
   const mediaItems = propMediaItems && propMediaItems.length > 0 ? propMediaItems : internalMediaItems;
   const videos = propVideos && propVideos.length > 0 ? propVideos : internalVideos;
@@ -920,6 +924,16 @@ export function PureRefCanvas({
             <FileText size={14} /> Add Text Note
           </button>
 
+          <button
+            type="button"
+            className="rv-btn rv-btn-sm rv-btn-secondary"
+            onClick={() => setPinterestModalOpen(true)}
+            title="Import public Pinterest board or pin folder"
+          >
+            <span style={{ color: "#E60023", fontWeight: 800, fontSize: "13px", lineHeight: 1, marginRight: "1px" }}>P</span>
+            Import Pinterest
+          </button>
+
           {currentBoard && currentBoard.nodes.some((n) => n.type === "image" || n.type === "video") && (
             <button
               type="button"
@@ -1172,6 +1186,16 @@ export function PureRefCanvas({
         onBringToFront={handleBringToFront}
         onSendToBack={handleSendToBack}
         onChangeColor={handleChangeColor}
+        onSendToBlender={(node) => {
+          if (node.relativePath) {
+            sendToBlenderWorkspace({
+              rootPath: libraryRoot,
+              mediaPath: node.relativePath,
+              title: node.text || node.relativePath.split("/").pop() || "Reference",
+              mediaType: node.type,
+            });
+          }
+        }}
         onGroupSelection={handleGroupSelected}
         onUngroupSelection={handleUngroupSelected}
         onFlipHorizontal={handleFlipHorizontal}
@@ -1180,6 +1204,16 @@ export function PureRefCanvas({
         onToggleHighContrast={handleToggleHighContrast}
         onToggleInvert={handleToggleInvert}
         onResetAdjustments={handleResetAdjustments}
+      />
+
+      {/* Pinterest Board Import Modal */}
+      <PinterestImportModal
+        open={pinterestModalOpen}
+        onClose={() => setPinterestModalOpen(false)}
+        rootPath={libraryRoot}
+        onSuccess={() => {
+          loadBoardData();
+        }}
       />
     </div>
   );

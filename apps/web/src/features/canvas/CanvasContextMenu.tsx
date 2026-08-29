@@ -18,6 +18,7 @@ import {
   Sliders,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 export interface ContextMenuPosition {
   x: number; // Screen X
@@ -39,6 +40,7 @@ export interface CanvasContextMenuProps {
   onBringToFront: (nodeId: string) => void;
   onSendToBack: (nodeId: string) => void;
   onChangeColor: (nodeId: string, color: string) => void;
+  onSendToBlender?: (node: CanvasNode) => void;
   onGroupSelection?: () => void;
   onUngroupSelection?: () => void;
   onFlipHorizontal?: (nodeId: string) => void;
@@ -71,6 +73,7 @@ export function CanvasContextMenu({
   onBringToFront,
   onSendToBack,
   onChangeColor,
+  onSendToBlender,
   onGroupSelection,
   onUngroupSelection,
   onFlipHorizontal,
@@ -126,6 +129,20 @@ export function CanvasContextMenu({
       {targetNode ? (
         <>
           <div className="rv-context-menu-header">Node Actions</div>
+
+          {/* Send to Blender */}
+          {isMediaNode && onSendToBlender && (
+            <button
+              type="button"
+              className="rv-context-menu-item text-amber-400 hover:text-amber-300"
+              onClick={() => {
+                onSendToBlender(targetNode);
+                onClose();
+              }}
+            >
+              <BlenderIcon size={14} /> Send to Blender
+            </button>
+          )}
 
           {/* Artist Inspection & Checks */}
           {isMediaNode && (

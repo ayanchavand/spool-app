@@ -21,6 +21,7 @@ import type { FeedMediaItem } from "./types";
 import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
 import { getInitialAspectRatio, formatAspectRatio, feedAspectRatioCache } from "./utils";
 import { getTagColorClass } from "../../components/ui/TagInput";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface FeedCardProps {
   item: FeedMediaItem;
@@ -34,6 +35,7 @@ interface FeedCardProps {
   onSelectTag: (tag: string) => void;
   onCopyPath: (path: string) => void;
   onOpenTagEditor?: (item: FeedMediaItem) => void;
+  onSendToBlender?: (item: FeedMediaItem) => void;
 }
 
 function getHoverDelayMs(): number {
@@ -59,6 +61,7 @@ export function FeedCard({
   onSelectTag,
   onCopyPath,
   onOpenTagEditor,
+  onSendToBlender,
 }: FeedCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -326,6 +329,21 @@ export function FeedCard({
               >
                 <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
               </button>
+
+              {/* Send to Blender 3D */}
+              {onSendToBlender && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSendToBlender(item);
+                  }}
+                  title="Send to Blender (3D Viewport)"
+                  aria-label="Send to Blender"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-400 border border-amber-500/30 transition hover:scale-110 hover:bg-amber-500 hover:text-black hover:border-amber-400 shadow-md"
+                >
+                  <BlenderIcon size={14} />
+                </button>
+              )}
 
               {/* Copy path */}
               <button

@@ -21,6 +21,7 @@ import { CensorModal } from "../censor/CensorModal";
 // ── Hooks ──────────────────────────────────────────────────────────────
 import { useMediaFeed, INITIAL_BATCH_SIZE } from "./hooks/useMediaFeed";
 import { useToastQueue } from "./hooks/useToastQueue";
+import { useSendToBlender } from "../../lib/useSendToBlender";
 
 // ── Types & utilities ──────────────────────────────────────────────────
 import type { FeedMediaItem } from "./types";
@@ -42,6 +43,7 @@ const densityClasses = {
 export function ClipFeed({ rootPath }: ClipFeedProps) {
   // ── Data & filter state (extracted into hook) ──
   const feed = useMediaFeed({ rootPath });
+  const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
 
   // ── Toast system ──
   const { toasts, addToast, dismissToast } = useToastQueue();
@@ -438,6 +440,14 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                   }}
                   onCopyPath={handleCopyPath}
                   onOpenTagEditor={handleOpenTagEditor}
+                  onSendToBlender={(item) =>
+                    sendToBlenderWorkspace({
+                      rootPath,
+                      mediaPath: item.mediaPath,
+                      title: item.title,
+                      mediaType: item.mediaType,
+                    })
+                  }
                 />
               ))}
             </div>

@@ -33,6 +33,7 @@ import { Input } from "../../components/ui/Input";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Dialog } from "../../components/ui/Dialog";
 import { useToast } from "../../components/ui/ToastProvider";
+import { useSendToBlender } from "../../lib/useSendToBlender";
 import { MediaLightbox } from "../clip-feed/MediaLightbox";
 import type { FeedMediaItem } from "../clip-feed/types";
 import { isCensoredMediaItem } from "../clip-feed/hooks/useMediaFeed";
@@ -43,6 +44,7 @@ import { MediaRow } from "./MediaRow";
 import { MoveToFolderModal } from "./MoveToFolderModal";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import { BatchActionBar } from "./BatchActionBar";
+import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
 import type {
   OrganizerMediaItem,
   MediaViewMode,
@@ -57,12 +59,14 @@ interface MediaOrganizerProps {
 
 export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const { showToast } = useToast();
+  const { sendItem: sendToBlenderWorkspace, sendMultiple: sendMultipleToBlender } = useSendToBlender();
 
   // ─── Data State ────────────────────────────────────────────────────────────
   const [folders, setFolders] = useState<MediaFolderNode[]>([]);
   const [mediaItems, setMediaItems] = useState<OrganizerMediaItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
 
   // ─── Filter & Navigation State ─────────────────────────────────────────────
   const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
@@ -655,6 +659,16 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           <Button
             size="sm"
             variant="secondary"
+            onClick={() => setPinterestModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
+          >
+            <span style={{ color: "#E60023", fontWeight: 800, fontSize: "12px" }}>P</span>
+            <span>Import Pinterest</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => handleOpenCreateFolder("", mediaTypeFilter === "all" ? "images" : mediaTypeFilter)}
             className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
           >
@@ -815,6 +829,14 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
                     onClickItem={handlePreviewItem}
                     onMoveSingle={handleMoveSingle}
                     onDeleteSingle={handleDeleteSingle}
+                    onSendToBlender={(item) =>
+                      sendToBlenderWorkspace({
+                        rootPath,
+                        mediaPath: item.relativePath,
+                        title: item.title,
+                        mediaType: item.type,
+                      })
+                    }
                     selectedPaths={selectedPaths}
                   />
                 ))}
@@ -830,6 +852,14 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
                     onClickItem={handlePreviewItem}
                     onMoveSingle={handleMoveSingle}
                     onDeleteSingle={handleDeleteSingle}
+                    onSendToBlender={(item) =>
+                      sendToBlenderWorkspace({
+                        rootPath,
+                        mediaPath: item.relativePath,
+                        title: item.title,
+                        mediaType: item.type,
+                      })
+                    }
                     selectedPaths={selectedPaths}
                   />
                 ))}
@@ -845,6 +875,18 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         totalCount={filteredItems.length}
         onMoveClick={handleMoveBatch}
         onDeleteClick={handleDeleteBatch}
+        onSendToBlenderClick={() => {
+          const selectedItems = mediaItems.filter((i) => selectedIds.has(i.id));
+          if (selectedItems.length === 0) return;
+          sendMultipleToBlender(
+            selectedItems.map((i) => ({
+              rootPath,
+              mediaPath: i.relativePath,
+              title: i.title,
+              mediaType: i.type,
+            }))
+          );
+        }}
         onSelectAll={handleSelectAll}
         onDeselectAll={handleDeselectAll}
         isAllSelected={selectedIds.size === filteredItems.length && filteredItems.length > 0}
@@ -957,6 +999,16 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           onSetPlaybackRate={() => {}}
         />
       )}
+
+      {/* ── Pinterest Board Import Modal ────────────────────────────────────── */}
+      <PinterestImportModal
+        open={pinterestModalOpen}
+        onClose={() => setPinterestModalOpen(false)}
+        rootPath={rootPath}
+        onSuccess={() => {
+          loadData(true);
+        }}
+      />
     </div>
   );
 }

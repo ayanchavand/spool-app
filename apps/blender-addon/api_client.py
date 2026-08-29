@@ -111,30 +111,43 @@ class ReferenceVaultAPIClient:
 
     def download_media_file(self, relative_path: str, root_path: str = "") -> Tuple[bool, Optional[str]]:
         """
-        Downloads a media file or video thumbnail from the Reference Vault server 
-        and caches it in a local temporary directory for Blender import.
+        Downloads or resolves a media file from Reference Vault for Blender import.
+        If the file is accessible on the local filesystem, returns local path directly.
+        Otherwise downloads and caches it in a temporary folder.
         """
+        # Normalize relative path forward slashes
+        clean_rel_path = relative_path.replace("\\", "/").lstrip("/")
         if not root_path:
             root_path = self.get_active_library_root()
-            
-        query_params = {"mediaPath": relative_path}
+
+        # 1. Fast path: Direct local filesystem check (0 network latency)
+        if root_path:
+            direct_local = os.path.normpath(os.path.join(root_path, clean_rel_path))
+            if os.path.exists(direct_local) and os.path.isfile(direct_local):
+                return True, direct_local
+
+        if os.path.isabs(relative_path) and os.path.exists(relative_path):
+            return True, os.path.normpath(relative_path)
+
+        # 2. HTTP download fallback
+        query_params = {"mediaPath": clean_rel_path}
         if root_path:
             query_params["rootPath"] = root_path
-        
+
         url = f"{self.server_url}/api/media?{urllib.parse.urlencode(query_params)}"
-        
+
         try:
             cache_dir = os.path.join(tempfile.gettempdir(), "refvault_blender_cache")
             os.makedirs(cache_dir, exist_ok=True)
-            
-            filename = os.path.basename(relative_path)
+
+            filename = os.path.basename(clean_rel_path)
             if not filename:
                 filename = "media_item"
-            
+
             # Safe unique filename key
-            safe_key = relative_path.replace("/", "_").replace("\\", "_")
+            safe_key = clean_rel_path.replace("/", "_")
             local_file_path = os.path.join(cache_dir, f"{safe_key}_{filename}")
-            
+
             if os.path.exists(local_file_path) and os.path.getsize(local_file_path) > 0:
                 return True, local_file_path
 
@@ -182,3 +195,31 @@ class ReferenceVaultAPIClient:
                 return False, f"Upload error HTTP {response.status}"
         except Exception as e:
             return False, f"Upload failed: {e}"
+
+    def poll_blender_bridge(self, since: int = 0, timeout: int = 8) -> Tuple[bool, List[Dict[str, Any]], int]:
+        """Polls server bridge for newly sent reference items since timestamp."""
+        params = {"since": str(since), "timeout": str(timeout)}
+        ok, res = self._get("/api/blender/poll", params=params, timeout=float(timeout + 5))
+        if ok and isinstance(res, dict):
+            items = res.get("items", [])
+            ts = res.get("timestamp", since)
+            return True, items, ts
+        return False, [], since
+
+    def send_heartbeat(self) -> bool:
+        """Sends a heartbeat to server indicating Blender addon is active."""
+        ok, _ = self._post("/api/blender/heartbeat", {"clientVersion": "1.3.0", "blenderVersion": "4.2+"}, timeout=5.0)
+        return ok
+
+    def get_bridge_status(self) -> Tuple[bool, Dict[str, Any]]:
+        """Queries server bridge status."""
+        ok, res = self._get("/api/blender/status", timeout=5.0)
+        if ok and isinstance(res, dict):
+            return True, res
+        return False, {}
+
+    def clear_bridge_queue(self) -> bool:
+        """Clears server bridge queue."""
+        ok, _ = self._post("/api/blender/clear", {}, timeout=5.0)
+        return ok
+

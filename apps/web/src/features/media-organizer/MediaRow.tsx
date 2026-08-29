@@ -10,6 +10,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import type { OrganizerMediaItem } from "./types";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaRowProps {
   item: OrganizerMediaItem;
@@ -18,6 +19,7 @@ interface MediaRowProps {
   onClickItem: (item: OrganizerMediaItem) => void;
   onMoveSingle: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
+  onSendToBlender?: (item: OrganizerMediaItem) => void;
   selectedPaths: string[];
 }
 
@@ -36,6 +38,7 @@ export function MediaRow({
   onClickItem,
   onMoveSingle,
   onDeleteSingle,
+  onSendToBlender,
   selectedPaths,
 }: MediaRowProps) {
   const isVideo = item.type === "video";
@@ -131,6 +134,19 @@ export function MediaRow({
 
         {/* Hover Quick Actions */}
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          {onSendToBlender && (
+            <button
+              type="button"
+              title="Send to Blender"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSendToBlender(item);
+              }}
+              className="p-1 hover:bg-amber-500/20 rounded text-amber-400 hover:text-amber-300 transition-colors"
+            >
+              <BlenderIcon size={13} />
+            </button>
+          )}
           <button
             type="button"
             title="Preview media"

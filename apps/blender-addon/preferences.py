@@ -13,16 +13,21 @@ class ReferenceVaultPreferences(AddonPreferences):
         default="http://localhost:4310",
     ) # type: ignore
 
+    def _on_mode_update(self, context):
+        if context and hasattr(context, "scene") and context.scene:
+            context.scene.refvault_active_import_mode = self.default_import_mode
+
     default_import_mode: EnumProperty(
         name="Default Import Mode",
         description="Default method when importing reference media",
         items=[
-            ("PLANE", "Textured 3D Plane", "Create a 3D plane with image/video shader material"),
-            ("EMPTY", "Empty Image", "Create an Empty object with image display"),
+            ("EMPTY", "Direct Reference Image", "Import as direct 3D Reference Image (Empty object, no shader/mesh)"),
+            ("PLANE", "Textured 3D Plane", "Create a 3D plane mesh with texture shader material"),
+            ("IMAGE_EDITOR", "Image Editor (Split View)", "Open in Image Editor section (auto-splits workspace)"),
             ("CAMERA", "Camera Background", "Attach image or video as background to active camera"),
-            ("IMAGE_EDITOR", "Image Editor", "Open or switch to Image Editor with selected media"),
         ],
-        default="PLANE",
+        default="EMPTY",
+        update=_on_mode_update,
     ) # type: ignore
 
     plane_scale: FloatProperty(
@@ -55,8 +60,37 @@ class ReferenceVaultPreferences(AddonPreferences):
 def get_preferences(context=None):
     if context is None:
         context = bpy.context
-    try:
-        preferences = context.preferences.addons[ReferenceVaultPreferences.bl_idname].preferences
-        return preferences
-    except KeyError:
+    prefs_container = None
+    if hasattr(context, "preferences") and context.preferences:
+        prefs_container = context.preferences
+    elif hasattr(bpy, "context") and hasattr(bpy.context, "preferences") and bpy.context.preferences:
+        prefs_container = bpy.context.preferences
+
+    if not prefs_container:
         return None
+    addons = prefs_container.addons
+
+    # 1. Try registered bl_idname
+    if ReferenceVaultPreferences.bl_idname in addons and hasattr(addons[ReferenceVaultPreferences.bl_idname], "preferences"):
+        return addons[ReferenceVaultPreferences.bl_idname].preferences
+
+    # 2. Try __package__
+    if __package__ and __package__ in addons and hasattr(addons[__package__], "preferences"):
+        return addons[__package__].preferences
+
+    # 3. Try common names & extension patterns
+    for name in ("refvault_blender", "reference_vault", "blender-addon", "blender_addon"):
+        if name in addons and hasattr(addons[name], "preferences"):
+            return addons[name].preferences
+
+    # 4. Search matching extension keys (e.g. bl_ext.user_default.reference_vault)
+    for name, addon in addons.items():
+        if ("reference_vault" in name or "refvault" in name) and hasattr(addon, "preferences") and addon.preferences:
+            return addon.preferences
+
+    # 5. Search active addon instances
+    for addon in addons.values():
+        if isinstance(getattr(addon, "preferences", None), ReferenceVaultPreferences):
+            return addon.preferences
+
+    return None

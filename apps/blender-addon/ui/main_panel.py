@@ -1,10 +1,10 @@
 import bpy
 from bpy.types import Panel
-from ..operators.hover_tracker import REFVAULT_OT_hover_tracker
+from ..operators.bridge_ops import BridgeManager
 
 
 class REFVAULT_PT_sidebar_panel(Panel):
-    """Reference Vault Sidebar Panel in 3D Viewport"""
+    """Reference Vault Bridge Receiver Panel in 3D Viewport Sidebar"""
     bl_label = "Reference Vault"
     bl_idname = "REFVAULT_PT_sidebar_panel"
     bl_space_type = 'VIEW_3D'
@@ -14,111 +14,77 @@ class REFVAULT_PT_sidebar_panel(Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        mgr = BridgeManager.get_instance()
+        is_bridge_live = mgr.is_running()
 
-        # Ensure live mouse hover tracker is running
-        if not REFVAULT_OT_hover_tracker.is_running():
-            try:
-                bpy.ops.refvault.hover_tracker()
-            except Exception:
-                pass
+        # ── 1. Web App Direct Launcher ─────────────────────────────────────────
+        box_web = layout.box()
+        col_web = box_web.column(align=True)
+        col_web.scale_y = 1.4
+        col_web.operator(
+            "refvault.open_web_library",
+            text="Open Reference Vault",
+            icon='WORLD',
+        )
+        box_web.label(
+            text="Browse & click 'Send to Blender' on any reference.",
+            icon='INFO',
+        )
 
-        # --- Server & Connection Header ---
+        # ── 2. Bridge Connection Status ────────────────────────────────────────
         box_conn = layout.box()
         row_conn = box_conn.row(align=True)
-        row_conn.label(text="Server Status:", icon='NETWORK_DRIVE')
-        status_text = getattr(scene, "refvault_status", "Not Checked")
+        row_conn.label(text="Bridge Status:", icon='NETWORK_DRIVE')
         
-        if "Connected" in status_text:
-            row_conn.label(text="Connected", icon='CHECKMARK')
+        if is_bridge_live:
+            row_conn.label(text="Listening", icon='CHECKMARK')
+            box_conn.operator(
+                "refvault.stop_bridge",
+                text="Pause Bridge Receiver",
+                icon='PAUSE',
+            )
         else:
-            row_conn.label(text="Disconnected", icon='ERROR')
-            
-        box_conn.operator("refvault.test_connection", text="Test Connection", icon='FILE_REFRESH')
+            row_conn.label(text="Paused", icon='PAUSE')
+            box_conn.operator(
+                "refvault.start_bridge",
+                text="Start Bridge Receiver",
+                icon='PLAY',
+            )
 
-        # --- Search & Media Type Filters ---
-        box_filter = layout.box()
-        box_filter.label(text="Media Library Filter", icon='FILTER')
+        # ── 3. Auto-Import Configuration ───────────────────────────────────────
+        box_settings = layout.box()
+        box_settings.label(text="Import Settings", icon='IMPORT')
+        box_settings.prop(scene, "refvault_auto_import", text="Auto-Import References")
+        
+        row_mode = box_settings.row(align=True)
+        row_mode.prop(scene, "refvault_active_import_mode", text="Mode")
 
-        # Filter Pills: All, Images, GIFs, Videos
-        row_type = box_filter.row(align=True)
-        row_type.prop(scene, "refvault_media_type_filter", expand=True)
+        # ── 4. Incoming References Queue ───────────────────────────────────────
+        queue = getattr(scene, "refvault_incoming_queue", [])
+        if queue and len(queue) > 0:
+            box_q = layout.box()
+            row_qh = box_q.row(align=True)
+            row_qh.label(text=f"Incoming Queue ({len(queue)})", icon='FILE_IMAGE')
+            row_qh.operator("refvault.clear_queue", text="Clear", icon='TRASH')
 
-        # Search Query Bar + Refresh Button
-        row_search = box_filter.row(align=True)
-        row_search.prop(scene, "refvault_search_query", text="", icon='VIEWZOOM')
-        row_search.operator("refvault.refresh_library", text="Search", icon='FILE_REFRESH')
+            row_q_actions = box_q.row(align=True)
+            row_q_actions.operator("refvault.import_all_queue", text="Import All Now", icon='ADD')
 
-        # --- Active Live Hover Overlay Bar ---
-        hovered_title = getattr(scene, "refvault_hovered_title", "")
-        if hovered_title:
-            box_ov = layout.box()
-            row_ov = box_ov.row(align=True)
-            row_ov.label(text=f"Hover Preview: {hovered_title}", icon='IMAGE_DATA')
-            row_ov.operator("refvault.clear_hover_preview", text="Clear Preview", icon='CANCEL')
+            for idx, item in enumerate(queue):
+                card = box_q.box()
+                r = card.row(align=True)
+                r.label(text=item.title, icon='IMAGE_DATA')
+                
+                op = r.operator("refvault.import_queued_item", text="Import", icon='ADD')
+                op.queue_index = idx
+                op.import_mode = scene.refvault_active_import_mode
 
-        # --- Import Target Preference ---
-        box_mode = layout.box()
-        box_mode.label(text="Import Target Mode", icon='IMPORT')
-        box_mode.prop(scene, "refvault_active_import_mode", expand=True)
-
-        # --- Media Library Grid Cards ---
-        box_items = layout.box()
-        box_items.label(text="Media Library Items (Hover for Live Viewport Preview)", icon='FILE_IMAGE')
-
-        items = scene.refvault_items
-        if not items:
-            box_items.label(text="No items match filter. Click Search.", icon='INFO')
-        else:
-            for item in items:
-                box_card = box_items.box()
-                row_card = box_card.row(align=True)
-                row_card.scale_y = 1.4
-
-                icon_val = item.icon_id if item.icon_id > 0 else 0
-                fallback_icon = 'FILE_IMAGE'
-                if item.media_type == 'video':
-                    fallback_icon = 'FILE_MOVIE'
-                elif item.media_type == 'gif':
-                    fallback_icon = 'FILE_ANIM'
-
-                # Item title with thumbnail icon (Hovering mouse over it automatically triggers live Viewport Preview!)
-                if icon_val > 0:
-                    op_prev = row_card.operator(
-                        "refvault.hover_preview",
-                        text=item.title,
-                        icon_value=icon_val
-                    )
-                else:
-                    op_prev = row_card.operator(
-                        "refvault.hover_preview",
-                        text=item.title,
-                        icon=fallback_icon
-                    )
-                op_prev.relative_path = item.relative_path
-                op_prev.title = item.title
-
-                # High-Res Popover Dialog Button
-                op_pop = row_card.operator(
-                    "refvault.preview_dialog",
-                    text="",
-                    icon='HIDE_OFF'
-                )
-                op_pop.relative_path = item.relative_path
-                op_pop.title = item.title
-
-                # Quick Import Button
-                op_imp = row_card.operator(
-                    "refvault.import_media",
-                    text="Import",
-                    icon='ADD'
-                )
-                op_imp.relative_path = item.relative_path
-                op_imp.title = item.title
-                op_imp.import_mode = scene.refvault_active_import_mode
-
+        # ── 5. Viewport Capture Tool ───────────────────────────────────────────
         layout.separator()
-
-        # --- Viewport Capture ---
         box_capture = layout.box()
         box_capture.label(text="Viewport Capture", icon='CAMERA_STEREO')
-        box_capture.operator("refvault.capture_viewport", text="Capture Viewport to Vault", icon='RENDER_STILL')
+        box_capture.operator(
+            "refvault.capture_viewport",
+            text="Capture Viewport to Vault",
+            icon='RENDER_STILL',
+        )

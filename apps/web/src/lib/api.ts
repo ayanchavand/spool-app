@@ -77,6 +77,15 @@ import type {
   BatchDeleteMediaResponse,
   CleanOrphansRequest,
   CleanOrphansResponse,
+  PinterestPreviewRequest,
+  PinterestPreviewResponse,
+  PinterestImportRequest,
+  PinterestImportResponse,
+  PinterestImportProgress,
+  CancelPinterestImportRequest,
+  BlenderSendRequest,
+  BlenderSendResponse,
+  BlenderStatusResponse,
 } from "@reference-vault/shared";
 
 export class ApiError extends Error {
@@ -958,4 +967,108 @@ export async function cleanOrphanMedia(
   }
   return payload as CleanOrphansResponse;
 }
+
+// ─── Pinterest Import API ────────────────────────────────────────────────────
+
+export async function previewPinterestBoard(
+  url: string
+): Promise<PinterestPreviewResponse> {
+  const response = await fetch("/api/import/pinterest/preview", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to preview Pinterest board.");
+  }
+  return payload as PinterestPreviewResponse;
+}
+
+export async function startPinterestImport(
+  request: PinterestImportRequest
+): Promise<PinterestImportResponse> {
+  const response = await fetch("/api/import/pinterest/start", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to start Pinterest import.");
+  }
+  return payload as PinterestImportResponse;
+}
+
+export async function getPinterestImportProgress(
+  jobId: string
+): Promise<PinterestImportProgress> {
+  const response = await fetch(`/api/import/pinterest/progress?jobId=${encodeURIComponent(jobId)}`);
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to fetch import progress.");
+  }
+  return payload as PinterestImportProgress;
+}
+
+export async function cancelPinterestImport(
+  jobId: string
+): Promise<{ success: boolean }> {
+  const response = await fetch("/api/import/pinterest/cancel", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jobId }),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to cancel Pinterest import.");
+  }
+  return payload as { success: boolean };
+}
+
+// ─── Blender Bridge API Functions ───────────────────────────────────────────
+
+export async function sendToBlender(
+  request: BlenderSendRequest
+): Promise<BlenderSendResponse> {
+  const response = await fetch("/api/blender/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to send reference to Blender.");
+  }
+  return payload as BlenderSendResponse;
+}
+
+export async function fetchBlenderStatus(): Promise<BlenderStatusResponse> {
+  const response = await fetch("/api/blender/status");
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to query Blender connection status.");
+  }
+  return payload as BlenderStatusResponse;
+}
+
+export async function clearBlenderQueue(): Promise<{ success: boolean }> {
+  const response = await fetch("/api/blender/clear", {
+    method: "POST",
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to clear Blender queue.");
+  }
+  return payload as { success: boolean };
+}
+
+
 

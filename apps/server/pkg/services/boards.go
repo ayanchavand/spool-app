@@ -1,14 +1,34 @@
 package services
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"reference-vault/server/pkg/models"
 )
+
+// RandomShortUUID generates an 8-character random hex string.
+func RandomShortUUID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// SanitizeDirectoryName cleans a title into a valid cross-platform directory name.
+func SanitizeDirectoryName(title string) string {
+	reg := regexp.MustCompile(`[^a-zA-Z0-9-_]`)
+	s := reg.ReplaceAllString(strings.TrimSpace(strings.ToLower(title)), "-")
+	regMulti := regexp.MustCompile(`-+`)
+	s = regMulti.ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
 
 // normalizeSlashPath cleans a path by converting to slash, trimming spaces, and stripping leading/trailing slashes.
 func normalizeSlashPath(p string) string {
@@ -17,9 +37,167 @@ func normalizeSlashPath(p string) string {
 	return strings.Trim(cleaned, "/")
 }
 
+// GetBoardsDir returns the boards directory inside libraryRoot and creates it if it doesn't exist.
+func GetBoardsDir(rootPath string) (string, error) {
+	boardsDir := filepath.Join(rootPath, "boards")
+	if err := os.MkdirAll(boardsDir, 0755); err != nil {
+		return "", err
+	}
+	return boardsDir, nil
+}
+
+// ListCanvasBoards returns metadata for all board JSON files in <rootPath>/boards.
+func ListCanvasBoards(rootPath string) ([]models.CanvasBoardInfo, error) {
+	dir, err := GetBoardsDir(rootPath)
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	var boards []models.CanvasBoardInfo
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
+			continue
+		}
+		filePath := filepath.Join(dir, entry.Name())
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			continue
+		}
+		var b models.CanvasBoard
+		if err := json.Unmarshal(data, &b); err != nil {
+			continue
+		}
+		boards = append(boards, models.CanvasBoardInfo{
+			ID:        b.ID,
+			Name:      b.Name,
+			CreatedAt: b.CreatedAt,
+			UpdatedAt: b.UpdatedAt,
+			NodeCount: len(b.Nodes),
+		})
+	}
+
+	if len(boards) == 0 {
+		defaultBoard := models.CanvasBoard{
+			ID:        "main_board",
+			Name:      "Main Board",
+			CreatedAt: time.Now().Format(time.RFC3339),
+			UpdatedAt: time.Now().Format(time.RFC3339),
+			Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
+			Nodes:     []models.CanvasNode{},
+		}
+		saved, err := SaveCanvasBoard(rootPath, defaultBoard)
+		if err == nil {
+			boards = append(boards, models.CanvasBoardInfo{
+				ID:        saved.ID,
+				Name:      saved.Name,
+				CreatedAt: saved.CreatedAt,
+				UpdatedAt: saved.UpdatedAt,
+				NodeCount: 0,
+			})
+		}
+	}
+
+	return boards, nil
+}
+
+// LoadCanvasBoard loads a single CanvasBoard by ID.
+func LoadCanvasBoard(rootPath, id string) (models.CanvasBoard, error) {
+	dir, err := GetBoardsDir(rootPath)
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	fileName := id
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if id == "main_board" {
+			defaultBoard := models.CanvasBoard{
+				ID:        "main_board",
+				Name:      "Main Board",
+				CreatedAt: time.Now().Format(time.RFC3339),
+				UpdatedAt: time.Now().Format(time.RFC3339),
+				Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
+				Nodes:     []models.CanvasNode{},
+			}
+			return SaveCanvasBoard(rootPath, defaultBoard)
+		}
+		return models.CanvasBoard{}, err
+	}
+
+	var board models.CanvasBoard
+	if err := json.Unmarshal(data, &board); err != nil {
+		return models.CanvasBoard{}, err
+	}
+	return board, nil
+}
+
+// SaveCanvasBoard persists a CanvasBoard JSON to <rootPath>/boards/<id>.json.
+func SaveCanvasBoard(rootPath string, board models.CanvasBoard) (models.CanvasBoard, error) {
+	dir, err := GetBoardsDir(rootPath)
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	if board.ID == "" {
+		board.ID = fmt.Sprintf("board_%d", time.Now().Unix())
+	}
+	if board.Name == "" {
+		board.Name = "Untitled Board"
+	}
+	now := time.Now().Format(time.RFC3339)
+	if board.CreatedAt == "" {
+		board.CreatedAt = now
+	}
+	board.UpdatedAt = now
+	if board.Nodes == nil {
+		board.Nodes = []models.CanvasNode{}
+	}
+
+	fileName := board.ID
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+
+	data, err := json.MarshalIndent(board, "", "  ")
+	if err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	if err := os.WriteFile(filePath, data, 0644); err != nil {
+		return models.CanvasBoard{}, err
+	}
+
+	return board, nil
+}
+
+// DeleteCanvasBoard deletes a canvas board by ID.
+func DeleteCanvasBoard(rootPath, id string) error {
+	dir, err := GetBoardsDir(rootPath)
+	if err != nil {
+		return err
+	}
+
+	fileName := id
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+	return os.Remove(filePath)
+}
+
 // UpdateBoardsMediaPaths updates relativePath in all CanvasBoard JSON files inside <libraryRoot>/boards
 // based on an explicit map of old relative path -> new relative path.
-// Returns the number of boards that were updated and saved.
 func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) (int, error) {
 	if len(replacements) == 0 {
 		return 0, nil
@@ -34,7 +212,6 @@ func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) 
 		return 0, err
 	}
 
-	// Prepare normalized lookup maps
 	normMap := make(map[string]string)
 	lowerMap := make(map[string]string)
 
@@ -47,7 +224,6 @@ func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) 
 		normMap[normOld] = normNew
 		lowerMap[strings.ToLower(normOld)] = normNew
 
-		// Also handle companions without refvault_media or refVault_Media prefix
 		cleanOld := strings.TrimPrefix(strings.TrimPrefix(normOld, "refvault_media/"), "refVault_Media/")
 		cleanNew := strings.TrimPrefix(strings.TrimPrefix(normNew, "refvault_media/"), "refVault_Media/")
 		if cleanOld != normOld {
@@ -111,7 +287,6 @@ func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) 
 
 // UpdateBoardsFolderPrefix updates relativePath in all CanvasBoard JSON files inside <libraryRoot>/boards
 // when a folder within refvault_media is renamed from cleanOldRel to cleanNewRel.
-// Returns the number of boards that were updated and saved.
 func UpdateBoardsFolderPrefix(libraryRoot string, cleanOldRel, cleanNewRel string) (int, error) {
 	cleanOld := normalizeSlashPath(cleanOldRel)
 	cleanNew := normalizeSlashPath(cleanNewRel)

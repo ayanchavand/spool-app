@@ -618,4 +618,73 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	}
 }
 
+func TestBlenderBridgeEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. Check initial status
+	statusReq := httptest.NewRequest("GET", "/api/blender/status", nil)
+	statusW := httptest.NewRecorder()
+	r.ServeHTTP(statusW, statusReq)
+	if statusW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/blender/status, got %d", statusW.Code)
+	}
+
+	// 2. Test POST /api/blender/heartbeat
+	hbReq := httptest.NewRequest("POST", "/api/blender/heartbeat", bytes.NewBufferString("{}"))
+	hbReq.Header.Set("Content-Type", "application/json")
+	hbW := httptest.NewRecorder()
+	r.ServeHTTP(hbW, hbReq)
+	if hbW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/blender/heartbeat, got %d", hbW.Code)
+	}
+
+	// 3. Test POST /api/blender/send
+	sendBody, _ := json.Marshal(models.BlenderSendRequest{
+		RootPath:   tempDir,
+		MediaPath:  "refvault_media/images/concept_art.png",
+		Title:      "Concept Art 1",
+		MediaType:  "image",
+		ImportMode: "PLANE",
+	})
+	sendReq := httptest.NewRequest("POST", "/api/blender/send", bytes.NewBuffer(sendBody))
+	sendReq.Header.Set("Content-Type", "application/json")
+	sendW := httptest.NewRecorder()
+	r.ServeHTTP(sendW, sendReq)
+	if sendW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/blender/send, got %d", sendW.Code)
+	}
+
+	var sendResp models.BlenderSendResponse
+	_ = json.Unmarshal(sendW.Body.Bytes(), &sendResp)
+	if !sendResp.Success || sendResp.Item.Title != "Concept Art 1" {
+		t.Fatalf("Unexpected send response: %+v", sendResp)
+	}
+
+	// 4. Test GET /api/blender/poll
+	pollReq := httptest.NewRequest("GET", "/api/blender/poll?since=0", nil)
+	pollW := httptest.NewRecorder()
+	r.ServeHTTP(pollW, pollReq)
+	if pollW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/blender/poll, got %d", pollW.Code)
+	}
+
+	var pollResp models.BlenderPollResponse
+	_ = json.Unmarshal(pollW.Body.Bytes(), &pollResp)
+	if len(pollResp.Items) == 0 {
+		t.Fatalf("Expected at least 1 item in poll response, got 0")
+	}
+	if pollResp.Items[len(pollResp.Items)-1].Title != "Concept Art 1" {
+		t.Errorf("Expected last item to be Concept Art 1, got %s", pollResp.Items[len(pollResp.Items)-1].Title)
+	}
+
+	// 5. Test POST /api/blender/clear
+	clearReq := httptest.NewRequest("POST", "/api/blender/clear", nil)
+	clearW := httptest.NewRecorder()
+	r.ServeHTTP(clearW, clearReq)
+	if clearW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/blender/clear, got %d", clearW.Code)
+	}
+}
+
+
 

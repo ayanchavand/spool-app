@@ -421,7 +421,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
 					return
 				}
-				boards, err := listCanvasBoards(canonicalRoot)
+				boards, err := services.ListCanvasBoards(canonicalRoot)
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_READ_FAILED", err.Error(), canonicalRoot)
 					return
@@ -441,7 +441,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
 					return
 				}
-				board, err := loadCanvasBoard(canonicalRoot, id)
+				board, err := services.LoadCanvasBoard(canonicalRoot, id)
 				if err != nil {
 					sendError(w, http.StatusNotFound, "FILE_NOT_FOUND", err.Error(), id)
 					return
@@ -463,7 +463,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
 					return
 				}
-				savedBoard, err := saveCanvasBoard(canonicalRoot, req.Board)
+				savedBoard, err := services.SaveCanvasBoard(canonicalRoot, req.Board)
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.RootPath)
 					return
@@ -486,7 +486,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
 					return
 				}
-				if err := deleteCanvasBoard(canonicalRoot, req.BoardID); err != nil {
+				if err := services.DeleteCanvasBoard(canonicalRoot, req.BoardID); err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.BoardID)
 					return
 				}
@@ -2203,6 +2203,253 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				sendJSON(w, http.StatusOK, res)
 			})
 		})
+
+		// ─── /api/import ───────────────────────────────────────────────────
+		r.Route("/import", func(r chi.Router) {
+			// POST /api/import/pinterest/preview
+			r.Post("/pinterest/preview", func(w http.ResponseWriter, r *http.Request) {
+				var req models.PinterestPreviewRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_URL", "Pinterest URL must not be empty.", "")
+					return
+				}
+
+				target, err := services.ResolvePinterestURL(req.URL)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_PINTEREST_URL", err.Error(), req.URL)
+					return
+				}
+
+				preview, err := services.FetchPinterestBoardInfo(target)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "PINTEREST_FETCH_FAILED", err.Error(), req.URL)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, preview)
+			})
+
+			// POST /api/import/pinterest/start
+			r.Post("/pinterest/start", func(w http.ResponseWriter, r *http.Request) {
+				var req models.PinterestImportRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "URL and rootPath are required.", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				jobID, err := services.GetImportManager().StartPinterestImport(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "IMPORT_START_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.PinterestImportResponse{
+					JobID:   jobID,
+					Success: true,
+					Message: "Pinterest import job started",
+				})
+			})
+
+			// GET /api/import/pinterest/progress
+			r.Get("/pinterest/progress", func(w http.ResponseWriter, r *http.Request) {
+				jobID := r.URL.Query().Get("jobId")
+				if jobID == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_JOB_ID", "jobId is required.", "")
+					return
+				}
+
+				job, exists := services.GetImportManager().GetJob(jobID)
+				if !exists {
+					sendError(w, http.StatusNotFound, "JOB_NOT_FOUND", "Import job not found or expired.", jobID)
+					return
+				}
+
+				// SSE stream if requested
+				if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.Header().Set("Cache-Control", "no-cache")
+					w.Header().Set("Connection", "keep-alive")
+
+					flusher, ok := w.(http.Flusher)
+					if !ok {
+						http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+						return
+					}
+
+					ch := job.Subscribe()
+					defer job.Unsubscribe(ch)
+
+					notify := r.Context().Done()
+
+					for {
+						select {
+						case <-notify:
+							return
+						case progress, ok := <-ch:
+							if !ok {
+								return
+							}
+							data, err := json.Marshal(progress)
+							if err == nil {
+								_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+								flusher.Flush()
+							}
+							if progress.Status == "completed" || progress.Status == "failed" || progress.Status == "cancelled" {
+								return
+							}
+						}
+					}
+				}
+
+				// JSON polling fallback
+				snapshot := job.GetProgress()
+
+				sendJSON(w, http.StatusOK, snapshot)
+			})
+
+			// POST /api/import/pinterest/cancel
+			r.Post("/pinterest/cancel", func(w http.ResponseWriter, r *http.Request) {
+				var req models.CancelPinterestImportRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.JobID == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_JOB_ID", "jobId is required.", "")
+					return
+				}
+
+				success := services.GetImportManager().CancelJob(req.JobID)
+				sendJSON(w, http.StatusOK, map[string]bool{"success": success})
+			})
+		})
+
+		// ─── /api/blender ──────────────────────────────────────────────────
+		r.Route("/blender", func(r chi.Router) {
+			// POST /api/blender/send
+			r.Post("/send", func(w http.ResponseWriter, r *http.Request) {
+				var req models.BlenderSendRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.MediaPath) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_MEDIA_TYPE", "mediaPath is required.", "")
+					return
+				}
+
+				item := services.GetBlenderHub().SendItem(req)
+				status := services.GetBlenderHub().GetStatus()
+
+				msg := "Reference sent to Blender"
+				if !status.Connected {
+					msg = "Reference queued for Blender (addon will receive when active)"
+				}
+
+				sendJSON(w, http.StatusOK, models.BlenderSendResponse{
+					Success:          true,
+					Item:             item,
+					ConnectedClients: status.ClientCount,
+					Message:          msg,
+				})
+			})
+
+			// GET /api/blender/poll
+			r.Get("/poll", func(w http.ResponseWriter, r *http.Request) {
+				services.GetBlenderHub().RecordHeartbeat()
+
+				sinceStr := r.URL.Query().Get("since")
+				var since int64 = 0
+				if sinceStr != "" {
+					if val, err := strconv.ParseInt(sinceStr, 10, 64); err == nil {
+						since = val
+					}
+				}
+
+				timeoutSec := 0
+				if tStr := r.URL.Query().Get("timeout"); tStr != "" {
+					if val, err := strconv.Atoi(tStr); err == nil && val > 0 {
+						if val > 30 {
+							val = 30
+						}
+						timeoutSec = val
+					}
+				}
+
+				items, ts := services.GetBlenderHub().PollItems(since, time.Duration(timeoutSec)*time.Second)
+				if items == nil {
+					items = []models.BlenderItem{}
+				}
+
+				sendJSON(w, http.StatusOK, models.BlenderPollResponse{
+					Items:     items,
+					Timestamp: ts,
+				})
+			})
+
+			// GET /api/blender/events (SSE)
+			r.Get("/events", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("Connection", "keep-alive")
+
+				flusher, ok := w.(http.Flusher)
+				if !ok {
+					http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+					return
+				}
+
+				ch := services.GetBlenderHub().Subscribe()
+				defer services.GetBlenderHub().Unsubscribe(ch)
+
+				// Send initial connected event
+				_, _ = fmt.Fprintf(w, "event: connected\ndata: {\"status\":\"connected\"}\n\n")
+				flusher.Flush()
+
+				notify := r.Context().Done()
+				ticker := time.NewTicker(10 * time.Second)
+				defer ticker.Stop()
+
+				for {
+					select {
+					case <-notify:
+						return
+					case <-ticker.C:
+						// Keepalive ping
+						_, _ = fmt.Fprintf(w, ": ping\n\n")
+						flusher.Flush()
+					case item, ok := <-ch:
+						if !ok {
+							return
+						}
+						data, err := json.Marshal(item)
+						if err == nil {
+							_, _ = fmt.Fprintf(w, "event: send\ndata: %s\n\n", data)
+							flusher.Flush()
+						}
+					}
+				}
+			})
+
+			// POST /api/blender/heartbeat
+			r.Post("/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+				services.GetBlenderHub().RecordHeartbeat()
+				sendJSON(w, http.StatusOK, models.BlenderHeartbeatResponse{
+					Success:   true,
+					Timestamp: time.Now().Unix(),
+				})
+			})
+
+			// GET /api/blender/status
+			r.Get("/status", func(w http.ResponseWriter, r *http.Request) {
+				status := services.GetBlenderHub().GetStatus()
+				sendJSON(w, http.StatusOK, status)
+			})
+
+			// POST /api/blender/clear
+			r.Post("/clear", func(w http.ResponseWriter, r *http.Request) {
+				services.GetBlenderHub().Clear()
+				sendJSON(w, http.StatusOK, map[string]bool{"success": true})
+			})
+		})
 	})
 
 	// Catch-all handler for API 404 and Web SPA static serving
@@ -2259,160 +2506,4 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// ─── PureRef Canvas / Moodboard Persistence Helpers ──────────────────────────
-
-func getBoardsDir(rootPath string) (string, error) {
-	boardsDir := filepath.Join(rootPath, "boards")
-	if err := os.MkdirAll(boardsDir, 0755); err != nil {
-		return "", err
-	}
-	return boardsDir, nil
-}
-
-func listCanvasBoards(rootPath string) ([]models.CanvasBoardInfo, error) {
-	dir, err := getBoardsDir(rootPath)
-	if err != nil {
-		return nil, err
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	var boards []models.CanvasBoardInfo
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
-			continue
-		}
-		filePath := filepath.Join(dir, entry.Name())
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			continue
-		}
-		var b models.CanvasBoard
-		if err := json.Unmarshal(data, &b); err != nil {
-			continue
-		}
-		boards = append(boards, models.CanvasBoardInfo{
-			ID:        b.ID,
-			Name:      b.Name,
-			CreatedAt: b.CreatedAt,
-			UpdatedAt: b.UpdatedAt,
-			NodeCount: len(b.Nodes),
-		})
-	}
-
-	// Auto-create default board if no boards exist
-	if len(boards) == 0 {
-		defaultBoard := models.CanvasBoard{
-			ID:        "main_board",
-			Name:      "Main Board",
-			CreatedAt: time.Now().Format(time.RFC3339),
-			UpdatedAt: time.Now().Format(time.RFC3339),
-			Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
-			Nodes:     []models.CanvasNode{},
-		}
-		saved, err := saveCanvasBoard(rootPath, defaultBoard)
-		if err == nil {
-			boards = append(boards, models.CanvasBoardInfo{
-				ID:        saved.ID,
-				Name:      saved.Name,
-				CreatedAt: saved.CreatedAt,
-				UpdatedAt: saved.UpdatedAt,
-				NodeCount: 0,
-			})
-		}
-	}
-
-	return boards, nil
-}
-
-func loadCanvasBoard(rootPath, id string) (models.CanvasBoard, error) {
-	dir, err := getBoardsDir(rootPath)
-	if err != nil {
-		return models.CanvasBoard{}, err
-	}
-
-	fileName := id
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
-	}
-	filePath := filepath.Join(dir, fileName)
-
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		if id == "main_board" {
-			defaultBoard := models.CanvasBoard{
-				ID:        "main_board",
-				Name:      "Main Board",
-				CreatedAt: time.Now().Format(time.RFC3339),
-				UpdatedAt: time.Now().Format(time.RFC3339),
-				Viewport:  models.CanvasViewport{X: 0, Y: 0, Zoom: 1.0},
-				Nodes:     []models.CanvasNode{},
-			}
-			return saveCanvasBoard(rootPath, defaultBoard)
-		}
-		return models.CanvasBoard{}, err
-	}
-
-	var board models.CanvasBoard
-	if err := json.Unmarshal(data, &board); err != nil {
-		return models.CanvasBoard{}, err
-	}
-	return board, nil
-}
-
-func saveCanvasBoard(rootPath string, board models.CanvasBoard) (models.CanvasBoard, error) {
-	dir, err := getBoardsDir(rootPath)
-	if err != nil {
-		return models.CanvasBoard{}, err
-	}
-
-	if board.ID == "" {
-		board.ID = fmt.Sprintf("board_%d", time.Now().Unix())
-	}
-	if board.Name == "" {
-		board.Name = "Untitled Board"
-	}
-	now := time.Now().Format(time.RFC3339)
-	if board.CreatedAt == "" {
-		board.CreatedAt = now
-	}
-	board.UpdatedAt = now
-	if board.Nodes == nil {
-		board.Nodes = []models.CanvasNode{}
-	}
-
-	fileName := board.ID
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
-	}
-	filePath := filepath.Join(dir, fileName)
-
-	data, err := json.MarshalIndent(board, "", "  ")
-	if err != nil {
-		return models.CanvasBoard{}, err
-	}
-
-	if err := os.WriteFile(filePath, data, 0644); err != nil {
-		return models.CanvasBoard{}, err
-	}
-
-	return board, nil
-}
-
-func deleteCanvasBoard(rootPath, id string) error {
-	dir, err := getBoardsDir(rootPath)
-	if err != nil {
-		return err
-	}
-
-	fileName := id
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
-	}
-	filePath := filepath.Join(dir, fileName)
-	return os.Remove(filePath)
-}
 

@@ -1,11 +1,13 @@
 import { FolderInput, Trash2, CheckSquare, Square, X } from "lucide-react";
 import { Button } from "../../components/ui/Button";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface BatchActionBarProps {
   selectedCount: number;
   totalCount: number;
   onMoveClick: () => void;
   onDeleteClick: () => void;
+  onSendToBlenderClick?: () => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
   isAllSelected: boolean;
@@ -16,6 +18,7 @@ export function BatchActionBar({
   totalCount,
   onMoveClick,
   onDeleteClick,
+  onSendToBlenderClick,
   onSelectAll,
   onDeselectAll,
   isAllSelected,
@@ -35,6 +38,18 @@ export function BatchActionBar({
 
         {/* Action buttons */}
         <div className="flex items-center gap-2">
+          {onSendToBlenderClick && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={onSendToBlenderClick}
+              className="flex items-center gap-1.5 text-xs bg-amber-500/15 hover:bg-amber-500 hover:text-black border border-amber-500/30 text-amber-300"
+            >
+              <BlenderIcon size={13} />
+              <span>Send to Blender</span>
+            </Button>
+          )}
+
           <Button
             size="sm"
             variant="secondary"

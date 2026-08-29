@@ -12,6 +12,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "reload": "bash scripts/reload.sh",
+    "addon:zip": "python3 scripts/build_blender_addon.py",
     "censor:server": "bash erax-censor-cli/run.sh"
   },
   "engines": {

@@ -17,6 +17,7 @@ import {
   Flame,
   Timer,
   FolderTree,
+  DownloadCloud,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
 
@@ -142,6 +143,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       shortcut: "⌘7",
       group: "Actions",
       accentVar: "var(--accent)",
+      action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
+    },
+    {
+      id: "action-pinterest-import",
+      label: "Import Public Pinterest Board by Link",
+      icon: DownloadCloud,
+      group: "Actions",
+      accentVar: "#E60023",
       action: () => { navigate({ view: "IMPORT_VIDEO" }); onClose(); },
     },
     {

@@ -729,3 +729,130 @@ type CleanOrphansResponse struct {
 	RemovedSidecarsCount int  `json:"removedSidecarsCount"`
 }
 
+// ─── Pinterest Import Types ──────────────────────────────────────────────────
+
+type PinterestPinItem struct {
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	Description  string  `json:"description"`
+	ImageURL     string  `json:"imageUrl"`
+	ThumbnailURL string  `json:"thumbnailUrl"`
+	SourceURL    *string `json:"sourceUrl,omitempty"`
+	Link         *string `json:"link,omitempty"`
+	Pinner       *string `json:"pinner,omitempty"`
+	Width        *int    `json:"width,omitempty"`
+	Height       *int    `json:"height,omitempty"`
+}
+
+type PinterestPreviewRequest struct {
+	URL string `json:"url"`
+}
+
+type PinterestPreviewResponse struct {
+	URL           string             `json:"url"`
+	BoardName     string             `json:"boardName"`
+	BoardSlug     string             `json:"boardSlug"`
+	Username      string             `json:"username"`
+	AuthorName    *string            `json:"authorName,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	CoverImageURL *string            `json:"coverImageUrl,omitempty"`
+	PinCount      int                `json:"pinCount"`
+	PreviewPins   []PinterestPinItem `json:"previewPins"`
+}
+
+type PinterestImportRequest struct {
+	RootPath              string   `json:"rootPath"`
+	URL                   string   `json:"url"`
+	TargetFolder          *string  `json:"targetFolder,omitempty"`
+	CreateCanvasBoard     *bool    `json:"createCanvasBoard,omitempty"`
+	CanvasBoardName       *string  `json:"canvasBoardName,omitempty"`
+	Tags                  []string `json:"tags,omitempty"`
+	MaxPins               *int     `json:"maxPins,omitempty"`
+	PreferOriginalQuality *bool    `json:"preferOriginalQuality,omitempty"`
+}
+
+type PinterestImportResponse struct {
+	JobID   string `json:"jobId"`
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+}
+
+type PinterestDownloadedItem struct {
+	RelativePath string  `json:"relativePath"`
+	Title        string  `json:"title"`
+	ThumbnailURL *string `json:"thumbnailUrl,omitempty"`
+}
+
+type PinterestImportProgress struct {
+	JobID                string                    `json:"jobId"`
+	Status               string                    `json:"status"` // "pending", "fetching_pins", "downloading", "creating_board", "completed", "failed", "cancelled"
+	BoardName            string                    `json:"boardName"`
+	TargetFolder         string                    `json:"targetFolder"`
+	TotalPins            int                       `json:"totalPins"`
+	DownloadedCount      int                       `json:"downloadedCount"`
+	FailedCount          int                       `json:"failedCount"`
+	CurrentPinTitle      *string                   `json:"currentPinTitle,omitempty"`
+	CurrentPinThumb      *string                   `json:"currentPinThumb,omitempty"`
+	CreatedCanvasBoardID *string                   `json:"createdCanvasBoardId,omitempty"`
+	Error                *string                   `json:"error,omitempty"`
+	DownloadedItems      []PinterestDownloadedItem `json:"downloadedItems"`
+}
+
+type CancelPinterestImportRequest struct {
+	JobID string `json:"jobId"`
+}
+
+// ─── Blender Bridge Integration Types ────────────────────────────────────────
+
+type BlenderItem struct {
+	ID         string  `json:"id"`
+	RootPath   string  `json:"rootPath"`
+	MediaPath  string  `json:"mediaPath"`
+	Title      string  `json:"title"`
+	MediaType  string  `json:"mediaType"` // "image", "video", "gif", "clip"
+	ImportMode string  `json:"importMode,omitempty"` // "PLANE", "EMPTY", "CAMERA", "IMAGE_EDITOR", "DEFAULT"
+	Scale      float64 `json:"scale,omitempty"`
+	Timestamp  int64   `json:"timestamp"`
+}
+
+type BlenderSendRequest struct {
+	RootPath   string  `json:"rootPath"`
+	MediaPath  string  `json:"mediaPath"`
+	Title      string  `json:"title,omitempty"`
+	MediaType  string  `json:"mediaType,omitempty"`
+	ImportMode string  `json:"importMode,omitempty"`
+	Scale      float64 `json:"scale,omitempty"`
+}
+
+type BlenderSendResponse struct {
+	Success          bool        `json:"success"`
+	Item             BlenderItem `json:"item"`
+	ConnectedClients int         `json:"connectedClients"`
+	Message          string      `json:"message,omitempty"`
+}
+
+type BlenderPollResponse struct {
+	Items     []BlenderItem `json:"items"`
+	Timestamp int64         `json:"timestamp"`
+}
+
+type BlenderStatusResponse struct {
+	Connected      bool  `json:"connected"`
+	ClientCount    int   `json:"clientCount"`
+	LastSeenAgoSec int64 `json:"lastSeenAgoSec"`
+	QueueLength    int   `json:"queueLength"`
+	ServerTime     int64 `json:"serverTime"`
+}
+
+type BlenderHeartbeatRequest struct {
+	ClientVersion string `json:"clientVersion,omitempty"`
+	BlenderVersion string `json:"blenderVersion,omitempty"`
+}
+
+type BlenderHeartbeatResponse struct {
+	Success   bool  `json:"success"`
+	Timestamp int64 `json:"timestamp"`
+}
+
+
+

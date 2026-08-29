@@ -36,6 +36,8 @@ import { fetchBoards, fetchBoard, saveBoard } from "../../lib/api";
 import { useVaultNavigate } from "../../lib/router";
 import type { CanvasBoard, CanvasNode } from "@reference-vault/shared";
 import { HudTooltip } from "../../components/ui/HudTooltip";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
+import { useSendToBlender } from "../../lib/useSendToBlender";
 
 interface MediaLightboxProps {
   item: FeedMediaItem;
@@ -98,6 +100,7 @@ export function MediaLightbox({
   onOpenTagEditor,
 }: MediaLightboxProps) {
   const navigate = useVaultNavigate();
+  const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -286,7 +289,16 @@ export function MediaLightbox({
         onToggleFavorite(item.id);
       } else if (e.key === "b" || e.key === "B") {
         e.preventDefault();
-        handleAddToCanvas();
+        if (e.shiftKey) {
+          sendToBlenderWorkspace({
+            rootPath,
+            mediaPath: activeMediaPath,
+            title: item.title,
+            mediaType: item.mediaType,
+          });
+        } else {
+          handleAddToCanvas();
+        }
       } else if (e.key === "+" || e.key === "=") handleZoomIn();
       else if (e.key === "-") handleZoomOut();
       else if (e.key === "0") resetZoom();
@@ -302,6 +314,9 @@ export function MediaLightbox({
     onPrev,
     onNext,
     item,
+    rootPath,
+    activeMediaPath,
+    sendToBlenderWorkspace,
     onDeleteRequest,
     onOpenPalette,
     onToggleFavorite,
@@ -741,8 +756,27 @@ export function MediaLightbox({
 
         <div className="w-[1px] h-5 bg-white/12" />
 
-        {/* Feature Actions Group (Palette, Moodboard, Practice, Censor, Copy, Favorite, Delete, Link) */}
+        {/* Feature Actions Group (Blender, Palette, Moodboard, Practice, Censor, Copy, Favorite, Delete, Link) */}
         <div className="flex items-center gap-1">
+          {/* Send to Blender */}
+          <HudTooltip label="Send to Blender (Shift+B)">
+            <button
+              type="button"
+              onClick={() =>
+                sendToBlenderWorkspace({
+                  rootPath,
+                  mediaPath: activeMediaPath,
+                  title: item.title,
+                  mediaType: item.mediaType,
+                })
+              }
+              aria-label="Send to Blender"
+              className="flex items-center justify-center h-8 w-8 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 hover:border-amber-400 hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
+            >
+              <BlenderIcon size={15} />
+            </button>
+          </HudTooltip>
+
           {/* Color Palette Viewer */}
           <HudTooltip label="Color Palette">
             <button

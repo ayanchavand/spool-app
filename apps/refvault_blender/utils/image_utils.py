@@ -10,14 +10,65 @@ def get_image_aspect_ratio(image: bpy.types.Image) -> float:
     return 1.0
 
 
-def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 2.0) -> bpy.types.Object:
-    """Imports image or video file as a textured 3D Plane object matching aspect ratio."""
-    context = bpy.context
-    
-    # Load image/movie into Blender data
+def import_as_empty_image(filepath: str, name: str = "RefVault_RefImage", scale: float = 2.0) -> bpy.types.Object:
+    """
+    Imports image as a direct Blender Reference Image (Empty Image object).
+    This is a direct, unshaded reference overlay in 3D Viewport without geometry/material shader nodes.
+    """
     img = bpy.data.images.load(filepath, check_existing=True)
     
-    # Determine video vs static image
+    empty_obj = bpy.data.objects.new(name=name, object_data=None)
+    empty_obj.empty_display_type = 'IMAGE'
+    empty_obj.data = img
+    empty_obj.use_empty_image_alpha = True
+    empty_obj.empty_image_side = 'DOUBLE_SIDED'
+    empty_obj.empty_image_offset = (-0.5, -0.5)  # Center pivot
+    empty_obj.empty_display_size = scale
+
+    ext = os.path.splitext(filepath)[1].lower()
+    is_video = ext in (".mp4", ".mkv", ".mov", ".avi", ".webm")
+    if is_video and hasattr(empty_obj, "image_user") and empty_obj.image_user:
+        empty_obj.image_user.use_auto_refresh = True
+        empty_obj.image_user.frame_duration = 100000
+        empty_obj.image_user.frame_start = 1
+
+    aspect = get_image_aspect_ratio(img)
+    empty_obj.scale = (aspect, 1.0, 1.0)
+    
+    # Safe collection linking
+    scene = bpy.context.scene if (bpy.context and bpy.context.scene) else (bpy.data.scenes[0] if bpy.data.scenes else None)
+    collection = scene.collection if scene else (bpy.context.collection if bpy.context else None)
+    if not collection and bpy.data.collections:
+        collection = bpy.data.collections[0]
+
+    if collection:
+        collection.objects.link(empty_obj)
+    
+    if bpy.context and bpy.context.view_layer:
+        try:
+            bpy.ops.object.select_all(action='DESELECT')
+            empty_obj.select_set(True)
+            bpy.context.view_layer.objects.active = empty_obj
+        except Exception:
+            pass
+    
+    # Align rotation to active 3D Viewport view if available
+    if bpy.context and bpy.context.screen:
+        for area in bpy.context.screen.areas:
+            if area.type == 'VIEW_3D':
+                rv3d = getattr(area.spaces.active, "region_3d", None)
+                if rv3d:
+                    empty_obj.rotation_euler = rv3d.view_rotation.to_euler()
+                area.tag_redraw()
+                break
+            
+    return empty_obj
+
+
+def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 2.0) -> bpy.types.Object:
+    """Imports image or video file as a textured 3D Plane object matching aspect ratio."""
+    img = bpy.data.images.load(filepath, check_existing=True)
+    
     ext = os.path.splitext(filepath)[1].lower()
     is_video = ext in (".mp4", ".mkv", ".mov", ".avi", ".webm")
     
@@ -25,10 +76,8 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
     width = scale * aspect
     height = scale
     
-    # Create Mesh and Object
     mesh = bpy.data.meshes.new(name=f"{name}_Mesh")
     
-    # Vertices for plane centered at origin
     half_w = width / 2.0
     half_h = height / 2.0
     verts = [
@@ -42,7 +91,6 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
     mesh.from_pydata(verts, [], faces)
     mesh.update()
     
-    # Setup UV map
     if not mesh.uv_layers:
         uv_layer = mesh.uv_layers.new(name="UVMap")
     else:
@@ -53,23 +101,29 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
         uv_layer.data[loop.index].uv = uv_data[i % 4]
         
     obj = bpy.data.objects.new(name=name, object_data=mesh)
-    context.collection.objects.link(obj)
     
-    # Select and make active
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    context.view_layer.objects.active = obj
+    scene = bpy.context.scene if (bpy.context and bpy.context.scene) else (bpy.data.scenes[0] if bpy.data.scenes else None)
+    collection = scene.collection if scene else (bpy.context.collection if bpy.context else None)
+    if not collection and bpy.data.collections:
+        collection = bpy.data.collections[0]
+        
+    if collection:
+        collection.objects.link(obj)
     
-    # Create Material
+    if bpy.context and bpy.context.view_layer:
+        try:
+            bpy.ops.object.select_all(action='DESELECT')
+            obj.select_set(True)
+            bpy.context.view_layer.objects.active = obj
+        except Exception:
+            pass
+    
     mat = bpy.data.materials.new(name=f"{name}_Mat")
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
-    
-    # Clear default nodes
     nodes.clear()
     
-    # Create nodes: ShaderNodeTexImage -> ShaderNodeBsdfPrincipled -> ShaderNodeOutputMaterial
     output_node = nodes.new(type="ShaderNodeOutputMaterial")
     output_node.location = (400, 0)
     
@@ -82,67 +136,72 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
     
     if is_video:
         tex_node.image_user.use_auto_refresh = True
-        tex_node.image_user.frame_duration = 100000  # Default long duration
+        tex_node.image_user.frame_duration = 100000
         tex_node.image_user.frame_start = 1
         
     links.new(tex_node.outputs["Color"], bsdf_node.inputs["Base Color"])
     links.new(bsdf_node.outputs["BSDF"], output_node.inputs["Surface"])
     
-    # Assign material to object
     obj.data.materials.append(mat)
-    
     return obj
 
 
-def import_as_empty_image(filepath: str, name: str = "RefVault_EmptyImage") -> bpy.types.Object:
-    """Imports image as an Empty object with image display type."""
-    context = bpy.context
-    img = bpy.data.images.load(filepath, check_existing=True)
-    
-    empty_obj = bpy.data.objects.new(name=name, object_data=None)
-    empty_obj.empty_display_type = 'IMAGE'
-    empty_obj.data = img
-    empty_obj.use_empty_image_alpha = True
-    
-    context.collection.objects.link(empty_obj)
-    
-    bpy.ops.object.select_all(action='DESELECT')
-    empty_obj.select_set(True)
-    context.view_layer.objects.active = empty_obj
-    
-    # Align to active 3D Viewport camera view if in 3D View
-    for area in context.screen.areas:
-        if area.type == 'VIEW_3D':
-            rv3d = area.spaces.active.region_3d
-            if rv3d:
-                empty_obj.rotation_euler = rv3d.view_rotation.to_euler()
-            break
-            
-    return empty_obj
-
-
 def open_in_image_editor(filepath: str, name: str = "RefVault_Image") -> bool:
-    """Loads image into Blender and switches or assigns to an Image Editor area."""
+    """
+    Loads image into Blender and displays it in an Image Editor section.
+    If an Image Editor area already exists in the current workspace, updates it.
+    If none exists, automatically splits the 3D Viewport vertically to create a new
+    dedicated Image Editor panel section in the current workspace and displays the image.
+    """
     context = bpy.context
     img = bpy.data.images.load(filepath, check_existing=True)
     img.name = name
     
-    # Look for existing IMAGE_EDITOR area
-    image_editor_space = None
+    if not context or not hasattr(context, "screen") or not context.screen:
+        return True
+
+    # 1. Look for existing IMAGE_EDITOR area in current screen/workspace
     for area in context.screen.areas:
         if area.type == 'IMAGE_EDITOR':
-            image_editor_space = area.spaces.active
-            break
-            
-    if image_editor_space:
-        image_editor_space.image = img
-        return True
-        
-    # If no Image Editor found, switch the active area under cursor or current area to IMAGE_EDITOR
-    if context.area:
-        context.area.type = 'IMAGE_EDITOR'
-        if context.area.spaces.active:
-            context.area.spaces.active.image = img
-        return True
-        
-    return False
+            if area.spaces.active:
+                area.spaces.active.image = img
+                area.tag_redraw()
+                return True
+
+    # 2. No Image Editor found: automatically split the largest VIEW_3D area
+    target_area = None
+    max_area_size = 0
+    for area in context.screen.areas:
+        if area.type == 'VIEW_3D':
+            size = area.width * area.height
+            if size > max_area_size:
+                max_area_size = size
+                target_area = area
+
+    if not target_area and context.screen.areas:
+        target_area = context.screen.areas[0]
+
+    if target_area:
+        existing_areas = set(context.screen.areas)
+        try:
+            # Use context.temp_override (Blender 3.2+ / 4.x / 5.x)
+            if hasattr(context, "temp_override"):
+                with context.temp_override(area=target_area):
+                    bpy.ops.screen.area_split(direction='VERTICAL', factor=0.35)
+            else:
+                override = context.copy()
+                override['area'] = target_area
+                bpy.ops.screen.area_split(override, direction='VERTICAL', factor=0.35)
+
+            # Find the newly created area from the split
+            for area in context.screen.areas:
+                if area not in existing_areas:
+                    area.type = 'IMAGE_EDITOR'
+                    if area.spaces.active:
+                        area.spaces.active.image = img
+                    area.tag_redraw()
+                    return True
+        except Exception as e:
+            print(f"[RefVault] Workspace area split error: {e}")
+
+    return True

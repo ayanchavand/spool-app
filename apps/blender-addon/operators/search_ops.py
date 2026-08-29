@@ -53,19 +53,21 @@ class REFVAULT_OT_refresh_library(Operator):
                     if not matches_title and not matches_tags:
                         continue
 
+                root_p = item.get("rootPath", "") or client.get_active_library_root()
                 new_item = scene.refvault_items.add()
                 new_item.relative_path = rel_path
+                new_item.root_path = root_p
                 new_item.title = os.path.basename(rel_path) or rel_path
                 new_item.media_type = mtype
                 new_item.tags = ", ".join(tags)
 
                 # 3. Load / Cache Thumbnail Preview for Images & GIFs
                 if pcoll and mtype in ("image", "gif"):
-                    icon_key = f"thumb_{hash(rel_path)}"
+                    icon_key = f"thumb_{abs(hash(rel_path))}"
                     if icon_key in pcoll:
                         new_item.icon_id = pcoll[icon_key].icon_id
                     else:
-                        ok_dl, local_path = client.download_media_file(rel_path)
+                        ok_dl, local_path = client.download_media_file(rel_path, root_path=root_p)
                         if ok_dl and local_path and os.path.exists(local_path):
                             try:
                                 thumb_icon = pcoll.load(icon_key, local_path, 'IMAGE')

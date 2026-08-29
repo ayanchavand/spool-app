@@ -938,3 +938,130 @@ export interface GestureSessionSummary {
   config: GestureSessionConfig;
 }
 
+// ─── Pinterest Import Types ──────────────────────────────────────────────────
+
+export interface PinterestPinItem {
+  id: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  sourceUrl?: string;
+  link?: string;
+  pinner?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface PinterestPreviewRequest {
+  url: string;
+}
+
+export interface PinterestPreviewResponse {
+  url: string;
+  boardName: string;
+  boardSlug: string;
+  username: string;
+  authorName?: string;
+  description?: string;
+  coverImageUrl?: string;
+  pinCount: number;
+  previewPins: PinterestPinItem[];
+}
+
+export interface PinterestImportRequest {
+  rootPath: string;
+  url: string;
+  targetFolder?: string;
+  createCanvasBoard?: boolean;
+  canvasBoardName?: string;
+  tags?: string[];
+  maxPins?: number;
+  preferOriginalQuality?: boolean;
+}
+
+export interface PinterestImportResponse {
+  jobId: string;
+  success: boolean;
+  message: string;
+}
+
+export interface PinterestImportProgress {
+  jobId: string;
+  status: "pending" | "fetching_pins" | "downloading" | "creating_board" | "completed" | "failed" | "cancelled";
+  boardName: string;
+  targetFolder: string;
+  totalPins: number;
+  downloadedCount: number;
+  failedCount: number;
+  currentPinTitle?: string;
+  currentPinThumb?: string;
+  createdCanvasBoardId?: string;
+  error?: string;
+  downloadedItems: {
+    relativePath: string;
+    title: string;
+    thumbnailUrl?: string;
+  }[];
+}
+
+export interface CancelPinterestImportRequest {
+  jobId: string;
+}
+
+// ─── Blender Bridge Integration Types ────────────────────────────────────────
+
+export type BlenderImportMode = "PLANE" | "EMPTY" | "CAMERA" | "IMAGE_EDITOR" | "DEFAULT";
+
+export interface BlenderItem {
+  id: string;
+  rootPath: string;
+  mediaPath: string;
+  title: string;
+  mediaType: "image" | "video" | "gif" | "clip" | string;
+  importMode?: BlenderImportMode | string;
+  scale?: number;
+  timestamp: number;
+}
+
+export interface BlenderSendRequest {
+  rootPath: string;
+  mediaPath: string;
+  title?: string;
+  mediaType?: "image" | "video" | "gif" | "clip" | string;
+  importMode?: BlenderImportMode | string;
+  scale?: number;
+}
+
+export interface BlenderSendResponse {
+  success: boolean;
+  item: BlenderItem;
+  connectedClients: number;
+  message?: string;
+}
+
+export interface BlenderPollResponse {
+  items: BlenderItem[];
+  timestamp: number;
+}
+
+export interface BlenderStatusResponse {
+  connected: boolean;
+  clientCount: number;
+  lastSeenAgoSec: number;
+  queueLength: number;
+  serverTime?: number;
+}
+
+export interface BlenderHeartbeatRequest {
+  clientVersion?: string;
+  blenderVersion?: string;
+}
+
+export interface BlenderHeartbeatResponse {
+  success: boolean;
+  timestamp: number;
+}
+
+
+

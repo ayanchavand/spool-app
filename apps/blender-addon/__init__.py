@@ -1,10 +1,10 @@
 bl_info = {
     "name": "Reference Vault Integration",
     "author": "Reference Vault Team",
-    "version": (1, 3, 0),
+    "version": (1, 4, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar (N) > RefVault Tab",
-    "description": "Seamlessly search, preview, and load Reference Vault media inside Blender",
+    "description": "Receive references sent from Reference Vault Web App and import into Blender",
     "warning": "",
     "doc_url": "https://github.com/your-username/reference-vault",
     "category": "3D View",
@@ -12,25 +12,55 @@ bl_info = {
 
 import bpy
 from bpy.types import PropertyGroup
-from bpy.props import StringProperty, EnumProperty, CollectionProperty, IntProperty
+from bpy.props import StringProperty, EnumProperty, CollectionProperty, IntProperty, BoolProperty
 
 from .preferences import ReferenceVaultPreferences, get_preferences
 from .operators import register_operators, unregister_operators
+from .operators.bridge_ops import BridgeManager
 from .ui import register_ui, unregister_ui
 from .utils.preview_utils import init_preview_collection, remove_preview_collection
 from .utils.viewport_preview import ViewportPreviewOverlay
 
 
 class RefVaultItem(PropertyGroup):
+    id: StringProperty(name="ID", default="") # type: ignore
     relative_path: StringProperty(name="Relative Path") # type: ignore
+    root_path: StringProperty(name="Root Path", default="") # type: ignore
     title: StringProperty(name="Title") # type: ignore
     media_type: StringProperty(name="Media Type", default="image") # type: ignore
     tags: StringProperty(name="Tags", default="") # type: ignore
     thumbnail_path: StringProperty(name="Thumbnail Path", default="") # type: ignore
     icon_id: IntProperty(name="Icon ID", default=0) # type: ignore
+    timestamp: IntProperty(name="Timestamp", default=0) # type: ignore
 
 
 addon_keymaps = []
+
+
+def _on_scene_import_mode_update(self, context):
+    prefs = get_preferences(context)
+    if prefs and hasattr(prefs, "default_import_mode"):
+        try:
+            if prefs.default_import_mode != self.refvault_active_import_mode:
+                prefs.default_import_mode = self.refvault_active_import_mode
+        except Exception:
+            pass
+
+
+def _auto_start_bridge():
+    """Starts bridge listener on background thread once Blender is initialized"""
+    try:
+        prefs = get_preferences(bpy.context)
+        server_url = prefs.server_url if prefs else "http://localhost:4310"
+        mgr = BridgeManager.get_instance()
+        mgr.start(server_url)
+        if bpy.context and bpy.context.scene:
+            bpy.context.scene.refvault_bridge_active = True
+            if prefs and hasattr(prefs, "default_import_mode") and prefs.default_import_mode:
+                bpy.context.scene.refvault_active_import_mode = prefs.default_import_mode
+    except Exception as e:
+        print(f"[RefVault] Auto-start bridge error: {e}")
+    return None
 
 
 def register():
@@ -52,6 +82,16 @@ def register():
     bpy.types.Scene.refvault_status = StringProperty(
         name="Server Status",
         default="Disconnected",
+    )
+    bpy.types.Scene.refvault_bridge_active = BoolProperty(
+        name="Bridge Active",
+        description="Whether the bridge is actively receiving references sent from web app",
+        default=False,
+    )
+    bpy.types.Scene.refvault_auto_import = BoolProperty(
+        name="Auto-Import References",
+        description="Automatically import references into 3D view when sent from Reference Vault web app",
+        default=True,
     )
     bpy.types.Scene.refvault_search_query = StringProperty(
         name="Search Query",
@@ -84,14 +124,16 @@ def register():
         name="Import Mode",
         description="Choose how reference media is imported into Blender",
         items=[
-            ("PLANE", "3D Plane", "Import as 3D Plane object with texture shader"),
-            ("EMPTY", "Empty Image", "Import as Empty Image object"),
+            ("EMPTY", "Direct Reference", "Import as direct 3D Reference Image (Empty object, no shader/mesh)"),
+            ("PLANE", "Textured Plane", "Import as 3D Plane object with texture shader material"),
+            ("IMAGE_EDITOR", "Image Editor", "Open in Image Editor section (auto-splits workspace)"),
             ("CAMERA", "Camera Back", "Attach as active camera background image/video"),
-            ("IMAGE_EDITOR", "Image Editor", "Open reference in Image Editor workspace"),
         ],
-        default="PLANE",
+        default="EMPTY",
+        update=_on_scene_import_mode_update,
     )
     bpy.types.Scene.refvault_items = CollectionProperty(type=RefVaultItem)
+    bpy.types.Scene.refvault_incoming_queue = CollectionProperty(type=RefVaultItem)
 
     # Register Keymap (Shift + Alt + R)
     wm = bpy.context.window_manager
@@ -108,8 +150,17 @@ def register():
         kmi.properties.name = "VIEW3D_MT_refvault_pie"
         addon_keymaps.append((km, kmi))
 
+    # Auto-start bridge listener
+    bpy.app.timers.register(_auto_start_bridge, first_interval=0.5)
+
 
 def unregister():
+    # Stop Bridge Listener
+    try:
+        BridgeManager.get_instance().stop()
+    except Exception:
+        pass
+
     # Remove GPU Viewport draw handler
     ViewportPreviewOverlay.unregister_draw_handler()
 
@@ -120,6 +171,8 @@ def unregister():
 
     # Delete Scene Properties
     del bpy.types.Scene.refvault_status
+    del bpy.types.Scene.refvault_bridge_active
+    del bpy.types.Scene.refvault_auto_import
     del bpy.types.Scene.refvault_search_query
     del bpy.types.Scene.refvault_hovered_title
     del bpy.types.Scene.refvault_selected_item_path
@@ -127,6 +180,7 @@ def unregister():
     del bpy.types.Scene.refvault_media_type_filter
     del bpy.types.Scene.refvault_active_import_mode
     del bpy.types.Scene.refvault_items
+    del bpy.types.Scene.refvault_incoming_queue
 
     # Unregister Operators & UI
     unregister_ui()

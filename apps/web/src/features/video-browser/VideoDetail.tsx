@@ -38,6 +38,8 @@ import {
 } from 'lucide-react';
 import { getVideoDetail, putVideoMetadata, regenerateThumbnails, censorVideo } from '../../lib/api';
 import { useToast } from '../../components/ui';
+import { BlenderIcon } from '../../components/ui/BlenderIcon';
+import { useSendToBlender } from '../../lib/useSendToBlender';
 
 interface VideoDetailProps {
   rootPath: string;
@@ -136,6 +138,7 @@ export function VideoDetail({
   }
 
   const { showToast } = useToast();
+  const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const [isCensoringClip, setIsCensoringClip] = useState(false);
   const [censorProgress, setCensorProgress] = useState<CensorVideoProgress | null>(null);
   const [isCensorConfigModalOpen, setIsCensorConfigModalOpen] = useState(false);
@@ -418,6 +421,23 @@ export function VideoDetail({
                 <span>Play Main Video</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                sendToBlenderWorkspace({
+                  rootPath,
+                  mediaPath: selectedMediaPath,
+                  title: videoDisplayTitle,
+                  mediaType: isMainPlaying ? "video" : "clip",
+                });
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-400 border border-amber-500/30 transition-all cursor-pointer"
+              title="Send active video/clip to Blender 3D viewport"
+            >
+              <BlenderIcon size={14} />
+              <span className="font-mono text-[11px]">Send to Blender</span>
+            </button>
 
             <button
               type="button"

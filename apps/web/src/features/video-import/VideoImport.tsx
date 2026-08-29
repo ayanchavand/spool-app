@@ -2,6 +2,7 @@ import React, { useState, useCallback, useMemo, useRef, useEffect } from "react"
 import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus, Loader2 } from "lucide-react";
 import { createVideoPlaceholder, uploadVideo, uploadMediaFile, putVideoMetadata, ApiError } from "../../lib/api";
 import { Button, Input, Textarea, TagInput, StarRating, Badge, Card } from "../../components/ui";
+import { PinterestImportTab } from "../pinterest-import/PinterestImportTab";
 import type { LibraryConfig, LibraryConfigField, JsonObject } from "@reference-vault/shared";
 
 interface VideoImportProps {
@@ -10,7 +11,7 @@ interface VideoImportProps {
   onBack(): void;
   libraryConfig?: LibraryConfig;
   initialFiles?: File[];
-  initialImportType?: "video" | "media";
+  initialImportType?: "video" | "media" | "pinterest";
 }
 
 export function VideoImport({
@@ -21,7 +22,7 @@ export function VideoImport({
   initialFiles,
   initialImportType = "video",
 }: VideoImportProps) {
-  const [importType, setImportType] = useState<"video" | "media">(initialImportType);
+  const [importType, setImportType] = useState<"video" | "media" | "pinterest">(initialImportType);
 
   const [files, setFiles] = useState<File[]>([]);
   const [uploadingFileName, setUploadingFileName] = useState("");
@@ -129,14 +130,18 @@ export function VideoImport({
   }, []);
 
   const handleFilesChange = useCallback((selectedFiles: File[]) => {
-    processFilesForType(selectedFiles, importType);
+    if (importType !== "pinterest") {
+      processFilesForType(selectedFiles, importType);
+    }
   }, [importType, processFilesForType]);
 
   const hasInitializedFiles = useRef(false);
   useEffect(() => {
     if (initialFiles && initialFiles.length > 0 && !hasInitializedFiles.current) {
       hasInitializedFiles.current = true;
-      processFilesForType(initialFiles, initialImportType);
+      if (initialImportType !== "pinterest") {
+        processFilesForType(initialFiles, initialImportType);
+      }
     }
   }, [initialFiles, initialImportType, processFilesForType]);
 
@@ -347,7 +352,11 @@ export function VideoImport({
               Add Reference
             </p>
             <p className="font-mono text-xs text-[var(--text-secondary)] mt-0.5">
-              {importType === "video" ? "Import video reference into library" : "Import media asset directly"}
+              {importType === "video"
+                ? "Import video reference into library"
+                : importType === "media"
+                ? "Import media asset directly"
+                : "Import public Pinterest image boards by URL"}
             </p>
           </div>
         </div>
@@ -378,6 +387,18 @@ export function VideoImport({
           >
             Media Asset
           </Button>
+          <Button
+            type="button"
+            variant={importType === "pinterest" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => {
+              setImportType("pinterest");
+              setErrorMessage(null);
+            }}
+            className="font-mono text-xs"
+          >
+            Pinterest Board
+          </Button>
         </div>
       </div>
 
@@ -388,7 +409,10 @@ export function VideoImport({
         </div>
       )}
 
-      {/* Main Form */}
+      {importType === "pinterest" ? (
+        <PinterestImportTab rootPath={rootPath} onImportSuccess={onImportSuccess} />
+      ) : (
+      /* Main Form */
       <form onSubmit={handleSubmit} className={importType === "video" ? "grid gap-5 md:grid-cols-[1fr_0.9fr]" : "flex flex-col gap-5 max-w-2xl mx-auto w-full"}>
         {/* Left Side: Drag & Drop Zone */}
         <div className="flex flex-col gap-2.5">
@@ -674,6 +698,7 @@ export function VideoImport({
           </Button>
         )}
       </form>
+      )}
 
       {/* ── Import Progress Modal Overlay ────────────────────────────────── */}
       {isImporting && (

@@ -12,6 +12,7 @@ import {
   Sparkles,
   Inbox,
   Layers,
+  FileText,
 } from "lucide-react";
 import type { MediaFolderNode } from "@reference-vault/shared";
 import type { MediaTypeFilter, SmartBucketFilter } from "./types";
@@ -29,6 +30,7 @@ interface FolderTreeProps {
   onRenameFolder: (folderPath: string, currentName: string) => void;
   onDeleteFolder: (folder: MediaFolderNode) => void;
   onDropMediaToFolder: (targetFolderPath: string, mediaPaths: string[]) => void;
+  onMoveFolderToFolder: (sourceFolderPath: string, targetFolderPath: string) => void;
 }
 
 export function FolderTree({
@@ -44,6 +46,7 @@ export function FolderTree({
   onRenameFolder,
   onDeleteFolder,
   onDropMediaToFolder,
+  onMoveFolderToFolder,
 }: FolderTreeProps) {
   const visibleFolders = folders.filter((f) => {
     if (mediaTypeFilter === "all") return true;
@@ -126,6 +129,7 @@ export function FolderTree({
             onRenameFolder={onRenameFolder}
             onDeleteFolder={onDeleteFolder}
             onDropMediaToFolder={onDropMediaToFolder}
+            onMoveFolderToFolder={onMoveFolderToFolder}
           />
         ))}
       </div>
@@ -142,6 +146,7 @@ interface FolderTreeNodeItemProps {
   onRenameFolder: (folderPath: string, currentName: string) => void;
   onDeleteFolder: (folder: MediaFolderNode) => void;
   onDropMediaToFolder: (targetFolderPath: string, mediaPaths: string[]) => void;
+  onMoveFolderToFolder: (sourceFolderPath: string, targetFolderPath: string) => void;
 }
 
 function FolderTreeNodeItem({
@@ -153,8 +158,10 @@ function FolderTreeNodeItem({
   onRenameFolder,
   onDeleteFolder,
   onDropMediaToFolder,
+  onMoveFolderToFolder,
 }: FolderTreeNodeItemProps) {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [isDragging, setIsDragging] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const isActive = activePath === node.path;
@@ -176,6 +183,24 @@ function FolderTreeNodeItem({
     ) : (
       <Folder size={13} className={isActive ? "text-inherit" : "text-amber-400/80 shrink-0"} />
     );
+  };
+
+  const handleDragStart = (e: React.DragEvent) => {
+    if (isTopLevelType) {
+      e.preventDefault();
+      return;
+    }
+    e.stopPropagation();
+    setIsDragging(true);
+    e.dataTransfer.setData(
+      "application/json",
+      JSON.stringify({ type: "folder", folderPath: node.path, folderName: node.name })
+    );
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const handleDragEnd = () => {
+    setIsDragging(false);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -200,6 +225,26 @@ function FolderTreeNodeItem({
       const dataJson = e.dataTransfer.getData("application/json");
       if (dataJson) {
         const payload = JSON.parse(dataJson);
+
+        if (payload.type === "folder" && payload.folderPath) {
+          const sourcePath = payload.folderPath;
+          const targetPath = node.path;
+
+          // Prevent dropping into self or into its own subdirectories
+          if (sourcePath === targetPath || targetPath.startsWith(sourcePath + "/")) {
+            return;
+          }
+
+          // Prevent dropping if it's already directly inside this target folder
+          const currentParent = sourcePath.substring(0, sourcePath.lastIndexOf("/"));
+          if (currentParent === targetPath) {
+            return;
+          }
+
+          onMoveFolderToFolder(sourcePath, targetPath);
+          return;
+        }
+
         if (payload.mediaPaths && Array.isArray(payload.mediaPaths) && payload.mediaPaths.length > 0) {
           onDropMediaToFolder(node.path, payload.mediaPaths);
         }
@@ -210,11 +255,16 @@ function FolderTreeNodeItem({
   return (
     <div className="flex flex-col">
       <div
+        draggable={!isTopLevelType}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={`group relative flex items-center justify-between rounded-lg px-2 py-1 transition-all cursor-pointer ${
-          isDragOver
+          isDragging
+            ? "opacity-40 scale-[0.98] border border-dashed border-[var(--border-strong)]"
+            : isDragOver
             ? "ring-2 ring-[var(--accent)] bg-[var(--accent)]/20 text-[var(--accent-text)] scale-[1.02]"
             : isActive
             ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
@@ -242,6 +292,17 @@ function FolderTreeNodeItem({
           {getFolderIcon()}
 
           <span className="truncate text-xs tracking-tight capitalize">{node.name}</span>
+
+          {node.hasMetadata && (
+            <span
+              title={node.description ? `${node.description}` : "Has folder notes & sources"}
+              className={`ml-1 flex items-center shrink-0 ${
+                isActive ? "text-[var(--accent-text)] opacity-90" : "text-[var(--accent)]"
+              }`}
+            >
+              <FileText size={11} />
+            </span>
+          )}
         </div>
 
         {/* Count badge & Action Buttons */}
@@ -311,6 +372,7 @@ function FolderTreeNodeItem({
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
               onDropMediaToFolder={onDropMediaToFolder}
+              onMoveFolderToFolder={onMoveFolderToFolder}
             />
           ))}
         </div>

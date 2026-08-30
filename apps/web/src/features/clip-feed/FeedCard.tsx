@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Video,
   Film,
@@ -16,10 +16,11 @@ import {
   Tag,
   Plus,
   Shield,
+  Folder,
 } from "lucide-react";
 import type { FeedMediaItem } from "./types";
 import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
-import { getInitialAspectRatio, formatAspectRatio, feedAspectRatioCache } from "./utils";
+import { getInitialAspectRatio, formatAspectRatio, feedAspectRatioCache, splitFolderAndCustomTags } from "./utils";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
@@ -83,6 +84,11 @@ export function FeedCard({
 
   const displayImageSrc =
     item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
+
+  const { folderBreadcrumbs, customTags } = useMemo(
+    () => splitFolderAndCustomTags(item.mediaPath, item.tags),
+    [item.mediaPath, item.tags]
+  );
 
   // Reset image error state when item or displayImageSrc changes
   useEffect(() => {
@@ -416,15 +422,42 @@ export function FeedCard({
               </div>
             </div>
 
-            {/* Bottom overlay: title + JSON-backed tags */}
-            <div className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-1 p-3.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100 pointer-events-auto">
+            {/* Bottom overlay: title + breadcrumb + JSON-backed custom tags */}
+            <div className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-1 p-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100 pointer-events-auto">
               <h4 className="text-xs font-bold text-white line-clamp-1 drop-shadow-md" title={item.title}>
                 {item.title}
               </h4>
-              <div className="flex flex-wrap items-center gap-1 mt-0.5" role="list" aria-label="JSON Tags">
-                {item.tags.length > 0 ? (
+
+              {/* Clean Folder Breadcrumb Pill */}
+              {folderBreadcrumbs.length > 0 && (
+                <div className="inline-flex items-center gap-1 self-start max-w-full rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 border border-white/15 text-[0.6rem] font-mono text-white/90 truncate shadow-xs">
+                  <Folder className="h-2.5 w-2.5 text-amber-400 shrink-0" />
+                  <div className="flex items-center gap-1 truncate">
+                    {folderBreadcrumbs.map((crumb, idx) => (
+                      <span key={crumb.path} className="flex items-center gap-1 shrink-0">
+                        {idx > 0 && <span className="text-white/30">/</span>}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectTag(crumb.path);
+                          }}
+                          title={`Filter by folder: ${crumb.path}`}
+                          className="hover:text-[var(--accent)] hover:underline truncate"
+                        >
+                          {crumb.label}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Custom Tags */}
+              <div className="flex flex-wrap items-center gap-1 mt-0.5" role="list" aria-label="Custom Tags">
+                {customTags.length > 0 ? (
                   <>
-                    {item.tags.slice(0, 3).map((tag) => (
+                    {customTags.slice(0, 2).map((tag) => (
                       <button
                         key={tag}
                         role="listitem"
@@ -438,13 +471,14 @@ export function FeedCard({
                         #{tag}
                       </button>
                     ))}
-                    {item.tags.length > 3 && (
+                    {customTags.length > 2 && (
                       <span className="rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-white/50 border border-white/10">
-                        +{item.tags.length - 3}
+                        +{customTags.length - 2}
                       </span>
                     )}
                   </>
                 ) : (
+                  folderBreadcrumbs.length === 0 &&
                   onOpenTagEditor && (
                     <button
                       onClick={(e) => {

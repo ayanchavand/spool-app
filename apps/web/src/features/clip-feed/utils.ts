@@ -115,13 +115,17 @@ export function clearFeedAspectRatioCache(): void {
   feedAspectRatioCache.clear();
 }
 
+export interface FolderBreadcrumb {
+  label: string;
+  path: string;
+}
+
 /**
- * Extracts folder categorization names from a relative media file path.
- * E.g.: "refvault_media/images/breast_only/photo.jpg" -> ["breast_only"]
- * E.g.: "refvault_media/images/portraits/summer/photo.jpg" -> ["portraits/summer", "portraits", "summer"]
- * E.g.: "refvault_media/images/photo.jpg" -> []
+ * Extracts structured folder breadcrumb segments from a relative media path.
+ * E.g.: "refvault_media/images/cyberpunk/props/weapons/gun.png"
+ * -> [{ label: "cyberpunk", path: "cyberpunk" }, { label: "props", path: "cyberpunk/props" }, { label: "weapons", path: "cyberpunk/props/weapons" }]
  */
-export function extractFolderCategories(mediaPath: string): string[] {
+export function extractFolderBreadcrumb(mediaPath: string): FolderBreadcrumb[] {
   if (!mediaPath) return [];
   const normalized = mediaPath.replace(/\\/g, "/");
   const lastSlash = normalized.lastIndexOf("/");
@@ -157,15 +161,62 @@ export function extractFolderCategories(mediaPath: string): string[] {
 
   if (parts.length === 0) return [];
 
-  const categories: string[] = [];
-  const fullSubfolder = parts.join("/");
-  categories.push(fullSubfolder);
+  const breadcrumbs: FolderBreadcrumb[] = [];
+  let currentPath = "";
 
-  for (const part of parts) {
-    if (!categories.includes(part)) {
-      categories.push(part);
-    }
+  for (const segment of parts) {
+    if (!segment) continue;
+    currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+    breadcrumbs.push({
+      label: segment,
+      path: currentPath,
+    });
   }
 
-  return categories;
+  return breadcrumbs;
+}
+
+/**
+ * Extracts all folder category paths an item belongs to (for hierarchical filtering).
+ * E.g.: "refvault_media/images/cyberpunk/props/weapons/gun.png"
+ * -> ["cyberpunk", "cyberpunk/props", "cyberpunk/props/weapons"]
+ */
+export function extractFolderCategories(mediaPath: string): string[] {
+  const breadcrumbs = extractFolderBreadcrumb(mediaPath);
+  return breadcrumbs.map((b) => b.path);
+}
+
+/**
+ * Separates path-derived folder hierarchy from genuine user-assigned custom tags.
+ */
+export function splitFolderAndCustomTags(
+  mediaPath: string,
+  rawTags: string[] = []
+): {
+  folderBreadcrumbs: FolderBreadcrumb[];
+  folderPath: string | null;
+  customTags: string[];
+} {
+  const folderBreadcrumbs = extractFolderBreadcrumb(mediaPath);
+  const folderPath =
+    folderBreadcrumbs.length > 0
+      ? folderBreadcrumbs[folderBreadcrumbs.length - 1]?.path ?? null
+      : null;
+
+  // Build a lookup set of all folder paths & segments to filter out from rawTags
+  const folderStrings = new Set<string>();
+  folderBreadcrumbs.forEach((b) => {
+    folderStrings.add(b.path.toLowerCase());
+    folderStrings.add(b.label.toLowerCase());
+  });
+
+  const customTags = (rawTags || []).filter(
+    (tag) => !folderStrings.has(tag.trim().toLowerCase())
+  );
+
+  return {
+    folderBreadcrumbs,
+    folderPath,
+    customTags,
+  };
 }

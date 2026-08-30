@@ -95,7 +95,9 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
     <div className="relative inline-block text-left" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] px-2 py-1 h-8 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center gap-1.5"
+        className={`rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] h-8 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center justify-center gap-1.5 ${
+          showLabel ? "px-2" : "w-8 p-0"
+        }`}
         title="Switch Visual Theme"
         aria-label="Switch Visual Theme"
       >
@@ -104,11 +106,13 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
           style={{ background: themeMeta.accentGradient }}
         />
         {showLabel && (
-          <span className="text-[11px] font-medium text-[var(--text-secondary)] truncate max-w-[80px]">
-            {themeMeta.name}
-          </span>
+          <>
+            <span className="text-[11px] font-medium text-[var(--text-secondary)] truncate max-w-[80px]">
+              {themeMeta.name}
+            </span>
+            <Palette size={12} className="text-[var(--text-tertiary)] flex-shrink-0" />
+          </>
         )}
-        <Palette size={12} className="text-[var(--text-tertiary)] flex-shrink-0" />
       </button>
 
       {isOpen && (

@@ -803,30 +803,82 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				videoPath := filepath.Join(canonicalRoot, mediaPath)
-				if !isContained(canonicalRoot, videoPath) {
+				mediaFullPath := filepath.Join(canonicalRoot, mediaPath)
+				if !isContained(canonicalRoot, mediaFullPath) {
 					sendError(w, http.StatusBadRequest, "MEDIA_NOT_FOUND", "mediaPath must stay within the library root.", mediaPath)
 					return
 				}
 
-				dir := filepath.Dir(videoPath)
-				base := filepath.Base(videoPath)
+				force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("refresh") == "true"
+
+				ext := strings.ToLower(filepath.Ext(mediaPath))
+				isImageFile := ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".gif" ||
+					ext == ".bmp" || ext == ".webp" || ext == ".avif" || ext == ".tif" || ext == ".tiff" ||
+					ext == ".tga" || ext == ".exr" || ext == ".hdr" || ext == ".svg"
+
+				if isImageFile {
+					// ── Image thumbnail: cache in .vault/thumbs/ ─────────────────────────────
+					// Stable cache path: .vault/thumbs/<relative path with slashes→underscores>.jpg
+					safeRelPath := strings.ReplaceAll(strings.TrimPrefix(mediaPath, "/"), "/", "__")
+					safeRelPath = strings.TrimSuffix(safeRelPath, filepath.Ext(safeRelPath))
+					thumbsDir := filepath.Join(canonicalRoot, ".vault", "thumbs")
+					thumbPath := filepath.Join(thumbsDir, safeRelPath+"_thumb.jpg")
+
+					if force {
+						_ = os.Remove(thumbPath)
+					}
+
+					if _, err := os.Stat(thumbPath); os.IsNotExist(err) || force {
+						if err := services.GenerateImageThumbnail(mediaFullPath, thumbPath, 400); err != nil {
+							// Graceful fallback: serve the original image directly
+							// (happens for webp, avif, tga, exr, hdr — formats Go can't decode)
+							info, statErr := os.Stat(mediaFullPath)
+							if statErr != nil {
+								sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Media file not found", mediaPath)
+								return
+							}
+							cType := getContentType(mediaFullPath)
+							etag := fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()/1000000)
+							w.Header().Set("Content-Type", cType)
+							w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+							w.Header().Set("ETag", etag)
+							http.ServeFile(w, r, mediaFullPath)
+							return
+						}
+					}
+
+					info, err := os.Stat(thumbPath)
+					if err != nil {
+						// Thumb file wasn't created (edge case) — serve original
+						http.ServeFile(w, r, mediaFullPath)
+						return
+					}
+
+					etag := fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()/1000000)
+					w.Header().Set("Content-Type", "image/jpeg")
+					w.Header().Set("Cache-Control", "public, max-age=604800, stale-while-revalidate=2592000")
+					w.Header().Set("ETag", etag)
+					http.ServeFile(w, r, thumbPath)
+					return
+				}
+
+				// ── Video / clip thumbnail: use ffmpeg ────────────────────────────────────
+				dir := filepath.Dir(mediaFullPath)
+				base := filepath.Base(mediaFullPath)
 				var thumbPath string
 				if base == "main.mp4" {
 					thumbPath = filepath.Join(dir, "thumbnail.jpg")
 				} else {
-					ext := filepath.Ext(base)
-					nameNoExt := strings.TrimSuffix(base, ext)
+					nameNoExt := strings.TrimSuffix(base, filepath.Ext(base))
 					thumbPath = filepath.Join(dir, nameNoExt+".jpg")
 				}
 
-				force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("refresh") == "true"
 				if force {
 					_ = os.Remove(thumbPath)
 				}
 
 				if _, err := os.Stat(thumbPath); os.IsNotExist(err) || force {
-					if err := services.GenerateThumbnail(videoPath, thumbPath); err != nil {
+					if err := services.GenerateThumbnail(mediaFullPath, thumbPath); err != nil {
 						sendError(w, http.StatusBadRequest, "THUMBNAIL_GENERATION_FAILED", err.Error(), mediaPath)
 						return
 					}
@@ -1293,6 +1345,62 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				})
 			})
 
+			// GET /api/media/folder/meta
+			r.Get("/folder/meta", func(w http.ResponseWriter, r *http.Request) {
+				rootPath := r.URL.Query().Get("rootPath")
+				folderPath := r.URL.Query().Get("folderPath")
+				if strings.TrimSpace(rootPath) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "rootPath is required", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(rootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
+					return
+				}
+
+				meta, err := services.ReadFolderMeta(canonicalRoot, folderPath)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "FOLDER_META_READ_FAILED", err.Error(), folderPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.GetFolderMetaResponse{
+					RootPath:   canonicalRoot,
+					FolderPath: folderPath,
+					Metadata:   *meta,
+				})
+			})
+
+			// POST /api/media/folder/meta
+			r.Post("/folder/meta", func(w http.ResponseWriter, r *http.Request) {
+				var req models.UpdateFolderMetaRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				updatedMeta, err := services.WriteFolderMeta(canonicalRoot, req.FolderPath, models.FolderMetadata{
+					Description: req.Description,
+					Sources:     req.Sources,
+				})
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "FOLDER_META_WRITE_FAILED", err.Error(), req.FolderPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.UpdateFolderMetaResponse{
+					Success:    true,
+					FolderPath: req.FolderPath,
+					Metadata:   *updatedMeta,
+				})
+			})
+
 			// POST /api/media/folder/create
 			r.Post("/folder/create", func(w http.ResponseWriter, r *http.Request) {
 				var req models.CreateMediaFolderRequest
@@ -1338,6 +1446,33 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				sendJSON(w, http.StatusOK, models.RenameMediaFolderResponse{
+					Success:         true,
+					OldFolderPath:   oldPath,
+					NewFolderPath:   newPath,
+					MovedFilesCount: movedCount,
+				})
+			})
+
+			// POST /api/media/folder/move
+			r.Post("/folder/move", func(w http.ResponseWriter, r *http.Request) {
+				var req models.MoveMediaFolderRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				oldPath, newPath, movedCount, err := services.MoveMediaFolder(canonicalRoot, req)
+				if err != nil {
+					sendError(w, http.StatusBadRequest, "FOLDER_MOVE_FAILED", err.Error(), req.SourceFolderPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.MoveMediaFolderResponse{
 					Success:         true,
 					OldFolderPath:   oldPath,
 					NewFolderPath:   newPath,

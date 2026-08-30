@@ -15,9 +15,11 @@ import {
   Film,
   Image as ImageIcon,
   Trash2,
+  Folder,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
+import { splitFolderAndCustomTags } from "./utils";
 
 interface ImmersiveFeedViewProps {
   items: FeedMediaItem[];
@@ -294,20 +296,53 @@ export function ImmersiveFeedView({
             {currentItem.mediaPath}
           </p>
 
-          {currentItem.tags.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap max-h-14 overflow-y-auto">
-              {currentItem.tags.map((tag, i) => (
-                <button
-                  key={i}
-                  onClick={(e) => { e.stopPropagation(); onSelectTag(tag); }}
-                  aria-label={`Filter by tag ${tag}`}
-                  className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
-                >
-                  #{tag}
-                </button>
-              ))}
-            </div>
-          )}
+          {/* Folder breadcrumbs & custom tags */}
+          {(() => {
+            const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(
+              currentItem.mediaPath,
+              currentItem.tags
+            );
+            return (
+              <div className="flex items-center gap-1.5 flex-wrap max-h-16 overflow-y-auto">
+                {folderBreadcrumbs.length > 0 && (
+                  <div className="inline-flex items-center gap-1 rounded-md bg-black/60 border border-white/20 px-2 py-0.5 text-[10px] font-mono text-white/90 shadow-sm">
+                    <Folder className="h-2.5 w-2.5 text-amber-400 shrink-0" />
+                    <div className="flex items-center gap-1">
+                      {folderBreadcrumbs.map((crumb, idx) => (
+                        <span key={crumb.path} className="flex items-center gap-1">
+                          {idx > 0 && <span className="text-white/30">/</span>}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTag(crumb.path);
+                            }}
+                            title={`Filter by folder: ${crumb.path}`}
+                            className="hover:text-[var(--accent)] hover:underline"
+                          >
+                            {crumb.label}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {customTags.map((tag, i) => (
+                  <button
+                    key={i}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectTag(tag);
+                    }}
+                    aria-label={`Filter by tag ${tag}`}
+                    className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
 
           {/* Video progress bar */}
           {isVideoOrClip && (

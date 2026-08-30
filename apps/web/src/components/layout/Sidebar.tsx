@@ -10,7 +10,6 @@ import {
   LayoutGrid,
   Search,
   Flame,
-  Timer,
 } from "lucide-react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
@@ -151,10 +150,10 @@ function NavButton({
         style={{ color: active ? "var(--accent)" : undefined }}
         aria-hidden="true"
       />
-      <span className="rv-sidebar-item-label flex-1">{item.label}</span>
-      {isExpanded && item.shortcut && (
+      <span className="rv-sidebar-item-label">{item.label}</span>
+      {item.shortcut && (
         <span
-          className="font-mono text-[9px] px-1.5 py-0.5 rounded opacity-40 group-hover:opacity-70 transition-opacity"
+          className="rv-sidebar-item-shortcut font-mono text-[9px] px-1.5 py-0.5 rounded opacity-40 group-hover:opacity-70 transition-opacity"
           style={{
             background: "rgba(255, 255, 255, 0.06)",
             border: "1px solid var(--border-subtle)",
@@ -189,13 +188,7 @@ export function Sidebar({
   return (
     <aside
       ref={asideRef}
-      className={`rv-sidebar ${
-        isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
-      } hidden sm:flex`}
-      style={{
-        transition: "width var(--duration-slow) var(--ease-smooth)",
-        userSelect: "none",
-      }}
+      className="rv-sidebar-rail hidden sm:flex"
       aria-label="Sidebar Navigation"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
@@ -205,47 +198,39 @@ export function Sidebar({
         }
       }}
     >
-      {/* Sidebar Header & Brand */}
       <div
+        className={`rv-sidebar ${
+          isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
+        }`}
         style={{
-          display: "flex",
-          flexDirection: "column",
-          padding: isExpanded ? "12px 12px 8px" : "12px 8px 8px",
-          borderBottom: "1px solid var(--border-subtle)",
-          flexShrink: 0,
-          gap: "8px",
+          userSelect: "none",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: isExpanded ? "flex-start" : "center", gap: "8px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-            <SpoolIcon size={26} glow />
-            {isExpanded && (
-              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "11px",
-                    fontWeight: "var(--weight-bold)",
-                    color: "var(--text-primary)",
-                    letterSpacing: "0.02em",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  Spool
-                </span>
-              </div>
-            )}
+        {/* Sidebar Header & Brand */}
+        <div className="rv-sidebar-header">
+        <div className="rv-sidebar-brand">
+          <SpoolIcon size={26} glow />
+          <div className="rv-sidebar-brand-text rv-sidebar-expanded-only">
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+                fontWeight: "var(--weight-bold)",
+                color: "var(--text-primary)",
+                letterSpacing: "0.02em",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Spool
+            </span>
           </div>
         </div>
 
-        {/* Project Selector in Expanded Mode */}
+        {/* Project Selector — always rendered, CSS hides when collapsed */}
         {projects.length > 0 && onSelectProject && onProjectCreated && (
           <div
-            style={{
-              marginTop: isExpanded ? "2px" : "0px",
-              width: "100%",
-              display: isExpanded ? "block" : "none",
-            }}
+            className="rv-sidebar-expanded-only"
+            style={{ width: "100%" }}
           >
             <ProjectSelector
               projects={projects}
@@ -256,10 +241,11 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Command Palette Trigger */}
-        {isExpanded && onOpenCommandPalette && (
+        {/* Command Palette Trigger — expanded version */}
+        {onOpenCommandPalette && (
           <button
             type="button"
+            className="rv-sidebar-expanded-only"
             onClick={onOpenCommandPalette}
             style={{
               display: "flex",
@@ -322,14 +308,12 @@ export function Sidebar({
         aria-label="Main navigation"
       >
         {/* Workspace group */}
-        {isExpanded && (
-          <div
-            className="rv-sidebar-section"
-            style={{ marginBottom: "4px", paddingLeft: "4px" }}
-          >
-            Workspace
-          </div>
-        )}
+        <div
+          className="rv-sidebar-section"
+          style={{ marginBottom: "4px", paddingLeft: "4px" }}
+        >
+          Workspace
+        </div>
 
         {workspaceItems.map((item) => (
           <NavButton
@@ -353,14 +337,12 @@ export function Sidebar({
         />
 
         {/* System group */}
-        {isExpanded && (
-          <div
-            className="rv-sidebar-section"
-            style={{ marginBottom: "4px", paddingLeft: "4px" }}
-          >
-            System
-          </div>
-        )}
+        <div
+          className="rv-sidebar-section"
+          style={{ marginBottom: "4px", paddingLeft: "4px" }}
+        >
+          System
+        </div>
 
         {systemItems.map((item) => (
           <NavButton
@@ -375,44 +357,33 @@ export function Sidebar({
       </nav>
 
       {/* Footer: Theme Selector & Version Tag */}
-      <div
-        style={{
-          padding: "8px 10px",
-          borderTop: "1px solid var(--border-subtle)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: isExpanded ? "space-between" : "center",
-          flexDirection: isExpanded ? "row" : "column",
-          gap: "8px",
-          flexShrink: 0,
-        }}
-      >
-        {!isExpanded && onOpenCommandPalette && (
+      <div className="rv-sidebar-footer">
+        {/* Search icon — collapsed only */}
+        {onOpenCommandPalette && (
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
+            className="rv-icon-btn rv-sidebar-collapsed-only"
             onClick={onOpenCommandPalette}
             title="Command palette (⌘K)"
             aria-label="Command palette"
           >
-            <Search size={13} />
+            <Search size={14} />
           </button>
         )}
         <ThemeSelector variant="toolbar" showLabel={isExpanded} />
-        {isExpanded && (
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "9px",
-              color: "var(--text-ghost)",
-              letterSpacing: "0.08em",
-            }}
-          >
-            v0.1.0
-          </span>
-        )}
+        <span
+          className="rv-sidebar-expanded-only"
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: "9px",
+            color: "var(--text-ghost)",
+            letterSpacing: "0.08em",
+          }}
+        >
+          v0.1.0
+        </span>
+      </div>
       </div>
     </aside>
   );
 }
-

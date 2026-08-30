@@ -781,6 +781,18 @@ export interface RebuildSidecarsResponse {
 
 // ─── Media Organization & Folder Management Types (refvault_media) ──────────
 
+export interface FolderSource {
+  id: string;
+  title: string;
+  url?: string;
+}
+
+export interface FolderMetadata {
+  description: string;
+  sources: FolderSource[];
+  updatedAtMs?: number;
+}
+
 export interface MediaFolderNode {
   name: string;
   path: string; // e.g. "images/concepts/props" or "images" or "videos"
@@ -788,6 +800,9 @@ export interface MediaFolderNode {
   fileCount: number;
   totalSizeBytes: number;
   subfolders: MediaFolderNode[];
+  hasMetadata?: boolean;
+  description?: string;
+  sourcesCount?: number;
 }
 
 export interface GetMediaFoldersResponse {
@@ -795,6 +810,25 @@ export interface GetMediaFoldersResponse {
   folders: MediaFolderNode[];
   totalFileCount: number;
   totalSizeBytes: number;
+}
+
+export interface GetFolderMetaResponse {
+  rootPath: string;
+  folderPath: string;
+  metadata: FolderMetadata;
+}
+
+export interface UpdateFolderMetaRequest {
+  rootPath: string;
+  folderPath: string;
+  description: string;
+  sources: FolderSource[];
+}
+
+export interface UpdateFolderMetaResponse {
+  success: boolean;
+  folderPath: string;
+  metadata: FolderMetadata;
 }
 
 export interface CreateMediaFolderRequest {
@@ -816,6 +850,19 @@ export interface RenameMediaFolderRequest {
 }
 
 export interface RenameMediaFolderResponse {
+  success: boolean;
+  oldFolderPath: string;
+  newFolderPath: string;
+  movedFilesCount: number;
+}
+
+export interface MoveMediaFolderRequest {
+  rootPath: string;
+  sourceFolderPath: string; // relative to refvault_media, e.g. "images/props"
+  targetFolderPath: string; // relative to refvault_media, e.g. "images/environments" or "images"
+}
+
+export interface MoveMediaFolderResponse {
   success: boolean;
   oldFolderPath: string;
   newFolderPath: string;

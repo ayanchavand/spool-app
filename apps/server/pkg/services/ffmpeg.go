@@ -5,8 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/draw"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"math"
 	"math/rand"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -263,3 +269,79 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 	return nil
 }
 
+// GenerateImageThumbnail resizes an image to at most maxWidth pixels wide (preserving
+// aspect ratio) and writes the result as a JPEG to outputPath.
+// Uses pure Go standard library — no ffmpeg required.
+// Supports JPEG, PNG, and GIF. Returns an error for unsupported formats (webp, avif, etc.)
+// so the caller can gracefully fall back to serving the original file.
+func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
+	f, err := os.Open(imagePath)
+	if err != nil {
+		return fmt.Errorf("open image: %w", err)
+	}
+	defer f.Close()
+
+	src, _, err := image.Decode(f)
+	if err != nil {
+		return fmt.Errorf("decode image: %w", err)
+	}
+
+	srcBounds := src.Bounds()
+	srcW := srcBounds.Dx()
+	srcH := srcBounds.Dy()
+
+	// If image is already small enough, just copy to output as JPEG
+	dstW := srcW
+	dstH := srcH
+	if srcW > maxWidth {
+		dstW = maxWidth
+		dstH = int(math.Round(float64(srcH) * float64(maxWidth) / float64(srcW)))
+	}
+	if dstW <= 0 {
+		dstW = 1
+	}
+	if dstH <= 0 {
+		dstH = 1
+	}
+
+	// Nearest-neighbour downsample into an RGBA canvas (fast, no deps)
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	draw.Draw(dst, dst.Bounds(), &image.Uniform{}, image.Point{}, draw.Src)
+
+	xScale := float64(srcW) / float64(dstW)
+	yScale := float64(srcH) / float64(dstH)
+	for y := 0; y < dstH; y++ {
+		for x := 0; x < dstW; x++ {
+			srcX := int(math.Floor(float64(x)*xScale + 0.5))
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcX >= srcW {
+				srcX = srcW - 1
+			}
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			dst.Set(x, y, src.At(srcBounds.Min.X+srcX, srcBounds.Min.Y+srcY))
+		}
+	}
+
+	// Ensure output directory exists
+	if err := os.MkdirAll(strings.TrimSuffix(outputPath, "/"+lastPathSegment(outputPath)), 0755); err != nil {
+		return fmt.Errorf("mkdir for thumb: %w", err)
+	}
+
+	out, err := os.Create(outputPath)
+	if err != nil {
+		return fmt.Errorf("create thumb file: %w", err)
+	}
+	defer out.Close()
+
+	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 80})
+}
+
+func lastPathSegment(p string) string {
+	parts := strings.Split(p, "/")
+	if len(parts) == 0 {
+		return p
+	}
+	return parts[len(parts)-1]
+}

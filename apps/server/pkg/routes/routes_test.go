@@ -779,3 +779,196 @@ func TestMoveMediaToProjectRoute(t *testing.T) {
 		t.Errorf("Source file should have been removed")
 	}
 }
+
+func TestFolderMetadataEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. Create a folder first
+	createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
+		RootPath:   tempDir,
+		MediaType:  "images",
+		FolderName: "cyberpunk_refs",
+	})
+	createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+
+	if createW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for folder create, got %d: %s", createW.Code, createW.Body.String())
+	}
+
+	// 2. Initial GET should return empty metadata
+	getReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=images/cyberpunk_refs", nil)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+
+	if getW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET folder/meta, got %d: %s", getW.Code, getW.Body.String())
+	}
+	var getResp models.GetFolderMetaResponse
+	_ = json.Unmarshal(getW.Body.Bytes(), &getResp)
+	if getResp.Metadata.Description != "" {
+		t.Errorf("Expected empty description initially, got %q", getResp.Metadata.Description)
+	}
+
+	// 3. POST update metadata with description & sources
+	updateBody, _ := json.Marshal(models.UpdateFolderMetaRequest{
+		RootPath:    tempDir,
+		FolderPath:  "images/cyberpunk_refs",
+		Description: "Neon lighting and rainy city moodboards for scene 3",
+		Sources: []models.FolderSource{
+			{ID: "src-1", Title: "ArtStation Project", URL: "https://artstation.com/example"},
+			{ID: "src-2", Title: "Pinterest Board", URL: "https://pinterest.com/example"},
+		},
+	})
+	updateReq := httptest.NewRequest("POST", "/api/media/folder/meta", bytes.NewBuffer(updateBody))
+	updateReq.Header.Set("Content-Type", "application/json")
+	updateW := httptest.NewRecorder()
+	r.ServeHTTP(updateW, updateReq)
+
+	if updateW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST folder/meta, got %d: %s", updateW.Code, updateW.Body.String())
+	}
+
+	// 4. GET again to verify persistence
+	getW2 := httptest.NewRecorder()
+	r.ServeHTTP(getW2, getReq)
+	if getW2.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for 2nd GET folder/meta, got %d", getW2.Code)
+	}
+	var getResp2 models.GetFolderMetaResponse
+	_ = json.Unmarshal(getW2.Body.Bytes(), &getResp2)
+	if getResp2.Metadata.Description != "Neon lighting and rainy city moodboards for scene 3" {
+		t.Errorf("Description mismatch: got %q", getResp2.Metadata.Description)
+	}
+	if len(getResp2.Metadata.Sources) != 2 {
+		t.Errorf("Expected 2 sources, got %d", len(getResp2.Metadata.Sources))
+	}
+
+	// 5. Verify GET /api/media/folders tree includes hasMetadata = true
+	treeReq := httptest.NewRequest("GET", "/api/media/folders?rootPath="+tempDir, nil)
+	treeW := httptest.NewRecorder()
+	r.ServeHTTP(treeW, treeReq)
+	var treeResp models.GetMediaFoldersResponse
+	_ = json.Unmarshal(treeW.Body.Bytes(), &treeResp)
+
+	found := false
+	for _, rootNode := range treeResp.Folders {
+		for _, sub := range rootNode.Subfolders {
+			if sub.Name == "cyberpunk_refs" {
+				found = true
+				if !sub.HasMetadata {
+					t.Errorf("Expected HasMetadata=true on cyberpunk_refs node")
+				}
+				if sub.SourcesCount != 2 {
+					t.Errorf("Expected SourcesCount=2 on cyberpunk_refs node, got %d", sub.SourcesCount)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Errorf("Expected to find cyberpunk_refs in tree")
+	}
+
+	// 6. Test folder rename preserves metadata
+	renameBody, _ := json.Marshal(models.RenameMediaFolderRequest{
+		RootPath:      tempDir,
+		FolderPath:    "images/cyberpunk_refs",
+		NewFolderName: "neo_tokyo_refs",
+	})
+	renameReq := httptest.NewRequest("POST", "/api/media/folder/rename", bytes.NewBuffer(renameBody))
+	renameReq.Header.Set("Content-Type", "application/json")
+	renameW := httptest.NewRecorder()
+	r.ServeHTTP(renameW, renameReq)
+
+	if renameW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for folder rename, got %d: %s", renameW.Code, renameW.Body.String())
+	}
+
+	// Check metadata at new folder path
+	getRenamedReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=images/neo_tokyo_refs", nil)
+	getRenamedW := httptest.NewRecorder()
+	r.ServeHTTP(getRenamedW, getRenamedReq)
+	if getRenamedW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET renamed folder/meta, got %d", getRenamedW.Code)
+	}
+	var renamedMetaResp models.GetFolderMetaResponse
+	_ = json.Unmarshal(getRenamedW.Body.Bytes(), &renamedMetaResp)
+	if renamedMetaResp.Metadata.Description != "Neon lighting and rainy city moodboards for scene 3" {
+		t.Errorf("Renamed folder description mismatch: got %q", renamedMetaResp.Metadata.Description)
+	}
+}
+
+func TestMoveMediaFolderEndpoint(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. Create two folders: images/characters and images/environments
+	for _, fName := range []string{"characters", "environments"} {
+		createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
+			RootPath:   tempDir,
+			MediaType:  "images",
+			FolderName: fName,
+		})
+		createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
+		createReq.Header.Set("Content-Type", "application/json")
+		createW := httptest.NewRecorder()
+		r.ServeHTTP(createW, createReq)
+		if createW.Code != http.StatusOK {
+			t.Fatalf("Failed to create folder %s: %s", fName, createW.Body.String())
+		}
+	}
+
+	// 2. Put a file inside images/characters
+	charFile := filepath.Join(tempDir, "refvault_media", "images", "characters", "hero.png")
+	_ = os.WriteFile(charFile, []byte("fake-png"), 0644)
+
+	// Scan media
+	scanBody, _ := json.Marshal(models.ScanMediaRequest{RootPath: tempDir, Force: true})
+	scanReq := httptest.NewRequest("POST", "/api/media/scan", bytes.NewBuffer(scanBody))
+	scanReq.Header.Set("Content-Type", "application/json")
+	scanW := httptest.NewRecorder()
+	r.ServeHTTP(scanW, scanReq)
+
+	// 3. Move images/characters into images/environments -> images/environments/characters
+	moveBody, _ := json.Marshal(models.MoveMediaFolderRequest{
+		RootPath:         tempDir,
+		SourceFolderPath: "images/characters",
+		TargetFolderPath: "images/environments",
+	})
+	moveReq := httptest.NewRequest("POST", "/api/media/folder/move", bytes.NewBuffer(moveBody))
+	moveReq.Header.Set("Content-Type", "application/json")
+	moveW := httptest.NewRecorder()
+	r.ServeHTTP(moveW, moveReq)
+
+	if moveW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for folder move, got %d: %s", moveW.Code, moveW.Body.String())
+	}
+
+	var moveResp models.MoveMediaFolderResponse
+	_ = json.Unmarshal(moveW.Body.Bytes(), &moveResp)
+	if moveResp.NewFolderPath != "images/environments/characters" {
+		t.Errorf("Expected newFolderPath = 'images/environments/characters', got %q", moveResp.NewFolderPath)
+	}
+
+	// Check file exists at new location
+	newFile := filepath.Join(tempDir, "refvault_media", "images", "environments", "characters", "hero.png")
+	if _, err := os.Stat(newFile); err != nil {
+		t.Errorf("Expected file at %s, got error: %v", newFile, err)
+	}
+
+	// 4. Verify invalid move: cannot move a folder into itself or its descendant
+	badMoveBody, _ := json.Marshal(models.MoveMediaFolderRequest{
+		RootPath:         tempDir,
+		SourceFolderPath: "images/environments",
+		TargetFolderPath: "images/environments/characters",
+	})
+	badMoveReq := httptest.NewRequest("POST", "/api/media/folder/move", bytes.NewBuffer(badMoveBody))
+	badMoveReq.Header.Set("Content-Type", "application/json")
+	badMoveW := httptest.NewRecorder()
+	r.ServeHTTP(badMoveW, badMoveReq)
+
+	if badMoveW.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 when moving folder into descendant, got %d", badMoveW.Code)
+	}
+}

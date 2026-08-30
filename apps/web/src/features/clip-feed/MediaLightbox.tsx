@@ -26,9 +26,11 @@ import {
   Flame,
   Maximize2,
   Minimize2,
+  Folder,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
+import { splitFolderAndCustomTags } from "./utils";
 import { CensorModal } from "../censor/CensorModal";
 import { GestureGridOverlay } from "../gesture-drawing/GestureGridOverlay";
 import type { GridOverlayType } from "../gesture-drawing/types";
@@ -593,37 +595,70 @@ export function MediaLightbox({
       </div>
 
       {/* ── Interactive Tags Bar (Subtle Floating Strip) ── */}
-      {item.tags && item.tags.length > 0 && (
-        <div
-          className={`absolute bottom-20 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 max-w-xl transition-all duration-300 pointer-events-none ${
-            isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
-          }`}
-        >
-          {item.tags.map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                onSelectTag(t);
-                onClose();
-              }}
-              aria-label={`Filter by tag ${t}`}
-              className={`rv-tag ${getTagColorClass(t)} pointer-events-auto backdrop-blur-md shadow-md hover:scale-105 transition cursor-pointer text-[10px] py-0.5 px-2`}
-            >
-              #{t}
-            </button>
-          ))}
-          {onOpenTagEditor && (
-            <button
-              onClick={() => onOpenTagEditor(item)}
-              title="Edit tags"
-              className="flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[rgba(24,24,32,0.85)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-md pointer-events-auto transition cursor-pointer shadow-md"
-            >
-              <Tag className="h-2.5 w-2.5" />
-              <span>Edit</span>
-            </button>
-          )}
-        </div>
-      )}
+      {(() => {
+        const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(item.mediaPath, item.tags);
+        const hasContent = folderBreadcrumbs.length > 0 || customTags.length > 0;
+        if (!hasContent && !onOpenTagEditor) return null;
+
+        return (
+          <div
+            className={`absolute bottom-20 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 max-w-xl transition-all duration-300 pointer-events-none ${
+              isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
+            }`}
+          >
+            {/* Folder breadcrumb pill */}
+            {folderBreadcrumbs.length > 0 && (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(18,18,24,0.85)] border border-white/20 px-3 py-1 text-[11px] font-mono text-white/90 backdrop-blur-md shadow-md pointer-events-auto">
+                <Folder className="h-3 w-3 text-amber-400 shrink-0" />
+                <div className="flex items-center gap-1">
+                  {folderBreadcrumbs.map((crumb, idx) => (
+                    <span key={crumb.path} className="flex items-center gap-1">
+                      {idx > 0 && <span className="text-white/30">/</span>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectTag(crumb.path);
+                          onClose();
+                        }}
+                        title={`Filter by folder: ${crumb.path}`}
+                        className="hover:text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        {crumb.label}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Custom user tags */}
+            {customTags.map((t) => (
+              <button
+                key={t}
+                onClick={() => {
+                  onSelectTag(t);
+                  onClose();
+                }}
+                aria-label={`Filter by tag ${t}`}
+                className={`rv-tag ${getTagColorClass(t)} pointer-events-auto backdrop-blur-md shadow-md hover:scale-105 transition cursor-pointer text-[10px] py-0.5 px-2`}
+              >
+                #{t}
+              </button>
+            ))}
+
+            {onOpenTagEditor && (
+              <button
+                onClick={() => onOpenTagEditor(item)}
+                title="Edit tags"
+                className="flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[rgba(24,24,32,0.85)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-md pointer-events-auto transition cursor-pointer shadow-md"
+              >
+                <Tag className="h-2.5 w-2.5" />
+                <span>Edit</span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ── Bottom Floating Control Deck (Practice-Studio Style Pill Deck) ── */}
       <div

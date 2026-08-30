@@ -634,6 +634,18 @@ type RebuildSidecarsResponse struct {
 
 // ─── Media Organization & Folder Management Structs (refvault_media) ────────
 
+type FolderSource struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	URL   string `json:"url,omitempty"`
+}
+
+type FolderMetadata struct {
+	Description string         `json:"description"`
+	Sources     []FolderSource `json:"sources"`
+	UpdatedAtMs int64          `json:"updatedAtMs,omitempty"`
+}
+
 type MediaFolderNode struct {
 	Name           string            `json:"name"`
 	Path           string            `json:"path"`
@@ -641,6 +653,9 @@ type MediaFolderNode struct {
 	FileCount      int               `json:"fileCount"`
 	TotalSizeBytes int64             `json:"totalSizeBytes"`
 	Subfolders     []MediaFolderNode `json:"subfolders"`
+	HasMetadata    bool              `json:"hasMetadata,omitempty"`
+	Description    string            `json:"description,omitempty"`
+	SourcesCount   int               `json:"sourcesCount,omitempty"`
 }
 
 type GetMediaFoldersRequest struct {
@@ -652,6 +667,30 @@ type GetMediaFoldersResponse struct {
 	Folders        []MediaFolderNode `json:"folders"`
 	TotalFileCount int               `json:"totalFileCount"`
 	TotalSizeBytes int64             `json:"totalSizeBytes"`
+}
+
+type GetFolderMetaRequest struct {
+	RootPath   string `json:"rootPath"`
+	FolderPath string `json:"folderPath"`
+}
+
+type GetFolderMetaResponse struct {
+	RootPath   string         `json:"rootPath"`
+	FolderPath string         `json:"folderPath"`
+	Metadata   FolderMetadata `json:"metadata"`
+}
+
+type UpdateFolderMetaRequest struct {
+	RootPath    string         `json:"rootPath"`
+	FolderPath  string         `json:"folderPath"`
+	Description string         `json:"description"`
+	Sources     []FolderSource `json:"sources"`
+}
+
+type UpdateFolderMetaResponse struct {
+	Success    bool           `json:"success"`
+	FolderPath string         `json:"folderPath"`
+	Metadata   FolderMetadata `json:"metadata"`
 }
 
 type CreateMediaFolderRequest struct {
@@ -673,6 +712,19 @@ type RenameMediaFolderRequest struct {
 }
 
 type RenameMediaFolderResponse struct {
+	Success         bool   `json:"success"`
+	OldFolderPath   string `json:"oldFolderPath"`
+	NewFolderPath   string `json:"newFolderPath"`
+	MovedFilesCount int    `json:"movedFilesCount"`
+}
+
+type MoveMediaFolderRequest struct {
+	RootPath         string `json:"rootPath"`
+	SourceFolderPath string `json:"sourceFolderPath"`
+	TargetFolderPath string `json:"targetFolderPath"`
+}
+
+type MoveMediaFolderResponse struct {
 	Success         bool   `json:"success"`
 	OldFolderPath   string `json:"oldFolderPath"`
 	NewFolderPath   string `json:"newFolderPath"`

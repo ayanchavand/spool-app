@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, memo } from "react";
 import {
   Image as ImageIcon,
   Video,
@@ -22,7 +22,7 @@ interface MediaCardProps {
   onMoveToProjectSingle?: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
   onSendToBlender?: (item: OrganizerMediaItem) => void;
-  selectedPaths: string[];
+  onDragStart?: (item: OrganizerMediaItem, e: React.DragEvent) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -33,7 +33,7 @@ function formatBytes(bytes: number): string {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
-export function MediaCard({
+export const MediaCard = memo(function MediaCard({
   item,
   isSelected,
   onToggleSelect,
@@ -42,7 +42,7 @@ export function MediaCard({
   onMoveToProjectSingle,
   onDeleteSingle,
   onSendToBlender,
-  selectedPaths,
+  onDragStart,
 }: MediaCardProps) {
   const [showMenu, setShowMenu] = useState(false);
 
@@ -50,10 +50,7 @@ export function MediaCard({
   const isGif = item.type === "gif";
 
   const handleDragStart = (e: React.DragEvent) => {
-    // If the dragged item is part of the current selection, drag all selected paths; otherwise just this one
-    const pathsToMove = isSelected && selectedPaths.length > 0 ? selectedPaths : [item.relativePath];
-    e.dataTransfer.setData("application/json", JSON.stringify({ mediaPaths: pathsToMove }));
-    e.dataTransfer.effectAllowed = "move";
+    onDragStart?.(item, e);
   };
 
   const typeIcon = isVideo ? (
@@ -82,9 +79,16 @@ export function MediaCard({
       <div className="relative aspect-square w-full bg-[var(--surface-4)] overflow-hidden flex items-center justify-center">
         {item.type === "image" || item.type === "gif" ? (
           <img
-            src={item.mediaUrl}
+            src={item.thumbnailUrl || item.mediaUrl}
             alt={item.title}
             loading="lazy"
+            onError={(e) => {
+              // If thumbnailUrl fails (e.g. unsupported format served as original), fall back to mediaUrl
+              const target = e.currentTarget;
+              if (target.src !== item.mediaUrl) {
+                target.src = item.mediaUrl;
+              }
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
@@ -233,4 +237,22 @@ export function MediaCard({
       </div>
     </div>
   );
-}
+}, (prev, next) => {
+  // Custom comparator — only re-render when these change
+  return (
+    prev.item.id === next.item.id &&
+    prev.item.thumbnailUrl === next.item.thumbnailUrl &&
+    prev.item.mediaUrl === next.item.mediaUrl &&
+    prev.item.filename === next.item.filename &&
+    prev.item.folderCategory === next.item.folderCategory &&
+    prev.item.sizeBytes === next.item.sizeBytes &&
+    prev.isSelected === next.isSelected &&
+    prev.onToggleSelect === next.onToggleSelect &&
+    prev.onClickItem === next.onClickItem &&
+    prev.onMoveSingle === next.onMoveSingle &&
+    prev.onMoveToProjectSingle === next.onMoveToProjectSingle &&
+    prev.onDeleteSingle === next.onDeleteSingle &&
+    prev.onSendToBlender === next.onSendToBlender &&
+    prev.onDragStart === next.onDragStart
+  );
+});

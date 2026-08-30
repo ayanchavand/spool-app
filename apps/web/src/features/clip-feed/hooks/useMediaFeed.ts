@@ -313,7 +313,10 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
         if (selectedTag === "Uncategorized" || selectedTag === "__uncategorized__") {
           if (folders.length > 0) return false;
         } else {
-          if (!folders.includes(selectedTag)) return false;
+          const matchesFolder = folders.includes(selectedTag);
+          const matchesCustomTag =
+            item.tags && item.tags.some((t) => t.toLowerCase() === selectedTag.toLowerCase());
+          if (!matchesFolder && !matchesCustomTag) return false;
         }
       }
       if (debouncedSearchQuery.trim()) {

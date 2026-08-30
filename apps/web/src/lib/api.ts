@@ -65,10 +65,17 @@ import type {
   RebuildSidecarsResponse,
   MediaFolderNode,
   GetMediaFoldersResponse,
+  GetFolderMetaResponse,
+  UpdateFolderMetaRequest,
+  UpdateFolderMetaResponse,
+  FolderMetadata,
+  FolderSource,
   CreateMediaFolderRequest,
   CreateMediaFolderResponse,
   RenameMediaFolderRequest,
   RenameMediaFolderResponse,
+  MoveMediaFolderRequest,
+  MoveMediaFolderResponse,
   DeleteMediaFolderRequest,
   DeleteMediaFolderResponse,
   BatchMoveMediaRequest,
@@ -926,6 +933,22 @@ export async function renameMediaFolder(
   return payload as RenameMediaFolderResponse;
 }
 
+export async function moveMediaFolder(
+  request: MoveMediaFolderRequest
+): Promise<MoveMediaFolderResponse> {
+  const response = await fetch("/api/media/folder/move", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to move folder.");
+  }
+  return payload as MoveMediaFolderResponse;
+}
+
 export async function deleteMediaFolder(
   request: DeleteMediaFolderRequest
 ): Promise<DeleteMediaFolderResponse> {
@@ -940,6 +963,37 @@ export async function deleteMediaFolder(
     throw new ApiError(error.message || "Failed to delete folder.");
   }
   return payload as DeleteMediaFolderResponse;
+}
+
+export async function getFolderMeta(
+  rootPath: string,
+  folderPath: string
+): Promise<GetFolderMetaResponse> {
+  const response = await fetch(
+    `/api/media/folder/meta?rootPath=${encodeURIComponent(rootPath)}&folderPath=${encodeURIComponent(folderPath)}`
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to fetch folder metadata.");
+  }
+  return payload as GetFolderMetaResponse;
+}
+
+export async function updateFolderMeta(
+  request: UpdateFolderMetaRequest
+): Promise<UpdateFolderMetaResponse> {
+  const response = await fetch("/api/media/folder/meta", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to update folder metadata.");
+  }
+  return payload as UpdateFolderMetaResponse;
 }
 
 export async function batchMoveMedia(

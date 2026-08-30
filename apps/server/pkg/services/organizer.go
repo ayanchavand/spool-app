@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"reference-vault/server/pkg/db"
 	"reference-vault/server/pkg/models"
@@ -126,11 +127,113 @@ func scanFolderNode(mBase, currentAbsPath, mediaType, relPathFromMBase string) (
 	node.FileCount += directFileCount
 	node.TotalSizeBytes += directSizeBytes
 
+	// Read folder metadata if present
+	if meta, err := readFolderMetaFromDisk(currentAbsPath); err == nil && meta != nil {
+		if strings.TrimSpace(meta.Description) != "" || len(meta.Sources) > 0 {
+			node.HasMetadata = true
+			node.Description = meta.Description
+			node.SourcesCount = len(meta.Sources)
+		}
+	}
+
 	sort.Slice(node.Subfolders, func(i, j int) bool {
 		return strings.ToLower(node.Subfolders[i].Name) < strings.ToLower(node.Subfolders[j].Name)
 	})
 
 	return node, node.FileCount, node.TotalSizeBytes, nil
+}
+
+const FolderMetaFilename = ".folder_meta.json"
+const legacyFolderMetaFilename = "folder_meta.json"
+
+func readFolderMetaFromDisk(folderAbsPath string) (*models.FolderMetadata, error) {
+	primaryPath := filepath.Join(folderAbsPath, FolderMetaFilename)
+	data, err := os.ReadFile(primaryPath)
+	if os.IsNotExist(err) {
+		fallbackPath := filepath.Join(folderAbsPath, legacyFolderMetaFilename)
+		data, err = os.ReadFile(fallbackPath)
+	}
+
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &models.FolderMetadata{
+				Description: "",
+				Sources:     make([]models.FolderSource, 0),
+			}, nil
+		}
+		return nil, err
+	}
+
+	var meta models.FolderMetadata
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return &models.FolderMetadata{
+			Description: "",
+			Sources:     make([]models.FolderSource, 0),
+		}, nil
+	}
+	if meta.Sources == nil {
+		meta.Sources = make([]models.FolderSource, 0)
+	}
+	return &meta, nil
+}
+
+// ReadFolderMeta retrieves the description and sources for a given folder in refvault_media.
+func ReadFolderMeta(libraryRoot, relFolderPath string) (*models.FolderMetadata, error) {
+	mBase := GetMediaBaseDir(libraryRoot)
+	cleanRel := filepath.Clean(filepath.ToSlash(strings.TrimSpace(relFolderPath)))
+	if cleanRel == "." || cleanRel == "" {
+		return readFolderMetaFromDisk(mBase)
+	}
+
+	targetDir := filepath.Join(mBase, cleanRel)
+	if !isContainedStrict(mBase, targetDir) && filepath.Clean(mBase) != filepath.Clean(targetDir) {
+		return nil, fmt.Errorf("invalid folder path outside media directory")
+	}
+
+	return readFolderMetaFromDisk(targetDir)
+}
+
+// WriteFolderMeta saves the description and sources into .folder_meta.json within the target folder.
+func WriteFolderMeta(libraryRoot, relFolderPath string, meta models.FolderMetadata) (*models.FolderMetadata, error) {
+	mBase := GetMediaBaseDir(libraryRoot)
+	cleanRel := filepath.Clean(filepath.ToSlash(strings.TrimSpace(relFolderPath)))
+
+	var targetDir string
+	if cleanRel == "." || cleanRel == "" {
+		targetDir = mBase
+	} else {
+		targetDir = filepath.Join(mBase, cleanRel)
+		if !isContainedStrict(mBase, targetDir) && filepath.Clean(mBase) != filepath.Clean(targetDir) {
+			return nil, fmt.Errorf("invalid folder path outside media directory")
+		}
+	}
+
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create directory: %w", err)
+	}
+
+	if meta.Sources == nil {
+		meta.Sources = make([]models.FolderSource, 0)
+	}
+	meta.UpdatedAtMs = time.Now().UnixMilli()
+
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to serialize folder metadata: %w", err)
+	}
+
+	metaFilePath := filepath.Join(targetDir, FolderMetaFilename)
+	tmpPath := metaFilePath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return nil, fmt.Errorf("failed to write temporary metadata file: %w", err)
+	}
+
+	if err := os.Rename(tmpPath, metaFilePath); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, fmt.Errorf("failed to commit metadata file: %w", err)
+	}
+
+	return &meta, nil
 }
 
 // CreateMediaFolder creates a new folder inside refvault_media/<mediaType>/[parentFolder]/<folderName>.
@@ -284,6 +387,126 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 	_, _ = UpdateBoardsFolderPrefix(libraryRoot, cleanOldRel, newRel)
 
 	return filepath.ToSlash(cleanOldRel), filepath.ToSlash(newRel), movedCount, nil
+}
+
+// MoveMediaFolder moves a folder (and its enclosed files/subfolders) into another target folder.
+func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (string, string, int, error) {
+	mBase := GetMediaBaseDir(libraryRoot)
+
+	cleanSourceRel := strings.Trim(filepath.ToSlash(req.SourceFolderPath), "/")
+	cleanSourceRel = strings.TrimPrefix(strings.TrimPrefix(cleanSourceRel, "refvault_media/"), "refVault_Media/")
+
+	cleanTargetRel := strings.Trim(filepath.ToSlash(req.TargetFolderPath), "/")
+	cleanTargetRel = strings.TrimPrefix(strings.TrimPrefix(cleanTargetRel, "refvault_media/"), "refVault_Media/")
+
+	// Disallow moving the root type folders ("images", "videos", "gifs")
+	if cleanSourceRel == "images" || cleanSourceRel == "videos" || cleanSourceRel == "gifs" || cleanSourceRel == "" {
+		return "", "", 0, fmt.Errorf("cannot move root media categories")
+	}
+
+	sourceAbs := filepath.Join(mBase, cleanSourceRel)
+	if !isContainedStrict(mBase, sourceAbs) {
+		return "", "", 0, fmt.Errorf("source folder must stay within refvault_media")
+	}
+
+	targetAbs := filepath.Join(mBase, cleanTargetRel)
+	if !isContainedStrict(mBase, targetAbs) && filepath.Clean(mBase) != filepath.Clean(targetAbs) {
+		return "", "", 0, fmt.Errorf("target folder must stay within refvault_media")
+	}
+
+	sourceInfo, err := os.Stat(sourceAbs)
+	if err != nil || !sourceInfo.IsDir() {
+		return "", "", 0, fmt.Errorf("source folder does not exist: %s", cleanSourceRel)
+	}
+
+	targetInfo, err := os.Stat(targetAbs)
+	if err != nil || !targetInfo.IsDir() {
+		return "", "", 0, fmt.Errorf("target folder does not exist: %s", cleanTargetRel)
+	}
+
+	// Prevent moving folder into itself or into one of its own subdirectories
+	if cleanSourceRel == cleanTargetRel || strings.HasPrefix(cleanTargetRel+"/", cleanSourceRel+"/") {
+		return "", "", 0, fmt.Errorf("cannot move a folder into itself or a subfolder of itself")
+	}
+
+	// If source is already directly inside target, no-op
+	if filepath.Clean(filepath.Dir(sourceAbs)) == filepath.Clean(targetAbs) {
+		return filepath.ToSlash(cleanSourceRel), filepath.ToSlash(cleanSourceRel), 0, nil
+	}
+
+	folderName := filepath.Base(sourceAbs)
+	destAbs := filepath.Join(targetAbs, folderName)
+
+	if _, err := os.Stat(destAbs); err == nil {
+		return "", "", 0, fmt.Errorf("a folder named '%s' already exists in '%s'", folderName, cleanTargetRel)
+	}
+
+	if err := os.Rename(sourceAbs, destAbs); err != nil {
+		return "", "", 0, fmt.Errorf("failed to move folder on disk: %w", err)
+	}
+
+	newRel := filepath.ToSlash(filepath.Join(cleanTargetRel, folderName))
+
+	// Update SQLite cache: replace prefixes
+	movedCount := 0
+	database, dbErr := db.GetVaultDb(libraryRoot)
+	if dbErr == nil {
+		mBaseRel, _ := filepath.Rel(libraryRoot, mBase)
+		oldDbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, cleanSourceRel)) + "/"
+		newDbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, newRel)) + "/"
+
+		rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height, mtime_ms FROM media_items WHERE relative_path LIKE ?", oldDbPrefix+"%")
+		if err == nil {
+			type itemRecord struct {
+				oldRel string
+				newRel string
+				mType  string
+				size   int64
+				tags   string
+				width  interface{}
+				height interface{}
+				mtime  int64
+			}
+			var itemsToUpdate []itemRecord
+			for rows.Next() {
+				var r itemRecord
+				var tagsJ string
+				if err := rows.Scan(&r.oldRel, &r.mType, &r.size, &tagsJ, &r.width, &r.height, &r.mtime); err == nil {
+					r.newRel = newDbPrefix + strings.TrimPrefix(r.oldRel, oldDbPrefix)
+					newTags := ExtractTagsFromPath(r.newRel)
+					tagsBytes, _ := json.Marshal(newTags)
+					r.tags = string(tagsBytes)
+					itemsToUpdate = append(itemsToUpdate, r)
+				}
+			}
+			rows.Close()
+
+			tx, txErr := database.Begin()
+			if txErr == nil {
+				for _, item := range itemsToUpdate {
+					tx.Exec("DELETE FROM media_items WHERE relative_path = ?", item.oldRel)
+					tx.Exec(`
+						INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
+						VALUES (?, ?, ?, ?, ?, ?, ?)
+						ON CONFLICT(relative_path) DO UPDATE SET
+							type = excluded.type,
+							size_bytes = excluded.size_bytes,
+							tags_json = excluded.tags_json,
+							width = excluded.width,
+							height = excluded.height,
+							mtime_ms = excluded.mtime_ms
+					`, item.newRel, item.mType, item.size, item.tags, item.width, item.height, item.mtime)
+					movedCount++
+				}
+				_ = tx.Commit()
+			}
+		}
+	}
+
+	// Update moodboards / Canvas boards with the new folder prefix
+	_, _ = UpdateBoardsFolderPrefix(libraryRoot, cleanSourceRel, newRel)
+
+	return filepath.ToSlash(cleanSourceRel), filepath.ToSlash(newRel), movedCount, nil
 }
 
 // DeleteMediaFolder deletes a folder inside refvault_media.

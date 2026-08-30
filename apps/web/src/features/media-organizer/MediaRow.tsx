@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo } from "react";
 import {
   Image as ImageIcon,
   Video,
@@ -21,7 +21,7 @@ interface MediaRowProps {
   onMoveToProjectSingle?: (item: OrganizerMediaItem) => void;
   onDeleteSingle: (item: OrganizerMediaItem) => void;
   onSendToBlender?: (item: OrganizerMediaItem) => void;
-  selectedPaths: string[];
+  onDragStart?: (item: OrganizerMediaItem, e: React.DragEvent) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -32,7 +32,7 @@ function formatBytes(bytes: number): string {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
-export function MediaRow({
+export const MediaRow = memo(function MediaRow({
   item,
   isSelected,
   onToggleSelect,
@@ -41,15 +41,13 @@ export function MediaRow({
   onMoveToProjectSingle,
   onDeleteSingle,
   onSendToBlender,
-  selectedPaths,
+  onDragStart,
 }: MediaRowProps) {
   const isVideo = item.type === "video";
   const isGif = item.type === "gif";
 
   const handleDragStart = (e: React.DragEvent) => {
-    const pathsToMove = isSelected && selectedPaths.length > 0 ? selectedPaths : [item.relativePath];
-    e.dataTransfer.setData("application/json", JSON.stringify({ mediaPaths: pathsToMove }));
-    e.dataTransfer.effectAllowed = "move";
+    onDragStart?.(item, e);
   };
 
   const typeIcon = isVideo ? (
@@ -96,7 +94,16 @@ export function MediaRow({
           className="w-9 h-9 rounded-lg bg-[var(--surface-4)] overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer group-hover:ring-1 group-hover:ring-white/20"
         >
           {item.type === "image" || item.type === "gif" ? (
-            <img src={item.mediaUrl} alt={item.title} loading="lazy" className="w-full h-full object-cover" />
+            <img
+              src={item.thumbnailUrl || item.mediaUrl}
+              alt={item.title}
+              loading="lazy"
+              onError={(e) => {
+                const target = e.currentTarget;
+                if (target.src !== item.mediaUrl) target.src = item.mediaUrl;
+              }}
+              className="w-full h-full object-cover"
+            />
           ) : item.thumbnailUrl ? (
             <img src={item.thumbnailUrl} alt={item.title} loading="lazy" className="w-full h-full object-cover" />
           ) : (
@@ -199,4 +206,23 @@ export function MediaRow({
       </div>
     </div>
   );
-}
+}, (prev, next) => {
+  return (
+    prev.item.id === next.item.id &&
+    prev.item.thumbnailUrl === next.item.thumbnailUrl &&
+    prev.item.mediaUrl === next.item.mediaUrl &&
+    prev.item.filename === next.item.filename &&
+    prev.item.folderCategory === next.item.folderCategory &&
+    prev.item.sizeBytes === next.item.sizeBytes &&
+    prev.item.width === next.item.width &&
+    prev.item.height === next.item.height &&
+    prev.isSelected === next.isSelected &&
+    prev.onToggleSelect === next.onToggleSelect &&
+    prev.onClickItem === next.onClickItem &&
+    prev.onMoveSingle === next.onMoveSingle &&
+    prev.onMoveToProjectSingle === next.onMoveToProjectSingle &&
+    prev.onDeleteSingle === next.onDeleteSingle &&
+    prev.onSendToBlender === next.onSendToBlender &&
+    prev.onDragStart === next.onDragStart
+  );
+});

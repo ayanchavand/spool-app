@@ -46,7 +46,11 @@ export function CanvasNodeComponent({
   };
   const nodeTransition = prefersReducedMotion
     ? { duration: 0.15 }
-    : { type: "spring" as const, stiffness: 400, damping: 28 };
+    : {
+        scale: { type: "spring" as const, stiffness: 400, damping: 28 },
+        opacity: { duration: 0.15 },
+        rotate: { duration: 0 },
+      };
 
   const [isEditingText, setIsEditingText] = useState(false);
   const [textValue, setTextValue] = useState(node.text || "");
@@ -538,7 +542,7 @@ export function CanvasNodeComponent({
         width: `${localPos.width}px`,
         height: `${localPos.height}px`,
         zIndex: isSelected ? 10000 + (node.zIndex || 0) : (node.zIndex || 0),
-        transform: currentRotation ? `rotate(${currentRotation}deg)` : undefined,
+        rotate: currentRotation,
       }}
       variants={nodeVariants}
       initial="initial"

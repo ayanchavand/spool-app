@@ -143,7 +143,7 @@ export function PureRefCanvas({
   const abortControllerRef = useRef<AbortController | null>(null);
   const saveDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Helper to compute lightweight fingerprint of board state for zero-redundancy dirty checking
+  // Helper to compute lightweight fingerprint of board content state for zero-redundancy dirty checking
   const computeBoardHash = (board: CanvasBoard | null): string => {
     if (!board) return "";
     return JSON.stringify({
@@ -173,11 +173,6 @@ export function PureRefCanvas({
         groupId: n.groupId,
       })),
       groups: board.groups || [],
-      viewport: {
-        x: Math.round(board.viewport?.x || 0),
-        y: Math.round(board.viewport?.y || 0),
-        zoom: Number((board.viewport?.zoom || 1).toFixed(2)),
-      },
     });
   };
 
@@ -333,7 +328,7 @@ export function PureRefCanvas({
   viewportRef.current = viewport;
   const wheelDebounceRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Commit Viewport Changes to Board & Server (1500ms debounce for smooth panning)
+  // Commit Viewport Changes to Board State (pure camera navigation, does not trigger autosave)
   const commitViewport = useCallback(
     (finalViewport: CanvasViewport) => {
       setCurrentBoard((prev) => {
@@ -343,11 +338,10 @@ export function PureRefCanvas({
           viewport: finalViewport,
         };
         currentBoardRef.current = updatedBoard;
-        scheduleDebouncedSave(updatedBoard, 1500);
         return updatedBoard;
       });
     },
-    [scheduleDebouncedSave]
+    []
   );
 
   // Update Board Nodes (1000ms debounce for user edits)
@@ -398,30 +392,8 @@ export function PureRefCanvas({
 
         return [nodeId];
       });
-
-      // Bring selected node(s) to the top of the canvas
-      updateNodes((prevNodes) => {
-        const targetIds = new Set<string>([nodeId]);
-        const clickedNode = prevNodes.find((n) => n.id === nodeId);
-        if (clickedNode?.groupId) {
-          prevNodes
-            .filter((n) => n.groupId === clickedNode.groupId)
-            .forEach((n) => targetIds.add(n.id));
-        }
-
-        const maxZ = Math.max(0, ...prevNodes.map((n) => n.zIndex || 0));
-        let offset = 1;
-        return prevNodes.map((n) => {
-          if (targetIds.has(n.id)) {
-            const newZ = maxZ + offset;
-            offset++;
-            return { ...n, zIndex: newZ };
-          }
-          return n;
-        });
-      });
     },
-    [updateNodes]
+    []
   );
 
   // Grouping Actions
@@ -976,22 +948,6 @@ export function PureRefCanvas({
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {}
-
-      if (selectedNodeIds.length > 0) {
-        updateNodes((prevNodes) => {
-          const targetIds = new Set(selectedNodeIds);
-          const maxZ = Math.max(0, ...prevNodes.map((n) => n.zIndex || 0));
-          let offset = 1;
-          return prevNodes.map((n) => {
-            if (targetIds.has(n.id)) {
-              const newZ = maxZ + offset;
-              offset++;
-              return { ...n, zIndex: newZ };
-            }
-            return n;
-          });
-        });
-      }
     }
   };
 

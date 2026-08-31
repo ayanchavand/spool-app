@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Folder,
   FolderOpen,
@@ -26,7 +27,7 @@ interface FolderTreeProps {
   totalFileCount: number;
   onSelectFolder: (path: string) => void;
   onSelectSmartBucket: (bucket: SmartBucketFilter) => void;
-  onCreateSubfolder: (parentPath: string, mediaType: "images" | "videos" | "gifs") => void;
+  onCreateSubfolder: (parentPath: string) => void;
   onRenameFolder: (folderPath: string, currentName: string) => void;
   onDeleteFolder: (folder: MediaFolderNode) => void;
   onDropMediaToFolder: (targetFolderPath: string, mediaPaths: string[]) => void;
@@ -48,10 +49,7 @@ export function FolderTree({
   onDropMediaToFolder,
   onMoveFolderToFolder,
 }: FolderTreeProps) {
-  const visibleFolders = folders.filter((f) => {
-    if (mediaTypeFilter === "all") return true;
-    return f.name.toLowerCase() === mediaTypeFilter.toLowerCase();
-  });
+  const visibleFolders = folders;
 
   return (
     <div className="flex flex-col h-full overflow-y-auto pr-1 select-none font-sans text-xs space-y-3">
@@ -142,7 +140,7 @@ interface FolderTreeNodeItemProps {
   depth: number;
   activePath: string | null;
   onSelectFolder: (path: string) => void;
-  onCreateSubfolder: (parentPath: string, mediaType: "images" | "videos" | "gifs") => void;
+  onCreateSubfolder: (parentPath: string) => void;
   onRenameFolder: (folderPath: string, currentName: string) => void;
   onDeleteFolder: (folder: MediaFolderNode) => void;
   onDropMediaToFolder: (targetFolderPath: string, mediaPaths: string[]) => void;
@@ -165,19 +163,9 @@ function FolderTreeNodeItem({
   const [isDragOver, setIsDragOver] = useState(false);
 
   const isActive = activePath === node.path;
-  const isTopLevelType = depth === 0 && (node.name === "images" || node.name === "videos" || node.name === "gifs");
   const hasChildren = node.subfolders && node.subfolders.length > 0;
 
-  let inferredType: "images" | "videos" | "gifs" = "images";
-  if (node.path.startsWith("videos") || node.name === "videos") inferredType = "videos";
-  else if (node.path.startsWith("gifs") || node.name === "gifs") inferredType = "gifs";
-
   const getFolderIcon = () => {
-    if (isTopLevelType) {
-      if (node.name === "images") return <ImageIcon size={13} className="text-emerald-400 shrink-0" />;
-      if (node.name === "videos") return <Video size={13} className="text-cyan-400 shrink-0" />;
-      if (node.name === "gifs") return <Sparkles size={13} className="text-purple-400 shrink-0" />;
-    }
     return isExpanded ? (
       <FolderOpen size={13} className={isActive ? "text-inherit" : "text-amber-400 shrink-0"} />
     ) : (
@@ -186,16 +174,12 @@ function FolderTreeNodeItem({
   };
 
   const handleDragStart = (e: React.DragEvent) => {
-    if (isTopLevelType) {
-      e.preventDefault();
-      return;
-    }
     e.stopPropagation();
     setIsDragging(true);
-    e.dataTransfer.setData(
-      "application/json",
-      JSON.stringify({ type: "folder", folderPath: node.path, folderName: node.name })
-    );
+    const payload = JSON.stringify({ type: "folder", folderPath: node.path, folderName: node.name });
+    e.dataTransfer.setData("application/json", payload);
+    e.dataTransfer.setData("application/x-refvault-item", "true");
+    e.dataTransfer.setData("application/x-refvault-folder", payload);
     e.dataTransfer.effectAllowed = "move";
   };
 
@@ -222,7 +206,10 @@ function FolderTreeNodeItem({
     setIsDragOver(false);
 
     try {
-      const dataJson = e.dataTransfer.getData("application/json");
+      const dataJson =
+        e.dataTransfer.getData("application/x-refvault-folder") ||
+        e.dataTransfer.getData("application/x-refvault-media") ||
+        e.dataTransfer.getData("application/json");
       if (dataJson) {
         const payload = JSON.parse(dataJson);
 
@@ -255,7 +242,7 @@ function FolderTreeNodeItem({
   return (
     <div className="flex flex-col">
       <div
-        draggable={!isTopLevelType}
+        draggable
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragOver={handleDragOver}
@@ -270,7 +257,10 @@ function FolderTreeNodeItem({
             ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
         }`}
-        style={{ paddingLeft: `${Math.max(6, depth * 14 + 6)}px` }}
+        style={{
+          paddingLeft: `${Math.max(6, depth * 14 + 6)}px`,
+          ...(isDragOver ? { animation: 'rv-drop-glow 1s ease-in-out infinite' } : {}),
+        }}
         onClick={() => onSelectFolder(node.path)}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -283,7 +273,13 @@ function FolderTreeNodeItem({
               }}
               className="p-0.5 hover:bg-white/10 rounded transition-colors text-inherit opacity-70 hover:opacity-100"
             >
-              {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <motion.span
+                animate={{ rotate: isExpanded ? 90 : 0 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center"
+              >
+                <ChevronRight size={12} />
+              </motion.span>
             </button>
           ) : (
             <span className="w-3" />
@@ -313,40 +309,36 @@ function FolderTreeNodeItem({
               title={`Create subfolder inside "${node.name}"`}
               onClick={(e) => {
                 e.stopPropagation();
-                onCreateSubfolder(node.path, inferredType);
+                onCreateSubfolder(node.path);
               }}
               className="p-1 hover:bg-white/20 rounded text-inherit"
             >
               <Plus size={11} />
             </button>
 
-            {!isTopLevelType && (
-              <button
-                type="button"
-                title={`Rename "${node.name}"`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRenameFolder(node.path, node.name);
-                }}
-                className="p-1 hover:bg-white/20 rounded text-inherit"
-              >
-                <Edit2 size={11} />
-              </button>
-            )}
+            <button
+              type="button"
+              title={`Rename "${node.name}"`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRenameFolder(node.path, node.name);
+              }}
+              className="p-1 hover:bg-white/20 rounded text-inherit"
+            >
+              <Edit2 size={11} />
+            </button>
 
-            {!isTopLevelType && (
-              <button
-                type="button"
-                title={`Delete folder "${node.name}"`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteFolder(node);
-                }}
-                className="p-1 hover:bg-red-500/30 text-red-400 hover:text-red-300 rounded"
-              >
-                <Trash2 size={11} />
-              </button>
-            )}
+            <button
+              type="button"
+              title={`Delete folder "${node.name}"`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteFolder(node);
+              }}
+              className="p-1 hover:bg-red-500/30 text-red-400 hover:text-red-300 rounded"
+            >
+              <Trash2 size={11} />
+            </button>
           </div>
 
           <span
@@ -359,24 +351,33 @@ function FolderTreeNodeItem({
         </div>
       </div>
 
-      {hasChildren && isExpanded && (
-        <div className="flex flex-col">
-          {node.subfolders.map((child) => (
-            <FolderTreeNodeItem
-              key={child.path}
-              node={child}
-              depth={depth + 1}
-              activePath={activePath}
-              onSelectFolder={onSelectFolder}
-              onCreateSubfolder={onCreateSubfolder}
-              onRenameFolder={onRenameFolder}
-              onDeleteFolder={onDeleteFolder}
-              onDropMediaToFolder={onDropMediaToFolder}
-              onMoveFolderToFolder={onMoveFolderToFolder}
-            />
-          ))}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {hasChildren && isExpanded && (
+          <motion.div
+            key="children"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="flex flex-col overflow-hidden"
+          >
+            {node.subfolders.map((child) => (
+              <FolderTreeNodeItem
+                key={child.path}
+                node={child}
+                depth={depth + 1}
+                activePath={activePath}
+                onSelectFolder={onSelectFolder}
+                onCreateSubfolder={onCreateSubfolder}
+                onRenameFolder={onRenameFolder}
+                onDeleteFolder={onDeleteFolder}
+                onDropMediaToFolder={onDropMediaToFolder}
+                onMoveFolderToFolder={onMoveFolderToFolder}
+              />
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

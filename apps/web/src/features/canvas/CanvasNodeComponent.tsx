@@ -1,23 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import {
-  Lock,
-  FileText,
-  Image as ImageIcon,
-  Video as VideoIcon,
-  Trash2,
-  Bold,
-  Italic,
-  Type,
-  FlipHorizontal,
-  FlipVertical,
-  Contrast,
-  SunMedium,
-  Eclipse,
-  RotateCcw,
-  Eye,
-  Loader2,
-} from "lucide-react";
-import type { CanvasNode } from "@reference-vault/shared";
+import { motion, useReducedMotion } from "framer-motion";
+import { Lock, RotateCw } from "lucide-react";
+import type { CanvasNode, CanvasCrop } from "@reference-vault/shared";
 
 import { buildMediaUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
 
@@ -26,6 +10,8 @@ export interface CanvasNodeComponentProps {
   libraryRoot: string;
   zoom: number;
   isSelected: boolean;
+  isCropping?: boolean;
+  onToggleCrop?: (cropping: boolean) => void;
   onSelect: (e: React.MouseEvent) => void;
   onUpdate: (updatedNode: CanvasNode) => void;
   onDelete: (nodeId: string) => void;
@@ -35,11 +21,15 @@ export interface CanvasNodeComponentProps {
   onDoubleClickNode?: (e: React.MouseEvent) => void;
 }
 
+type CropHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw" | "pan" | null;
+
 export function CanvasNodeComponent({
   node,
   libraryRoot,
   zoom,
   isSelected,
+  isCropping: isCroppingProp,
+  onToggleCrop,
   onSelect,
   onUpdate,
   onDelete,
@@ -48,10 +38,58 @@ export function CanvasNodeComponent({
   onDragEnd,
   onDoubleClickNode,
 }: CanvasNodeComponentProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const nodeVariants = {
+    initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.82 },
+    animate: prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1 },
+    exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88 },
+  };
+  const nodeTransition = prefersReducedMotion
+    ? { duration: 0.15 }
+    : { type: "spring" as const, stiffness: 400, damping: 28 };
+
   const [isEditingText, setIsEditingText] = useState(false);
   const [textValue, setTextValue] = useState(node.text || "");
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
+
+  // Rotation State & Pointer Drag
+  const [isRotating, setIsRotating] = useState(false);
+  const [localRotation, setLocalRotation] = useState(node.rotation || 0);
+
+  // Crop Mode State
+  const [isCroppingLocal, setIsCroppingLocal] = useState(false);
+  const isCropping = isCroppingProp !== undefined ? isCroppingProp : isCroppingLocal;
+
+  const setIsCropping = (val: boolean | ((prev: boolean) => boolean)) => {
+    const nextVal = typeof val === "function" ? val(isCropping) : val;
+    setIsCroppingLocal(nextVal);
+    onToggleCrop?.(nextVal);
+  };
+
+  // Crop Trimming State
+  const [activeCropHandle, setActiveCropHandle] = useState<CropHandle>(null);
+  const cropStartRef = useRef<{
+    mouseX: number;
+    mouseY: number;
+    initialX: number;
+    initialY: number;
+    initialWidth: number;
+    initialHeight: number;
+    initialCrop: CanvasCrop;
+    origW: number;
+    origH: number;
+  }>({
+    mouseX: 0,
+    mouseY: 0,
+    initialX: 0,
+    initialY: 0,
+    initialWidth: 0,
+    initialHeight: 0,
+    initialCrop: { x: 0, y: 0, width: 1, height: 1 },
+    origW: 0,
+    origH: 0,
+  });
 
   const nodeRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number }>({
@@ -72,6 +110,8 @@ export function CanvasNodeComponent({
     width: node.width,
     height: node.height,
   });
+  const [localCrop, setLocalCrop] = useState<CanvasCrop | undefined>(node.crop);
+  const activeCropRef = useRef<CanvasCrop | undefined>(node.crop);
 
   useEffect(() => {
     setTextValue(node.text || "");
@@ -86,13 +126,33 @@ export function CanvasNodeComponent({
     });
   }, [node.x, node.y, node.width, node.height]);
 
+  useEffect(() => {
+    setLocalCrop(node.crop);
+    activeCropRef.current = node.crop;
+  }, [node.crop]);
+
+  useEffect(() => {
+    setLocalRotation(node.rotation || 0);
+  }, [node.rotation]);
+
   const localPosRef = useRef(localPos);
   localPosRef.current = localPos;
 
-  // Handle Drag Move
+  // Base uncropped dimensions
+  const isMediaNode = node.type === "image" || node.type === "video";
+  const crop = node.crop;
+  const hasCrop = Boolean(
+    crop && (crop.width < 0.999 || crop.height < 0.999 || crop.x > 0.001 || crop.y > 0.001)
+  );
+
+  const origW = node.origWidth || (crop ? Math.round(node.width / crop.width) : node.width);
+  const origH = node.origHeight || (crop ? Math.round(node.height / crop.height) : node.height);
+  const currentCrop: CanvasCrop = localCrop || { x: 0, y: 0, width: 1, height: 1 };
+
+  // Handle Drag Move (Normal Mode)
   const handlePointerDownMove = (e: React.PointerEvent) => {
-    if (e.button !== 0) return; // Only left click drag
-    if (node.locked || isEditingText) return;
+    if (e.button !== 0) return;
+    if (node.locked || isEditingText || isCropping) return;
 
     e.stopPropagation();
     onSelect(e);
@@ -126,9 +186,12 @@ export function CanvasNodeComponent({
     } else if (isResizing) {
       e.stopPropagation();
       const deltaX = (e.clientX - resizeStartRef.current.mouseX) / zoom;
-      const deltaY = (e.clientY - resizeStartRef.current.mouseY) / zoom;
-      const newWidth = Math.max(100, Math.round(resizeStartRef.current.initialWidth + deltaX));
-      const newHeight = Math.max(60, Math.round(resizeStartRef.current.initialHeight + deltaY));
+      const initialW = resizeStartRef.current.initialWidth;
+      const initialH = resizeStartRef.current.initialHeight;
+      const newWidth = Math.max(40, Math.round(initialW + deltaX));
+      const scaleFactor = newWidth / initialW;
+      const newHeight = Math.max(30, Math.round(initialH * scaleFactor));
+
       setLocalPos((prev) => ({
         ...prev,
         width: newWidth,
@@ -146,14 +209,11 @@ export function CanvasNodeComponent({
       setIsResizing(false);
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-      } catch {
-        // ignore pointer capture release error
-      }
+      } catch {}
       if (wasDragging && onDragEnd) {
         onDragEnd();
       }
       if (wasResizing || !onDragEnd) {
-        // Commit final position & size to parent board state
         onUpdate({
           ...node,
           x: localPosRef.current.x,
@@ -165,10 +225,9 @@ export function CanvasNodeComponent({
     }
   };
 
-  // Handle Resize Drag
+  // Handle Resize Drag (Scales Node & Content)
   const handleResizePointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    if (node.locked) return;
+    if (e.button !== 0 || node.locked || isCropping) return;
 
     e.stopPropagation();
     setIsResizing(true);
@@ -179,6 +238,215 @@ export function CanvasNodeComponent({
       initialHeight: localPos.height,
     };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  // Direct Crop Trimming Pointer Handlers
+  const handleCropPointerDown = (e: React.PointerEvent, handle: CropHandle) => {
+    if (e.button !== 0 || node.locked) return;
+    e.stopPropagation();
+    setActiveCropHandle(handle);
+    cropStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      initialX: localPos.x,
+      initialY: localPos.y,
+      initialWidth: localPos.width,
+      initialHeight: localPos.height,
+      initialCrop: { ...currentCrop },
+      origW,
+      origH,
+    };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleCropPointerMove = (e: React.PointerEvent) => {
+    if (!activeCropHandle) return;
+    e.stopPropagation();
+
+    const handle = activeCropHandle;
+    const deltaX = (e.clientX - cropStartRef.current.mouseX) / zoom;
+    const deltaY = (e.clientY - cropStartRef.current.mouseY) / zoom;
+
+    const {
+      initialX,
+      initialY,
+      initialWidth,
+      initialHeight,
+      initialCrop,
+      origW: baseW,
+      origH: baseH,
+    } = cropStartRef.current;
+
+    let newX = initialX;
+    let newY = initialY;
+    let newWidth = initialWidth;
+    let newHeight = initialHeight;
+    let newCropX = initialCrop.x;
+    let newCropY = initialCrop.y;
+    let newCropW = initialCrop.width;
+    let newCropH = initialCrop.height;
+
+    const minW = Math.max(30, baseW * 0.05);
+    const minH = Math.max(30, baseH * 0.05);
+
+    if (handle === "pan") {
+      const panDx = -deltaX / baseW;
+      const panDy = -deltaY / baseH;
+      newCropX = Math.max(0, Math.min(1 - initialCrop.width, initialCrop.x + panDx));
+      newCropY = Math.max(0, Math.min(1 - initialCrop.height, initialCrop.y + panDy));
+    } else {
+      if (handle.includes("e")) {
+        const maxAllowedW = baseW * (1 - initialCrop.x);
+        newWidth = Math.max(minW, Math.min(maxAllowedW, initialWidth + deltaX));
+        newCropW = newWidth / baseW;
+      }
+      if (handle.includes("w")) {
+        const maxDelta = initialWidth - minW;
+        const minDelta = -initialCrop.x * baseW;
+        const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaX));
+        newX = initialX + clampedDelta;
+        newWidth = initialWidth - clampedDelta;
+        newCropX = initialCrop.x + clampedDelta / baseW;
+        newCropW = newWidth / baseW;
+      }
+      if (handle.includes("s")) {
+        const maxAllowedH = baseH * (1 - initialCrop.y);
+        newHeight = Math.max(minH, Math.min(maxAllowedH, initialHeight + deltaY));
+        newCropH = newHeight / baseH;
+      }
+      if (handle.includes("n")) {
+        const maxDelta = initialHeight - minH;
+        const minDelta = -initialCrop.y * baseH;
+        const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaY));
+        newY = initialY + clampedDelta;
+        newHeight = initialHeight - clampedDelta;
+        newCropY = initialCrop.y + clampedDelta / baseH;
+        newCropH = newHeight / baseH;
+      }
+    }
+
+    const isFullUncropped =
+      newCropW >= 0.999 && newCropH >= 0.999 && newCropX <= 0.001 && newCropY <= 0.001;
+
+    const updatedCrop: CanvasCrop | undefined = isFullUncropped
+      ? undefined
+      : {
+          x: Number(newCropX.toFixed(4)),
+          y: Number(newCropY.toFixed(4)),
+          width: Number(newCropW.toFixed(4)),
+          height: Number(newCropH.toFixed(4)),
+        };
+
+    activeCropRef.current = updatedCrop;
+    setLocalCrop(updatedCrop);
+
+    setLocalPos({
+      x: Math.round(newX),
+      y: Math.round(newY),
+      width: Math.round(newWidth),
+      height: Math.round(newHeight),
+    });
+  };
+
+  const handleCropPointerUp = (e: React.PointerEvent) => {
+    if (activeCropHandle) {
+      e.stopPropagation();
+      setActiveCropHandle(null);
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+
+      onUpdate({
+        ...node,
+        x: localPosRef.current.x,
+        y: localPosRef.current.y,
+        width: localPosRef.current.width,
+        height: localPosRef.current.height,
+        crop: activeCropRef.current,
+      });
+    }
+  };
+
+  // Image & Video natural aspect ratio synchronizer (Zero Black Space)
+  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    const naturalW = img.naturalWidth;
+    const naturalH = img.naturalHeight;
+    if (!naturalW || !naturalH) return;
+
+    if (!node.crop && (!node.origWidth || Math.abs(node.width / node.height - naturalW / naturalH) > 0.02)) {
+      const standard = calculateStandardizedDimensions(naturalW, naturalH, 380);
+      onUpdate({
+        ...node,
+        width: standard.width,
+        height: standard.height,
+        origWidth: standard.width,
+        origHeight: standard.height,
+      });
+    }
+  };
+
+  const handleVideoMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    video.play().catch(() => {});
+    const naturalW = video.videoWidth;
+    const naturalH = video.videoHeight;
+    if (!naturalW || !naturalH) return;
+
+    if (!node.crop && (!node.origWidth || Math.abs(node.width / node.height - naturalW / naturalH) > 0.02)) {
+      const standard = calculateStandardizedDimensions(naturalW, naturalH, 380);
+      onUpdate({
+        ...node,
+        width: standard.width,
+        height: standard.height,
+        origWidth: standard.width,
+        origHeight: standard.height,
+      });
+    }
+  };
+
+  // Handle Rotation Drag
+  const handleRotationPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || node.locked || isCropping) return;
+    e.stopPropagation();
+    setIsRotating(true);
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleRotationPointerMove = (e: React.PointerEvent) => {
+    if (!isRotating || !nodeRef.current) return;
+    e.stopPropagation();
+    const rect = nodeRef.current.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+
+    const dx = e.clientX - centerX;
+    const dy = e.clientY - centerY;
+    const rad = Math.atan2(dy, dx);
+    let deg = Math.round(rad * (180 / Math.PI)) + 90;
+    while (deg < 0) deg += 360;
+    while (deg >= 360) deg -= 360;
+
+    if (e.shiftKey) {
+      deg = Math.round(deg / 15) * 15;
+      if (deg >= 360) deg = 0;
+    }
+
+    setLocalRotation(deg);
+  };
+
+  const handleRotationPointerUp = (e: React.PointerEvent) => {
+    if (isRotating) {
+      e.stopPropagation();
+      setIsRotating(false);
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+      onUpdate({
+        ...node,
+        rotation: localRotation,
+      });
+    }
   };
 
   const handleSaveText = () => {
@@ -197,12 +465,13 @@ export function CanvasNodeComponent({
 
   const noteColor = node.color || "#fbbf24";
 
-  const isMediaNode = node.type === "image" || node.type === "video";
   const hasActiveAdjustments =
     Boolean(node.flipH) ||
     Boolean(node.flipV) ||
     Boolean(node.grayscale) ||
     Boolean(node.invert) ||
+    Boolean(node.rotation && node.rotation !== 0) ||
+    Boolean(hasCrop) ||
     (node.contrast !== undefined && node.contrast !== 100) ||
     (node.opacity !== undefined && node.opacity < 1);
 
@@ -238,21 +507,30 @@ export function CanvasNodeComponent({
     e.stopPropagation();
     onUpdate({
       ...node,
+      width: origW,
+      height: origH,
+      origWidth: origW,
+      origHeight: origH,
       flipH: false,
       flipV: false,
       grayscale: false,
       contrast: 100,
       invert: false,
       opacity: 1,
+      rotation: 0,
+      crop: undefined,
     });
   };
 
+  const currentRotation = isRotating ? localRotation : node.rotation || 0;
+  const uiScale = Math.min(2.5, Math.max(1, 1 / zoom));
+
   return (
-    <div
+    <motion.div
       ref={nodeRef}
       className={`rv-canvas-node ${isSelected ? "rv-canvas-node-selected" : ""} ${
-        node.locked ? "rv-canvas-node-locked" : ""
-      }`}
+        isCropping ? "rv-canvas-node-cropping" : ""
+      } ${node.locked ? "rv-canvas-node-locked" : ""}`}
       style={{
         position: "absolute",
         left: `${localPos.x}px`,
@@ -260,8 +538,13 @@ export function CanvasNodeComponent({
         width: `${localPos.width}px`,
         height: `${localPos.height}px`,
         zIndex: isSelected ? 10000 + (node.zIndex || 0) : (node.zIndex || 0),
-        transform: node.rotation ? `rotate(${node.rotation}deg)` : undefined,
+        transform: currentRotation ? `rotate(${currentRotation}deg)` : undefined,
       }}
+      variants={nodeVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      transition={nodeTransition}
       onPointerDown={handlePointerDownMove}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -271,206 +554,73 @@ export function CanvasNodeComponent({
         onDoubleClickNode?.(e);
       }}
     >
-      {/* Locked Badge or Floating Action Toolbar when selected */}
-      {isSelected ? (
-        <div className="rv-node-action-toolbar" onPointerDown={(e) => e.stopPropagation()}>
-          {node.type === "text" ? (
-            <>
-              {/* Bold Toggle */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.bold ? "rv-action-active" : ""}`}
-                title="Toggle Bold"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, bold: !node.bold });
-                }}
-              >
-                <Bold size={12} />
-              </button>
-
-              {/* Italic Toggle */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.italic ? "rv-action-active" : ""}`}
-                title="Toggle Italic"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, italic: !node.italic });
-                }}
-              >
-                <Italic size={12} />
-              </button>
-
-              <div className="rv-node-toolbar-divider" />
-
-              {/* Font Size Selector */}
-              <div className="rv-node-size-group">
-                {[14, 16, 20, 24].map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className={`rv-node-size-btn ${
-                      (node.fontSize || 16) === size ? "rv-size-active" : ""
-                    }`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onUpdate({ ...node, fontSize: size });
-                    }}
-                    title={`Text Size: ${size}px`}
-                  >
-                    {size === 14 ? "14" : size === 16 ? "16" : size === 20 ? "20" : "24"}
-                  </button>
-                ))}
-              </div>
-
-              <div className="rv-node-toolbar-divider" />
-
-              {/* Sticky Note Color Swatches */}
-              <div className="rv-node-color-palette">
-                {["#fbbf24", "#38bdf8", "#34d399", "#c084fc", "#f43f5e", "#ffffff"].map(
-                  (hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      className={`rv-node-color-swatch ${
-                        node.color === hex ? "rv-swatch-active" : ""
-                      }`}
-                      style={{ backgroundColor: hex }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUpdate({ ...node, color: hex });
-                      }}
-                      title="Change Note Color"
-                    />
-                  )
-                )}
-              </div>
-            </>
-          ) : isMediaNode ? (
-            <>
-              {/* Flip Horizontal */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.flipH ? "rv-action-active" : ""}`}
-                title="Flip Horizontal (H) — Check proportions & silhouette"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, flipH: !node.flipH });
-                }}
-              >
-                <FlipHorizontal size={13} />
-              </button>
-
-              {/* Flip Vertical */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.flipV ? "rv-action-active" : ""}`}
-                title="Flip Vertical (V) — Check upside-down values"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, flipV: !node.flipV });
-                }}
-              >
-                <FlipVertical size={13} />
-              </button>
-
-              <div className="rv-node-toolbar-divider" />
-
-              {/* Grayscale Toggle */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.grayscale ? "rv-action-active" : ""}`}
-                title="Toggle Grayscale (Alt+G) — Check tonal values"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, grayscale: !node.grayscale });
-                }}
-              >
-                <Contrast size={13} />
-              </button>
-
-              {/* High Contrast / Value Check */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${(node.contrast || 100) > 120 ? "rv-action-active" : ""}`}
-                title="Toggle High Contrast (Alt+C) — Isolate shadow shapes"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const isHigh = (node.contrast || 100) > 120;
-                  onUpdate({ ...node, contrast: isHigh ? 100 : 160 });
-                }}
-              >
-                <SunMedium size={13} />
-              </button>
-
-              {/* Invert Colors */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${node.invert ? "rv-action-active" : ""}`}
-                title="Invert Colors (Alt+I) — Negative space check"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdate({ ...node, invert: !node.invert });
-                }}
-              >
-                <Eclipse size={13} />
-              </button>
-
-              {/* Opacity Cycle (100% -> 75% -> 50% -> 25%) */}
-              <button
-                type="button"
-                className={`rv-node-action-btn ${(node.opacity !== undefined && node.opacity < 1) ? "rv-action-active" : ""}`}
-                title={`Opacity: ${Math.round(mediaOpacity * 100)}% (Click to cycle)`}
-                onClick={handleCycleOpacity}
-              >
-                <Eye size={13} />
-                {(node.opacity !== undefined && node.opacity < 1) && (
-                  <span className="rv-node-opacity-badge">{Math.round(mediaOpacity * 100)}%</span>
-                )}
-              </button>
-
-              {/* Reset adjustments if any active */}
-              {hasActiveAdjustments && (
-                <button
-                  type="button"
-                  className="rv-node-action-btn rv-node-action-reset"
-                  title="Reset All Adjustments"
-                  onClick={handleResetAdjustments}
-                >
-                  <RotateCcw size={12} />
-                </button>
-              )}
-            </>
-          ) : null}
-
-          <div className="rv-node-toolbar-divider" />
-
-          {/* Delete Node Button */}
-          <button
-            type="button"
-            className="rv-node-action-btn rv-node-action-delete"
-            title="Remove element (Delete / Backspace)"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(node.id);
-            }}
+      {/* Rotation Handle (visible when selected & not locked & not cropping) */}
+      {isSelected && !node.locked && !isCropping && (
+        <div
+          className="rv-canvas-rotation-handle-group"
+          style={{
+            position: "absolute",
+            top: `${-26 * uiScale}px`,
+            left: "50%",
+            transform: `translateX(-50%) scale(${uiScale})`,
+            transformOrigin: "bottom center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            zIndex: 60,
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div
+            className={`rv-canvas-rotation-handle ${isRotating ? "rv-rotation-active" : ""}`}
+            onPointerDown={handleRotationPointerDown}
+            onPointerMove={handleRotationPointerMove}
+            onPointerUp={handleRotationPointerUp}
+            title="Drag to rotate (Shift to snap 15°)"
           >
-            <Trash2 size={12} />
-          </button>
+            <RotateCw size={11} />
+          </div>
+          <div className="w-[1px] h-3 bg-amber-400/60" />
+          {isRotating && (
+            <div className="absolute -top-7 px-2 py-0.5 rounded-md bg-black/90 border border-amber-400/60 text-amber-300 font-mono text-[10px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
+              {localRotation}°
+            </div>
+          )}
         </div>
-      ) : node.locked ? (
-        <div className="rv-canvas-node-locked-badge">
+      )}
+
+      {/* Locked Badge */}
+      {node.locked && (
+        <div
+          className="rv-canvas-node-locked-badge"
+          style={{
+            transform: `scale(${uiScale})`,
+            transformOrigin: "top right",
+          }}
+        >
           <Lock size={12} />
         </div>
-      ) : null}
+      )}
 
       {/* Node Content */}
       {node.loading || (!node.relativePath && node.type !== "text") ? (
-        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/90 border border-amber-500/40 rounded-2xl p-6 text-center shadow-2xl backdrop-blur-xl animate-pulse select-none">
-          <Loader2 className="w-8 h-8 text-amber-400 animate-spin mb-2.5" />
-          <span className="text-xs font-mono font-bold text-amber-300">Downloading Image...</span>
-          <span className="text-[10px] font-mono text-white/50 mt-1">Importing from web URL</span>
+        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/90 border border-amber-500/40 rounded-2xl overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
+          {/* Shimmer sweep */}
+          <motion.div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "linear-gradient(105deg, transparent 40%, rgba(251,191,36,0.12) 50%, transparent 60%)",
+              backgroundSize: "200% 100%",
+            }}
+            animate={{ backgroundPosition: ["200% 0", "-200% 0"] }}
+            transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }}
+          />
+          <div className="flex flex-col items-center gap-2 z-10 p-6">
+            <div className="w-8 h-8 rounded-full border-2 border-amber-400/60 border-t-amber-400 animate-spin" />
+            <span className="text-xs font-mono font-bold text-amber-300">Downloading...</span>
+            <span className="text-[10px] font-mono text-white/40">Importing from web</span>
+          </div>
         </div>
       ) : node.type === "text" ? (
         <div
@@ -525,41 +675,60 @@ export function CanvasNodeComponent({
           )}
         </div>
       ) : node.type === "video" ? (
-        <div className="rv-canvas-media-wrapper">
+        <div
+          className={`rv-canvas-media-wrapper ${isCropping ? "cursor-grab active:cursor-grabbing" : ""}`}
+          onPointerDown={isCropping ? (e) => handleCropPointerDown(e, "pan") : undefined}
+          onPointerMove={isCropping ? handleCropPointerMove : undefined}
+          onPointerUp={isCropping ? handleCropPointerUp : undefined}
+        >
           <video
             src={mediaUrl}
             autoPlay
             muted
             loop
             playsInline
-            className="rv-canvas-media-content"
+            className="rv-canvas-media-content absolute select-none pointer-events-none"
             style={{
+              width: `${(1 / currentCrop.width) * 100}%`,
+              height: `${(1 / currentCrop.height) * 100}%`,
+              left: `-${(currentCrop.x / currentCrop.width) * 100}%`,
+              top: `-${(currentCrop.y / currentCrop.height) * 100}%`,
+              maxWidth: "none",
+              maxHeight: "none",
               transform: mediaTransform,
               filter: mediaFilter,
               opacity: mediaOpacity,
-              transition: "transform 0.15s ease, filter 0.15s ease, opacity 0.15s ease",
+              transition: "filter 0.15s ease, opacity 0.15s ease",
             }}
-            onLoadedMetadata={(e) => {
-              const video = e.currentTarget;
-              video.play().catch(() => {});
-            }}
+            onLoadedMetadata={handleVideoMetadata}
           />
         </div>
       ) : (
-        <div className="rv-canvas-media-wrapper">
+        <div
+          className={`rv-canvas-media-wrapper ${isCropping ? "cursor-grab active:cursor-grabbing" : ""}`}
+          onPointerDown={isCropping ? (e) => handleCropPointerDown(e, "pan") : undefined}
+          onPointerMove={isCropping ? handleCropPointerMove : undefined}
+          onPointerUp={isCropping ? handleCropPointerUp : undefined}
+        >
           <img
             src={mediaUrl}
             alt={node.relativePath || "Reference image"}
-            className="rv-canvas-media-content"
+            className="rv-canvas-media-content absolute select-none pointer-events-none"
             style={{
+              width: `${(1 / currentCrop.width) * 100}%`,
+              height: `${(1 / currentCrop.height) * 100}%`,
+              left: `-${(currentCrop.x / currentCrop.width) * 100}%`,
+              top: `-${(currentCrop.y / currentCrop.height) * 100}%`,
+              maxWidth: "none",
+              maxHeight: "none",
               transform: mediaTransform,
               filter: mediaFilter,
               opacity: mediaOpacity,
-              transition: "transform 0.15s ease, filter 0.15s ease, opacity 0.15s ease",
+              transition: "filter 0.15s ease, opacity 0.15s ease",
             }}
             draggable={false}
+            onLoad={handleImageLoad}
             onError={(e) => {
-              // Fallback placeholder if image stream fails
               (e.target as HTMLImageElement).src =
                 "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='12'%3EMedia Missing%3C/text%3E%3C/svg%3E";
             }}
@@ -567,16 +736,105 @@ export function CanvasNodeComponent({
         </div>
       )}
 
-      {/* Resize Handle (visible when selected & not locked) */}
-      {isSelected && !node.locked && (
+      {/* Direct Trimming Handles (visible when isCropping is active) */}
+      {isCropping && isMediaNode && (
+        <>
+          {/* Edge Handles */}
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-n"
+            style={{ transform: `translateX(-50%) scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "n")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Top"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-s"
+            style={{ transform: `translateX(-50%) scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "s")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Bottom"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-w"
+            style={{ transform: `translateY(-50%) scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "w")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Left"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-e"
+            style={{ transform: `translateY(-50%) scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "e")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Right"
+          />
+
+          {/* Corner Handles */}
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-nw"
+            style={{ transform: `scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "nw")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Top-Left"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-ne"
+            style={{ transform: `scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "ne")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Top-Right"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-se"
+            style={{ transform: `scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "se")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Bottom-Right"
+          />
+          <div
+            className="rv-canvas-crop-handle rv-crop-handle-sw"
+            style={{ transform: `scale(${uiScale})` }}
+            onPointerDown={(e) => handleCropPointerDown(e, "sw")}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={handleCropPointerUp}
+            title="Trim Bottom-Left"
+          />
+
+          {/* Pan / Crop Hint Badge */}
+          <div
+            className="rv-crop-pan-hint"
+            style={{
+              transform: `translateX(-50%) scale(${uiScale})`,
+              transformOrigin: "top center",
+              bottom: `${-28 * uiScale}px`,
+            }}
+          >
+            Drag edges to trim • Drag image to pan • E to exit
+          </div>
+        </>
+      )}
+
+      {/* Resize Handle (visible when selected & not locked & not cropping) */}
+      {isSelected && !node.locked && !isCropping && (
         <div
           className="rv-canvas-resize-handle"
+          style={{
+            transform: `scale(${uiScale})`,
+            transformOrigin: "bottom right",
+          }}
           onPointerDown={handleResizePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           title="Drag to resize"
         />
       )}
-    </div>
+    </motion.div>
   );
 }

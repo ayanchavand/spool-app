@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import {
   Image as ImageIcon,
   Video,
@@ -13,6 +13,7 @@ import type { OrganizerMediaItem } from "./types";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaRowProps {
+  staggerIndex?: number;
   item: OrganizerMediaItem;
   isSelected: boolean;
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
@@ -33,6 +34,7 @@ function formatBytes(bytes: number): string {
 }
 
 export const MediaRow = memo(function MediaRow({
+  staggerIndex,
   item,
   isSelected,
   onToggleSelect,
@@ -43,6 +45,21 @@ export const MediaRow = memo(function MediaRow({
   onSendToBlender,
   onDragStart,
 }: MediaRowProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const prevSelected = useRef(isSelected);
+
+  useEffect(() => {
+    if (isSelected && !prevSelected.current && rowRef.current) {
+      rowRef.current.classList.add('rv-select-ping');
+      const timer = setTimeout(() => {
+        rowRef.current?.classList.remove('rv-select-ping');
+      }, 400);
+      prevSelected.current = isSelected;
+      return () => clearTimeout(timer);
+    }
+    prevSelected.current = isSelected;
+  }, [isSelected]);
+
   const isVideo = item.type === "video";
   const isGif = item.type === "gif";
 
@@ -60,10 +77,12 @@ export const MediaRow = memo(function MediaRow({
 
   return (
     <div
+      ref={rowRef}
+      style={{ '--stagger-index': Math.min(staggerIndex ?? 0, 20) } as React.CSSProperties}
       draggable
       onDragStart={handleDragStart}
       onClick={(e) => onToggleSelect(item, e)}
-      className={`group flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-xs select-none cursor-pointer ${
+      className={`group flex items-center justify-between px-3 py-2 rounded-xl border transition-all text-xs select-none cursor-pointer rv-card-stagger ${
         isSelected
           ? "border-[var(--accent)] bg-[var(--accent)]/10 ring-1 ring-[var(--accent)]"
           : "border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)]"
@@ -98,14 +117,21 @@ export const MediaRow = memo(function MediaRow({
               src={item.thumbnailUrl || item.mediaUrl}
               alt={item.title}
               loading="lazy"
+              draggable={false}
               onError={(e) => {
                 const target = e.currentTarget;
                 if (target.src !== item.mediaUrl) target.src = item.mediaUrl;
               }}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover pointer-events-none select-none"
             />
           ) : item.thumbnailUrl ? (
-            <img src={item.thumbnailUrl} alt={item.title} loading="lazy" className="w-full h-full object-cover" />
+            <img
+              src={item.thumbnailUrl}
+              alt={item.title}
+              loading="lazy"
+              draggable={false}
+              className="w-full h-full object-cover pointer-events-none select-none"
+            />
           ) : (
             <Video size={14} className="text-[var(--text-tertiary)]" />
           )}
@@ -223,6 +249,7 @@ export const MediaRow = memo(function MediaRow({
     prev.onMoveToProjectSingle === next.onMoveToProjectSingle &&
     prev.onDeleteSingle === next.onDeleteSingle &&
     prev.onSendToBlender === next.onSendToBlender &&
-    prev.onDragStart === next.onDragStart
+    prev.onDragStart === next.onDragStart &&
+    prev.staggerIndex === next.staggerIndex
   );
 });

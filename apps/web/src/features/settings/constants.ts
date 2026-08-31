@@ -7,6 +7,7 @@ export const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 export const defaultCensorStyleKey = "reference-vault.default-censor-style";
 export const censorStyleOptionsKey = "reference-vault.censor-style-options";
 export const onlyCensoredKey = "rv_clip_feed_only_censored";
+export const featureCensoringKey = "reference-vault.feature.censoring";
 
 export const PRESET_SCHEMAS: PresetSchema[] = [
   {

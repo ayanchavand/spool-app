@@ -144,7 +144,7 @@ func TestScanLibraryAndVideosDetailEndpoints(t *testing.T) {
 func TestMediaScanAndCategorizeEndpoints(t *testing.T) {
 	r, tempDir := setupTestServer(t)
 
-	imgDir := filepath.Join(tempDir, "refvault_media", "images")
+	imgDir := filepath.Join(tempDir, "refvault_media")
 	_ = os.MkdirAll(imgDir, 0755)
 	_ = os.WriteFile(filepath.Join(imgDir, "photo.jpg"), []byte("jpeg image data"), 0644)
 
@@ -161,10 +161,10 @@ func TestMediaScanAndCategorizeEndpoints(t *testing.T) {
 	}
 
 	// POST /api/media/categorize
-	cat := "images/favorites"
+	cat := "favorites"
 	catBody, _ := json.Marshal(models.CategorizeMediaRequest{
 		RootPath:          tempDir,
-		MediaRelativePath: "refvault_media/images/photo.jpg",
+		MediaRelativePath: "refvault_media/photo.jpg",
 		Category:          &cat,
 	})
 	catReq := httptest.NewRequest("POST", "/api/media/categorize", bytes.NewBuffer(catBody))
@@ -177,18 +177,18 @@ func TestMediaScanAndCategorizeEndpoints(t *testing.T) {
 		t.Fatalf("Expected status 200 for POST /api/media/categorize, got %d. Body: %s", catW.Code, catW.Body.String())
 	}
 
-	catPath := filepath.Join(tempDir, "refvault_media", "images", "favorites", "photo.jpg")
+	catPath := filepath.Join(tempDir, "refvault_media", "favorites", "photo.jpg")
 	if _, err := os.Stat(catPath); err != nil {
 		t.Errorf("Expected categorized file to exist at %s", catPath)
 	}
 
-	// Test file collision: create another refvault_media/images/photo.jpg and categorize it to "images/favorites"
-	secondPhotoPath := filepath.Join(tempDir, "refvault_media", "images", "photo.jpg")
+	// Test file collision: create another refvault_media/photo.jpg and categorize it to "favorites"
+	secondPhotoPath := filepath.Join(tempDir, "refvault_media", "photo.jpg")
 	_ = os.WriteFile(secondPhotoPath, []byte("second photo content"), 0644)
 
 	catBody2, _ := json.Marshal(models.CategorizeMediaRequest{
 		RootPath:          tempDir,
-		MediaRelativePath: "refvault_media/images/photo.jpg",
+		MediaRelativePath: "refvault_media/photo.jpg",
 		Category:          &cat,
 	})
 	catReq2 := httptest.NewRequest("POST", "/api/media/categorize", bytes.NewBuffer(catBody2))
@@ -203,11 +203,11 @@ func TestMediaScanAndCategorizeEndpoints(t *testing.T) {
 
 	var catResp2 models.CategorizeMediaResponse
 	_ = json.Unmarshal(catW2.Body.Bytes(), &catResp2)
-	if catResp2.NewRelativePath != "refvault_media/images/favorites/photo_1.jpg" {
-		t.Errorf("Expected NewRelativePath to be refvault_media/images/favorites/photo_1.jpg, got %s", catResp2.NewRelativePath)
+	if catResp2.NewRelativePath != "refvault_media/favorites/photo_1.jpg" {
+		t.Errorf("Expected NewRelativePath to be refvault_media/favorites/photo_1.jpg, got %s", catResp2.NewRelativePath)
 	}
 
-	catPath2 := filepath.Join(tempDir, "refvault_media", "images", "favorites", "photo_1.jpg")
+	catPath2 := filepath.Join(tempDir, "refvault_media", "favorites", "photo_1.jpg")
 	if _, err := os.Stat(catPath2); err != nil {
 		t.Errorf("Expected auto-incremented file to exist at %s", catPath2)
 	}
@@ -418,9 +418,8 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 
 	// 1. Test POST /api/media/folder/create
 	createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
-		RootPath:     tempDir,
-		MediaType:    "images",
-		FolderName:   "character_designs",
+		RootPath:   tempDir,
+		FolderName: "character_designs",
 	})
 	createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
 	createReq.Header.Set("Content-Type", "application/json")
@@ -433,18 +432,18 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 
 	var createResp models.CreateMediaFolderResponse
 	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
-	if createResp.FolderPath != "images/character_designs" {
-		t.Errorf("Expected FolderPath 'images/character_designs', got '%s'", createResp.FolderPath)
+	if createResp.FolderPath != "character_designs" {
+		t.Errorf("Expected FolderPath 'character_designs', got '%s'", createResp.FolderPath)
 	}
 
-	// 2. Add sample media files into images and images/character_designs
-	img1 := filepath.Join(tempDir, "refvault_media", "images", "hero.jpg")
+	// 2. Add sample media files into refvault_media/
+	img1 := filepath.Join(tempDir, "refvault_media", "hero.jpg")
 	_ = os.WriteFile(img1, []byte("hero image data"), 0644)
-	img1Censored := filepath.Join(tempDir, "refvault_media", "images", "hero_censored.jpg")
+	img1Censored := filepath.Join(tempDir, "refvault_media", "hero_censored.jpg")
 	_ = os.WriteFile(img1Censored, []byte("hero censored image data"), 0644)
 	_ = services.WriteSidecar(img1, &services.SidecarMetadata{Tags: []string{"hero", "warrior"}})
 
-	img2 := filepath.Join(tempDir, "refvault_media", "images", "villain.png")
+	img2 := filepath.Join(tempDir, "refvault_media", "villain.png")
 	_ = os.WriteFile(img2, []byte("villain image data"), 0644)
 
 	// Scan media first
@@ -471,8 +470,8 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	// 3.5 Create a moodboard referencing hero.jpg and hero_censored.jpg to verify board updates
 	boardsDir := filepath.Join(tempDir, "boards")
 	_ = os.MkdirAll(boardsDir, 0755)
-	boardHeroPath := "refvault_media/images/hero.jpg"
-	boardHeroCensoredPath := "refvault_media/images/hero_censored.jpg"
+	boardHeroPath := "refvault_media/hero.jpg"
+	boardHeroCensoredPath := "refvault_media/hero_censored.jpg"
 	boardData, _ := json.MarshalIndent(models.CanvasBoard{
 		ID:        "test_board",
 		Name:      "Test Board",
@@ -489,10 +488,10 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	moveBody, _ := json.Marshal(models.BatchMoveMediaRequest{
 		RootPath: tempDir,
 		MediaRelativePaths: []string{
-			"refvault_media/images/hero_censored.jpg",
-			"refvault_media/images/villain.png",
+			"refvault_media/hero_censored.jpg",
+			"refvault_media/villain.png",
 		},
-		TargetCategory: "images/character_designs",
+		TargetCategory: "character_designs",
 	})
 	moveReq := httptest.NewRequest("POST", "/api/media/batch-move", bytes.NewBuffer(moveBody))
 	moveReq.Header.Set("Content-Type", "application/json")
@@ -509,8 +508,8 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	}
 
 	// Verify both hero.jpg and hero_censored.jpg moved on disk to character_designs
-	destHero := filepath.Join(tempDir, "refvault_media", "images", "character_designs", "hero.jpg")
-	destHeroCensored := filepath.Join(tempDir, "refvault_media", "images", "character_designs", "hero_censored.jpg")
+	destHero := filepath.Join(tempDir, "refvault_media", "character_designs", "hero.jpg")
+	destHeroCensored := filepath.Join(tempDir, "refvault_media", "character_designs", "hero_censored.jpg")
 	if _, err := os.Stat(destHero); err != nil {
 		t.Errorf("hero.jpg not found in character_designs")
 	}
@@ -525,17 +524,17 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	boardPostMoveBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
 	var boardPostMove models.CanvasBoard
 	_ = json.Unmarshal(boardPostMoveBytes, &boardPostMove)
-	if *boardPostMove.Nodes[0].RelativePath != "refvault_media/images/character_designs/hero.jpg" {
+	if *boardPostMove.Nodes[0].RelativePath != "refvault_media/character_designs/hero.jpg" {
 		t.Errorf("Expected board hero node updated to character_designs/hero.jpg, got %s", *boardPostMove.Nodes[0].RelativePath)
 	}
-	if *boardPostMove.Nodes[1].RelativePath != "refvault_media/images/character_designs/hero_censored.jpg" {
+	if *boardPostMove.Nodes[1].RelativePath != "refvault_media/character_designs/hero_censored.jpg" {
 		t.Errorf("Expected board censored node updated to character_designs/hero_censored.jpg, got %s", *boardPostMove.Nodes[1].RelativePath)
 	}
 
 	// 5. Test POST /api/media/folder/rename
 	renameBody, _ := json.Marshal(models.RenameMediaFolderRequest{
 		RootPath:      tempDir,
-		FolderPath:    "images/character_designs",
+		FolderPath:    "character_designs",
 		NewFolderName: "characters",
 	})
 	renameReq := httptest.NewRequest("POST", "/api/media/folder/rename", bytes.NewBuffer(renameBody))
@@ -546,25 +545,25 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	if renameW.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 for folder rename, got %d: %s", renameW.Code, renameW.Body.String())
 	}
-	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "characters", "hero.jpg")); err != nil {
-		t.Errorf("hero.jpg not found in renamed folder images/characters")
+	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "characters", "hero.jpg")); err != nil {
+		t.Errorf("hero.jpg not found in renamed folder characters")
 	}
 
 	// Verify moodboard was updated after folder rename
 	boardPostRenameBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
 	var boardPostRename models.CanvasBoard
 	_ = json.Unmarshal(boardPostRenameBytes, &boardPostRename)
-	if *boardPostRename.Nodes[0].RelativePath != "refvault_media/images/characters/hero.jpg" {
+	if *boardPostRename.Nodes[0].RelativePath != "refvault_media/characters/hero.jpg" {
 		t.Errorf("Expected board hero node updated to characters/hero.jpg, got %s", *boardPostRename.Nodes[0].RelativePath)
 	}
-	if *boardPostRename.Nodes[1].RelativePath != "refvault_media/images/characters/hero_censored.jpg" {
+	if *boardPostRename.Nodes[1].RelativePath != "refvault_media/characters/hero_censored.jpg" {
 		t.Errorf("Expected board censored node updated to characters/hero_censored.jpg, got %s", *boardPostRename.Nodes[1].RelativePath)
 	}
 
 	// 6. Test POST /api/media/folder/delete with "move_to_parent"
 	delBody, _ := json.Marshal(models.DeleteMediaFolderRequest{
 		RootPath:   tempDir,
-		FolderPath: "images/characters",
+		FolderPath: "characters",
 		Mode:       "move_to_parent",
 	})
 	delReq := httptest.NewRequest("POST", "/api/media/folder/delete", bytes.NewBuffer(delBody))
@@ -575,25 +574,25 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	if delW.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 for folder delete (move_to_parent), got %d: %s", delW.Code, delW.Body.String())
 	}
-	// Files should be back in refvault_media/images/
-	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "images", "hero.jpg")); err != nil {
-		t.Errorf("Expected hero.jpg to be moved to parent images folder")
+	// Files should be back in refvault_media/
+	if _, err := os.Stat(filepath.Join(tempDir, "refvault_media", "hero.jpg")); err != nil {
+		t.Errorf("Expected hero.jpg to be moved to parent media root folder")
 	}
 
 	// Verify moodboard was updated after folder delete (move_to_parent)
 	boardPostDeleteBytes, _ := os.ReadFile(filepath.Join(boardsDir, "test_board.json"))
 	var boardPostDelete models.CanvasBoard
 	_ = json.Unmarshal(boardPostDeleteBytes, &boardPostDelete)
-	if *boardPostDelete.Nodes[0].RelativePath != "refvault_media/images/hero.jpg" {
-		t.Errorf("Expected board hero node updated back to images/hero.jpg, got %s", *boardPostDelete.Nodes[0].RelativePath)
+	if *boardPostDelete.Nodes[0].RelativePath != "refvault_media/hero.jpg" {
+		t.Errorf("Expected board hero node updated back to hero.jpg, got %s", *boardPostDelete.Nodes[0].RelativePath)
 	}
 
 	// 7. Test POST /api/media/batch-delete
 	batchDelBody, _ := json.Marshal(models.BatchDeleteMediaRequest{
 		RootPath: tempDir,
 		MediaRelativePaths: []string{
-			"refvault_media/images/hero.jpg",
-			"refvault_media/images/villain.png",
+			"refvault_media/hero.jpg",
+			"refvault_media/villain.png",
 		},
 	})
 	batchDelReq := httptest.NewRequest("POST", "/api/media/batch-delete", bytes.NewBuffer(batchDelBody))
@@ -606,7 +605,7 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	}
 
 	// 8. Test POST /api/media/clean-orphans
-	orphanSidecar := filepath.Join(tempDir, "refvault_media", "images", "nonexistent.jpg.json")
+	orphanSidecar := filepath.Join(tempDir, "refvault_media", "nonexistent.jpg.json")
 	_ = os.WriteFile(orphanSidecar, []byte(`{"tags":["orphan"]}`), 0644)
 	cleanBody, _ := json.Marshal(models.CleanOrphansRequest{RootPath: tempDir})
 	cleanReq := httptest.NewRequest("POST", "/api/media/clean-orphans", bytes.NewBuffer(cleanBody))
@@ -645,7 +644,7 @@ func TestBlenderBridgeEndpoints(t *testing.T) {
 	// 3. Test POST /api/blender/send
 	sendBody, _ := json.Marshal(models.BlenderSendRequest{
 		RootPath:   tempDir,
-		MediaPath:  "refvault_media/images/concept_art.png",
+		MediaPath:  "refvault_media/concept_art.png",
 		Title:      "Concept Art 1",
 		MediaType:  "image",
 		ImportMode: "PLANE",
@@ -732,7 +731,7 @@ func TestMoveMediaToProjectRoute(t *testing.T) {
 	tgtDir := t.TempDir()
 
 	// Setup source media
-	srcImgDir := filepath.Join(srcDir, "refvault_media", "images")
+	srcImgDir := filepath.Join(srcDir, "refvault_media")
 	_ = os.MkdirAll(srcImgDir, 0755)
 	srcFile := filepath.Join(srcImgDir, "transfer_photo.jpg")
 	_ = os.WriteFile(srcFile, []byte("fake image data"), 0644)
@@ -744,9 +743,9 @@ func TestMoveMediaToProjectRoute(t *testing.T) {
 		SourceRootPath:    srcDir,
 		TargetProjectPath: tgtDir,
 		MediaRelativePaths: []string{
-			"refvault_media/images/transfer_photo.jpg",
+			"refvault_media/transfer_photo.jpg",
 		},
-		TargetFolder: "images/imported_from_src",
+		TargetFolder: "imported_from_src",
 	})
 
 	req := httptest.NewRequest("POST", "/api/media/move-to-project", bytes.NewBuffer(body))
@@ -765,7 +764,7 @@ func TestMoveMediaToProjectRoute(t *testing.T) {
 	}
 
 	// Verify file moved to target
-	tgtExpected := filepath.Join(tgtDir, "refvault_media", "images", "imported_from_src", "transfer_photo.jpg")
+	tgtExpected := filepath.Join(tgtDir, "refvault_media", "imported_from_src", "transfer_photo.jpg")
 	if _, err := os.Stat(tgtExpected); err != nil {
 		t.Errorf("Target file not found at %s: %v", tgtExpected, err)
 	}
@@ -786,7 +785,6 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	// 1. Create a folder first
 	createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
 		RootPath:   tempDir,
-		MediaType:  "images",
 		FolderName: "cyberpunk_refs",
 	})
 	createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
@@ -799,7 +797,7 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	}
 
 	// 2. Initial GET should return empty metadata
-	getReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=images/cyberpunk_refs", nil)
+	getReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=cyberpunk_refs", nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
 
@@ -815,7 +813,7 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	// 3. POST update metadata with description & sources
 	updateBody, _ := json.Marshal(models.UpdateFolderMetaRequest{
 		RootPath:    tempDir,
-		FolderPath:  "images/cyberpunk_refs",
+		FolderPath:  "cyberpunk_refs",
 		Description: "Neon lighting and rainy city moodboards for scene 3",
 		Sources: []models.FolderSource{
 			{ID: "src-1", Title: "ArtStation Project", URL: "https://artstation.com/example"},
@@ -855,15 +853,13 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 
 	found := false
 	for _, rootNode := range treeResp.Folders {
-		for _, sub := range rootNode.Subfolders {
-			if sub.Name == "cyberpunk_refs" {
-				found = true
-				if !sub.HasMetadata {
-					t.Errorf("Expected HasMetadata=true on cyberpunk_refs node")
-				}
-				if sub.SourcesCount != 2 {
-					t.Errorf("Expected SourcesCount=2 on cyberpunk_refs node, got %d", sub.SourcesCount)
-				}
+		if rootNode.Name == "cyberpunk_refs" {
+			found = true
+			if !rootNode.HasMetadata {
+				t.Errorf("Expected HasMetadata=true on cyberpunk_refs node")
+			}
+			if rootNode.SourcesCount != 2 {
+				t.Errorf("Expected SourcesCount=2 on cyberpunk_refs node, got %d", rootNode.SourcesCount)
 			}
 		}
 	}
@@ -874,7 +870,7 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	// 6. Test folder rename preserves metadata
 	renameBody, _ := json.Marshal(models.RenameMediaFolderRequest{
 		RootPath:      tempDir,
-		FolderPath:    "images/cyberpunk_refs",
+		FolderPath:    "cyberpunk_refs",
 		NewFolderName: "neo_tokyo_refs",
 	})
 	renameReq := httptest.NewRequest("POST", "/api/media/folder/rename", bytes.NewBuffer(renameBody))
@@ -887,7 +883,7 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	}
 
 	// Check metadata at new folder path
-	getRenamedReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=images/neo_tokyo_refs", nil)
+	getRenamedReq := httptest.NewRequest("GET", "/api/media/folder/meta?rootPath="+tempDir+"&folderPath=neo_tokyo_refs", nil)
 	getRenamedW := httptest.NewRecorder()
 	r.ServeHTTP(getRenamedW, getRenamedReq)
 	if getRenamedW.Code != http.StatusOK {
@@ -903,11 +899,10 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 func TestMoveMediaFolderEndpoint(t *testing.T) {
 	r, tempDir := setupTestServer(t)
 
-	// 1. Create two folders: images/characters and images/environments
+	// 1. Create two folders: characters and environments
 	for _, fName := range []string{"characters", "environments"} {
 		createBody, _ := json.Marshal(models.CreateMediaFolderRequest{
 			RootPath:   tempDir,
-			MediaType:  "images",
 			FolderName: fName,
 		})
 		createReq := httptest.NewRequest("POST", "/api/media/folder/create", bytes.NewBuffer(createBody))
@@ -919,8 +914,8 @@ func TestMoveMediaFolderEndpoint(t *testing.T) {
 		}
 	}
 
-	// 2. Put a file inside images/characters
-	charFile := filepath.Join(tempDir, "refvault_media", "images", "characters", "hero.png")
+	// 2. Put a file inside characters
+	charFile := filepath.Join(tempDir, "refvault_media", "characters", "hero.png")
 	_ = os.WriteFile(charFile, []byte("fake-png"), 0644)
 
 	// Scan media
@@ -930,11 +925,11 @@ func TestMoveMediaFolderEndpoint(t *testing.T) {
 	scanW := httptest.NewRecorder()
 	r.ServeHTTP(scanW, scanReq)
 
-	// 3. Move images/characters into images/environments -> images/environments/characters
+	// 3. Move characters into environments -> environments/characters
 	moveBody, _ := json.Marshal(models.MoveMediaFolderRequest{
 		RootPath:         tempDir,
-		SourceFolderPath: "images/characters",
-		TargetFolderPath: "images/environments",
+		SourceFolderPath: "characters",
+		TargetFolderPath: "environments",
 	})
 	moveReq := httptest.NewRequest("POST", "/api/media/folder/move", bytes.NewBuffer(moveBody))
 	moveReq.Header.Set("Content-Type", "application/json")
@@ -947,12 +942,12 @@ func TestMoveMediaFolderEndpoint(t *testing.T) {
 
 	var moveResp models.MoveMediaFolderResponse
 	_ = json.Unmarshal(moveW.Body.Bytes(), &moveResp)
-	if moveResp.NewFolderPath != "images/environments/characters" {
-		t.Errorf("Expected newFolderPath = 'images/environments/characters', got %q", moveResp.NewFolderPath)
+	if moveResp.NewFolderPath != "environments/characters" {
+		t.Errorf("Expected newFolderPath = 'environments/characters', got %q", moveResp.NewFolderPath)
 	}
 
 	// Check file exists at new location
-	newFile := filepath.Join(tempDir, "refvault_media", "images", "environments", "characters", "hero.png")
+	newFile := filepath.Join(tempDir, "refvault_media", "environments", "characters", "hero.png")
 	if _, err := os.Stat(newFile); err != nil {
 		t.Errorf("Expected file at %s, got error: %v", newFile, err)
 	}
@@ -960,8 +955,8 @@ func TestMoveMediaFolderEndpoint(t *testing.T) {
 	// 4. Verify invalid move: cannot move a folder into itself or its descendant
 	badMoveBody, _ := json.Marshal(models.MoveMediaFolderRequest{
 		RootPath:         tempDir,
-		SourceFolderPath: "images/environments",
-		TargetFolderPath: "images/environments/characters",
+		SourceFolderPath: "environments",
+		TargetFolderPath: "environments/characters",
 	})
 	badMoveReq := httptest.NewRequest("POST", "/api/media/folder/move", bytes.NewBuffer(badMoveBody))
 	badMoveReq.Header.Set("Content-Type", "application/json")

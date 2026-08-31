@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   scanMedia,
@@ -37,6 +38,7 @@ import { useSendToBlender } from "../../lib/useSendToBlender";
 import { MediaLightbox } from "../clip-feed/MediaLightbox";
 import type { FeedMediaItem } from "../clip-feed/types";
 import { isCensoredMediaItem } from "../clip-feed/hooks/useMediaFeed";
+import { useFeature } from "../../lib/featuresContext";
 
 import { FolderTree } from "./FolderTree";
 import { MediaCard } from "./MediaCard";
@@ -70,6 +72,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
+  const censoringEnabled = useFeature("censoring");
 
   // ─── Filter & Navigation State ─────────────────────────────────────────────
   const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
@@ -164,7 +167,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const [folderToDelete, setFolderToDelete] = useState<MediaFolderNode | null>(null);
 
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
-  const [createFolderParent, setCreateFolderParent] = useState<{ path: string; type: "images" | "videos" | "gifs" } | null>(null);
+  const [createFolderParent, setCreateFolderParent] = useState<{ path: string } | null>(null);
   const [newFolderNameInput, setNewFolderNameInput] = useState("");
 
   const [showRenameModal, setShowRenameModal] = useState(false);
@@ -190,7 +193,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
         const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
 
-        // Compute folder category (e.g. "images/concepts" or "images" or "uncategorized")
+        // Compute folder category relative to refvault_media
         const relDir = item.relativePath.substring(0, item.relativePath.lastIndexOf("/"));
         const cleanDir = relDir
           .replace(/^refvault_media\/?/i, "")
@@ -240,9 +243,12 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         tags: item.tags,
         title: item.title,
       });
+      if (!censoringEnabled) {
+        return !isCensored;
+      }
       return onlyCensored ? isCensored : !isCensored;
     });
-  }, [mediaItems, onlyCensored]);
+  }, [mediaItems, onlyCensored, censoringEnabled]);
 
   // ─── Dynamic Folder Tree Counts (matching active censor mode) ───────────────
   // O(n) approach: build a Map of folderPath → count in one pass over items,
@@ -285,12 +291,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
 
       // 2. Folder / Smart Bucket filter
       if (activeSmartBucket === "uncategorized") {
-        const isRootLoose =
-          item.folderCategory === "images" ||
-          item.folderCategory === "videos" ||
-          item.folderCategory === "gifs" ||
-          item.folderCategory === "";
-        if (!isRootLoose) return false;
+        if (item.folderCategory !== "") return false;
       } else if (activeSmartBucket === null && activeFolderPath) {
         const normItemFolder = item.folderCategory.toLowerCase();
         const normActiveFolder = activeFolderPath.toLowerCase();
@@ -472,7 +473,10 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
     const currentSelected = selectedPathsRef.current;
     const isItemSelected = currentSelected.includes(item.relativePath);
     const pathsToMove = isItemSelected && currentSelected.length > 0 ? currentSelected : [item.relativePath];
-    e.dataTransfer.setData("application/json", JSON.stringify({ mediaPaths: pathsToMove }));
+    const payload = JSON.stringify({ mediaPaths: pathsToMove });
+    e.dataTransfer.setData("application/json", payload);
+    e.dataTransfer.setData("application/x-refvault-item", "true");
+    e.dataTransfer.setData("application/x-refvault-media", payload);
     e.dataTransfer.effectAllowed = "move";
   }, []);
 
@@ -534,18 +538,21 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
 
       showToast({
         type: "success",
-        title: "Files Moved",
-        message: `Successfully moved ${res.movedCount} file${res.movedCount === 1 ? "" : "s"} into "${targetCategory}".`,
+        title: "Media Moved",
+        message: `Successfully moved ${res.movedCount} file${res.movedCount === 1 ? "" : "s"}.`,
       });
 
       setSelectedIds(new Set());
       await loadData(true);
-      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+      if (targetCategory) {
+        setActiveFolderPath(targetCategory.replace(/^refvault_media\/?/i, ""));
+        setActiveSmartBucket(null);
+      }
     } catch (err) {
       showToast({
         type: "error",
         title: "Move Failed",
-        message: err instanceof Error ? err.message : "Failed to move files.",
+        message: err instanceof Error ? err.message : "Failed to move selected items.",
       });
     }
   };
@@ -630,8 +637,8 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   }, [rootPath, showToast, loadData]);
 
   // ─── Folder CRUD Handlers ──────────────────────────────────────────────────
-  const handleOpenCreateFolder = (parentPath = "", mediaType: "images" | "videos" | "gifs" = "images") => {
-    setCreateFolderParent({ path: parentPath, type: mediaType });
+  const handleOpenCreateFolder = (parentPath = "") => {
+    setCreateFolderParent({ path: parentPath });
     setNewFolderNameInput("");
     setShowCreateFolderModal(true);
   };
@@ -641,7 +648,6 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
     try {
       const res = await createMediaFolder({
         rootPath,
-        mediaType: createFolderParent.type,
         parentFolder: createFolderParent.path,
         folderName: newFolderNameInput.trim(),
       });
@@ -872,23 +878,25 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           </div>
 
           {/* Privacy Mode Toggle (Censored vs Uncensored) */}
-          <button
-            type="button"
-            onClick={handleToggleOnlyCensored}
-            title={
-              onlyCensored
-                ? "Currently showing censored copies only (*_censored.*). Click to show uncensored originals."
-                : "Currently showing uncensored originals. Click to show censored copies only."
-            }
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-mono transition-all ${
-              onlyCensored
-                ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
-                : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
-            }`}
-          >
-            <Shield size={13} className={onlyCensored ? "text-cyan-400" : "text-[var(--text-tertiary)]"} />
-            <span>{onlyCensored ? "Censored Only" : "Uncensored"}</span>
-          </button>
+          {censoringEnabled && (
+            <button
+              type="button"
+              onClick={handleToggleOnlyCensored}
+              title={
+                onlyCensored
+                  ? "Currently showing censored copies only (*_censored.*). Click to show uncensored originals."
+                  : "Currently showing uncensored originals. Click to show censored copies only."
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-mono transition-all ${
+                onlyCensored
+                  ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
+                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+              }`}
+            >
+              <Shield size={13} className={onlyCensored ? "text-cyan-400" : "text-[var(--text-tertiary)]"} />
+              <span>{onlyCensored ? "Censored Only" : "Uncensored"}</span>
+            </button>
+          )}
         </div>
 
         {/* Global Toolbar Actions */}
@@ -906,7 +914,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => handleOpenCreateFolder("", mediaTypeFilter === "all" ? "images" : mediaTypeFilter)}
+            onClick={() => handleOpenCreateFolder("")}
             className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
           >
             <FolderPlus size={14} className="text-amber-400" />
@@ -948,7 +956,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
             totalFileCount={mediaItems.length}
             onSelectFolder={handleSelectFolder}
             onSelectSmartBucket={handleSelectSmartBucket}
-            onCreateSubfolder={(parentPath, mType) => handleOpenCreateFolder(parentPath, mType)}
+            onCreateSubfolder={(parentPath) => handleOpenCreateFolder(parentPath)}
             onRenameFolder={handleOpenRenameFolder}
             onDeleteFolder={handleOpenDeleteFolder}
             onDropMediaToFolder={handleDropMediaToFolder}
@@ -1044,61 +1052,146 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           {/* Media Items Scroll Area */}
           <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
             {isLoading ? (
-              <div className="flex items-center justify-center h-64 text-xs font-mono text-[var(--text-tertiary)]">
-                <RefreshCw size={16} className="animate-spin mr-2" />
-                Scanning media organization…
+              <div
+                className="grid gap-3 p-1"
+                style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+              >
+                {Array.from({ length: columnCount * 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rv-skeleton-card rounded-xl aspect-square"
+                    style={{ animationDelay: `${i * 80}ms` }}
+                  />
+                ))}
               </div>
             ) : filteredItems.length === 0 ? (
-              <EmptyState
-                title="No media in this folder"
-                description={
-                  activeSmartBucket === "uncategorized"
-                    ? "Great job! All loose media files are organized into subfolders."
-                    : searchQuery
-                    ? "No files match your search query."
-                    : "Drag media items from another folder or upload files here."
-                }
-                action={
-                  searchQuery ? (
-                    <Button size="sm" variant="secondary" onClick={() => setSearchQuery("")}>
-                      Clear Search
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : viewMode === "grid" ? (
-              <div
-                style={{
-                  height: `${gridVirtualizer.getTotalSize()}px`,
-                  width: "100%",
-                  position: "relative",
-                }}
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.3, ease: "easeOut" }}
               >
-                {gridVirtualizer.getVirtualItems().map((virtualRow) => {
-                  const startIdx = virtualRow.index * columnCount;
-                  const rowItems = filteredItems.slice(startIdx, startIdx + columnCount);
+                <EmptyState
+                  title="No media in this folder"
+                  description={
+                    activeSmartBucket === "uncategorized"
+                      ? "Great job! All loose media files are organized into subfolders."
+                      : searchQuery
+                      ? "No files match your search query."
+                      : "Drag media items from another folder or upload files here."
+                  }
+                  action={
+                    searchQuery ? (
+                      <Button size="sm" variant="secondary" onClick={() => setSearchQuery("")}>
+                        Clear Search
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </motion.div>
+            ) : (
+              <AnimatePresence mode="wait" initial={false}>
+                {viewMode === "grid" ? (
+                  <motion.div
+                    key="grid"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    style={{
+                      height: `${gridVirtualizer.getTotalSize()}px`,
+                      width: "100%",
+                      position: "relative",
+                    }}
+                  >
+                    {gridVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const startIdx = virtualRow.index * columnCount;
+                      const rowItems = filteredItems.slice(startIdx, startIdx + columnCount);
 
-                  return (
-                    <div
-                      key={virtualRow.key}
-                      style={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
-                        width: "100%",
-                        height: `${virtualRow.size}px`,
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
-                    >
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            height: `${virtualRow.size}px`,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <div
+                            className="grid gap-3"
+                            style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+                          >
+                            {rowItems.map((item, colIdx) => (
+                              <MediaCard
+                                key={item.id}
+                                item={item}
+                                isSelected={selectedIds.has(item.id)}
+                                staggerIndex={virtualRow.index * columnCount + colIdx}
+                                onToggleSelect={handleToggleSelect}
+                                onClickItem={handlePreviewItem}
+                                onMoveSingle={handleMoveSingle}
+                                onMoveToProjectSingle={handleMoveToProjectSingle}
+                                onDeleteSingle={handleDeleteSingle}
+                                onSendToBlender={handleSendToBlender}
+                                onDragStart={handleItemDragStart}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {filteredItems.length > 0 && (
                       <div
-                        className="grid gap-3"
-                        style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+                        className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
+                        style={{
+                          position: "absolute",
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          paddingTop: "1.5rem",
+                          paddingBottom: "6rem",
+                        }}
                       >
-                        {rowItems.map((item) => (
-                          <MediaCard
-                            key={item.id}
+                        {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="table"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    style={{
+                      height: `${tableVirtualizer.getTotalSize()}px`,
+                      width: "100%",
+                      position: "relative",
+                    }}
+                  >
+                    {tableVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const item = filteredItems[virtualRow.index];
+                      if (!item) return null;
+
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            height: `${virtualRow.size}px`,
+                            transform: `translateY(${virtualRow.start}px)`,
+                            paddingBottom: "6px",
+                          }}
+                        >
+                          <MediaRow
                             item={item}
                             isSelected={selectedIds.has(item.id)}
+                            staggerIndex={virtualRow.index}
                             onToggleSelect={handleToggleSelect}
                             onClickItem={handlePreviewItem}
                             onMoveSingle={handleMoveSingle}
@@ -1107,82 +1200,27 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
                             onSendToBlender={handleSendToBlender}
                             onDragStart={handleItemDragStart}
                           />
-                        ))}
+                        </div>
+                      );
+                    })}
+                    {filteredItems.length > 0 && (
+                      <div
+                        className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
+                        style={{
+                          position: "absolute",
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          paddingTop: "1.5rem",
+                          paddingBottom: "6rem",
+                        }}
+                      >
+                        {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
                       </div>
-                    </div>
-                  );
-                })}
-                {filteredItems.length > 0 && (
-                  <div
-                    className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      paddingTop: "1.5rem",
-                      paddingBottom: "6rem",
-                    }}
-                  >
-                    {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
-                  </div>
+                    )}
+                  </motion.div>
                 )}
-              </div>
-            ) : (
-              <div
-                style={{
-                  height: `${tableVirtualizer.getTotalSize()}px`,
-                  width: "100%",
-                  position: "relative",
-                }}
-              >
-                {tableVirtualizer.getVirtualItems().map((virtualRow) => {
-                  const item = filteredItems[virtualRow.index];
-                  if (!item) return null;
-
-                  return (
-                    <div
-                      key={virtualRow.key}
-                      style={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
-                        width: "100%",
-                        height: `${virtualRow.size}px`,
-                        transform: `translateY(${virtualRow.start}px)`,
-                        paddingBottom: "6px",
-                      }}
-                    >
-                      <MediaRow
-                        item={item}
-                        isSelected={selectedIds.has(item.id)}
-                        onToggleSelect={handleToggleSelect}
-                        onClickItem={handlePreviewItem}
-                        onMoveSingle={handleMoveSingle}
-                        onMoveToProjectSingle={handleMoveToProjectSingle}
-                        onDeleteSingle={handleDeleteSingle}
-                        onSendToBlender={handleSendToBlender}
-                        onDragStart={handleItemDragStart}
-                      />
-                    </div>
-                  );
-                })}
-                {filteredItems.length > 0 && (
-                  <div
-                    className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      paddingTop: "1.5rem",
-                      paddingBottom: "6rem",
-                    }}
-                  >
-                    {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
-                  </div>
-                )}
-              </div>
+              </AnimatePresence>
             )}
           </div>
         </div>

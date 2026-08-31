@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   FileText,
   Link as LinkIcon,
@@ -6,7 +7,6 @@ import {
   Edit3,
   Plus,
   ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import type { FolderMetadata } from "@reference-vault/shared";
 
@@ -32,7 +32,12 @@ export function FolderInfoBanner({
 
   if (!hasContent) {
     return (
-      <div className="mb-3 p-2.5 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-2)]/50 hover:bg-[var(--surface-2)] transition-all flex items-center justify-between gap-3 group">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: "easeOut" }}
+        className="mb-3 p-2.5 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-2)]/50 hover:bg-[var(--surface-2)] transition-all flex items-center justify-between gap-3 group"
+      >
         <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
           <FileText size={13} className="text-[var(--accent)] opacity-70" />
           <span>No folder description or source links added yet.</span>
@@ -45,7 +50,7 @@ export function FolderInfoBanner({
           <Plus size={12} className="text-[var(--accent)]" />
           <span>Add notes & sources</span>
         </button>
-      </div>
+      </motion.div>
     );
   }
 
@@ -53,7 +58,12 @@ export function FolderInfoBanner({
   const isLongDescription = descText.length > 180 || descText.includes("\n");
 
   return (
-    <div className="mb-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3 text-xs shadow-xs transition-all space-y-2.5">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: "easeOut" }}
+      className="mb-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3 text-xs shadow-xs transition-all space-y-2.5"
+    >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-semibold">
@@ -79,7 +89,13 @@ export function FolderInfoBanner({
               className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
               title={isExpanded ? "Collapse notes" : "Expand full notes"}
             >
-              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <motion.span
+                animate={{ rotate: isExpanded ? 180 : 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-center"
+              >
+                <ChevronDown size={14} />
+              </motion.span>
             </button>
           )}
         </div>
@@ -88,11 +104,30 @@ export function FolderInfoBanner({
       {/* Description Text */}
       {hasDescription && (
         <div className="text-[var(--text-primary)] text-xs leading-relaxed whitespace-pre-line font-sans">
-          {isExpanded || !isLongDescription ? (
-            descText
-          ) : (
-            <div className="line-clamp-2">{descText}</div>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {isExpanded || !isLongDescription ? (
+              <motion.div
+                key="expanded"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.2, ease: "easeOut" }}
+              >
+                {descText}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="collapsed"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className="line-clamp-2"
+              >
+                {descText}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
@@ -123,6 +158,6 @@ export function FolderInfoBanner({
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

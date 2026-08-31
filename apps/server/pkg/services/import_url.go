@@ -71,14 +71,11 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 
 	// Classify media type
 	mediaType := "image"
-	subFolder := "images"
 	extLower := strings.ToLower(finalExt)
 	if extLower == ".gif" {
 		mediaType = "gif"
-		subFolder = "gifs"
 	} else if extLower == ".mp4" || extLower == ".webm" || extLower == ".mov" || extLower == ".mkv" || extLower == ".avi" || extLower == ".m4v" {
 		mediaType = "video"
-		subFolder = "videos"
 	}
 
 	// Extract Dimensions
@@ -95,11 +92,12 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 		}
 	}
 
-	targetDir := filepath.Join(mBase, subFolder)
+	targetDir := mBase
 	if req.TargetFolder != nil && strings.TrimSpace(*req.TargetFolder) != "" {
-		cleanSub := SanitizeDirectoryName(*req.TargetFolder)
+		cleanSub := strings.Trim(filepath.ToSlash(*req.TargetFolder), "/")
+		cleanSub = strings.TrimPrefix(strings.TrimPrefix(cleanSub, "refvault_media/"), "refVault_Media/")
 		if cleanSub != "" && cleanSub != "." {
-			targetDir = filepath.Join(mBase, subFolder, cleanSub)
+			targetDir = filepath.Join(mBase, cleanSub)
 		}
 	}
 	if err := os.MkdirAll(targetDir, 0755); err != nil {

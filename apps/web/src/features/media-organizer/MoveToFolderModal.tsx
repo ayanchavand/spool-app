@@ -16,7 +16,6 @@ interface MoveToFolderModalProps {
 interface FlattenedFolderOption {
   path: string;
   name: string;
-  mediaType: string;
   depth: number;
 }
 
@@ -26,7 +25,6 @@ function flattenFolders(nodes: MediaFolderNode[], depth = 0): FlattenedFolderOpt
     list.push({
       path: node.path,
       name: node.name,
-      mediaType: node.mediaType,
       depth,
     });
     if (node.subfolders && node.subfolders.length > 0) {
@@ -65,7 +63,7 @@ export function MoveToFolderModal({
       if (selectedFolder) {
         target = `${selectedFolder}/${newFolderName.trim()}`;
       } else {
-        target = `images/${newFolderName.trim()}`;
+        target = newFolderName.trim();
       }
     }
 

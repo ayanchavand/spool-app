@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutGrid,
   Plus,
   RotateCcw,
+  RotateCw,
   ZoomIn,
   ZoomOut,
   Save,
@@ -15,7 +17,16 @@ import {
   Timer,
   Sparkles,
   FlipHorizontal,
+  FlipVertical,
   Contrast,
+  SunMedium,
+  Eclipse,
+  Lock,
+  Bold,
+  Italic,
+  Eye,
+  Crop,
+  Maximize2,
 } from "lucide-react";
 import type {
   CanvasBoard,
@@ -44,6 +55,9 @@ import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu
 import { ClipDrawer, type DragMediaPayload } from "./ClipDrawer";
 import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
 import { useSendToBlender } from "../../lib/useSendToBlender";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { PromptDialog } from "../../components/ui/PromptDialog";
+
 
 export interface PureRefCanvasProps {
   libraryRoot: string;
@@ -68,6 +82,7 @@ export function PureRefCanvas({
   const [internalMediaItems, setInternalMediaItems] = useState<ScannedMediaItem[]>([]);
   const [internalVideos, setInternalVideos] = useState<ScannedVideo[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [croppingNodeId, setCroppingNodeId] = useState<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState<ContextMenuPosition | null>(null);
   const [targetContextMenuNode, setTargetContextMenuNode] = useState<CanvasNode | null>(null);
   const [isClipDrawerExpanded, setIsClipDrawerExpanded] = useState<boolean>(true);
@@ -75,6 +90,24 @@ export function PureRefCanvas({
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState<boolean>(false);
+
+  // Animated dialog state (replaces window.confirm / window.prompt)
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    danger?: boolean;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  }>({ open: false, title: "", message: "", onConfirm: () => {} });
+  const [promptDialog, setPromptDialog] = useState<{
+    open: boolean;
+    title: string;
+    label?: string;
+    placeholder?: string;
+    defaultValue?: string;
+    onConfirm: (value: string) => void;
+  }>({ open: false, title: "", onConfirm: () => {} });
 
   const mediaItems = propMediaItems && propMediaItems.length > 0 ? propMediaItems : internalMediaItems;
   const videos = propVideos && propVideos.length > 0 ? propVideos : internalVideos;
@@ -104,12 +137,134 @@ export function PureRefCanvas({
     initialVx: 0,
     initialVy: 0,
   });
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // High-Efficiency Autosave Management & Dirty State Tracking
+  const pendingBoardToSaveRef = useRef<CanvasBoard | null>(null);
+  const lastSavedHashRef = useRef<string>("");
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const saveDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Helper to compute lightweight fingerprint of board state for zero-redundancy dirty checking
+  const computeBoardHash = (board: CanvasBoard | null): string => {
+    if (!board) return "";
+    return JSON.stringify({
+      id: board.id,
+      name: board.name,
+      nodes: (board.nodes || []).map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        width: n.width,
+        height: n.height,
+        rotation: n.rotation,
+        crop: n.crop,
+        flipH: n.flipH,
+        flipV: n.flipV,
+        grayscale: n.grayscale,
+        contrast: n.contrast,
+        invert: n.invert,
+        opacity: n.opacity,
+        locked: n.locked,
+        zIndex: n.zIndex,
+        text: n.text,
+        fontSize: n.fontSize,
+        bold: n.bold,
+        italic: n.italic,
+        color: n.color,
+        groupId: n.groupId,
+      })),
+      groups: board.groups || [],
+      viewport: {
+        x: Math.round(board.viewport?.x || 0),
+        y: Math.round(board.viewport?.y || 0),
+        zoom: Number((board.viewport?.zoom || 1).toFixed(2)),
+      },
+    });
+  };
+
+  // Execute Persistence to Backend (with race-condition AbortController protection)
+  const executeSave = useCallback(
+    async (boardToSave: CanvasBoard): Promise<boolean> => {
+      const currentHash = computeBoardHash(boardToSave);
+      if (currentHash === lastSavedHashRef.current) {
+        setIsSaving(false);
+        return true;
+      }
+
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      abortControllerRef.current = new AbortController();
+
+      setIsSaving(true);
+      setSaveSuccess(false);
+
+      try {
+        await saveBoard(libraryRoot, boardToSave);
+        lastSavedHashRef.current = currentHash;
+        pendingBoardToSaveRef.current = null;
+        setIsSaving(false);
+        setSaveSuccess(true);
+        setTimeout(() => setSaveSuccess(false), 2000);
+        return true;
+      } catch (err: any) {
+        if (err.name === "AbortError") {
+          return false;
+        }
+        setIsSaving(false);
+        onToast?.("Failed to auto-save board layout.", "error");
+        return false;
+      }
+    },
+    [libraryRoot, onToast]
+  );
+
+  // Schedule Debounced Auto-Save (1000ms idle window)
+  const scheduleDebouncedSave = useCallback(
+    (board: CanvasBoard, delayMs: number = 1000) => {
+      pendingBoardToSaveRef.current = board;
+      const currentHash = computeBoardHash(board);
+      if (currentHash === lastSavedHashRef.current) {
+        if (saveDebounceTimerRef.current) {
+          clearTimeout(saveDebounceTimerRef.current);
+          saveDebounceTimerRef.current = null;
+        }
+        return;
+      }
+
+      if (saveDebounceTimerRef.current) {
+        clearTimeout(saveDebounceTimerRef.current);
+      }
+
+      saveDebounceTimerRef.current = setTimeout(() => {
+        saveDebounceTimerRef.current = null;
+        if (pendingBoardToSaveRef.current) {
+          executeSave(pendingBoardToSaveRef.current);
+        }
+      }, delayMs);
+    },
+    [executeSave]
+  );
+
+  // Synchronous Flush of Pending Changes
+  const flushPendingSave = useCallback(() => {
+    if (saveDebounceTimerRef.current) {
+      clearTimeout(saveDebounceTimerRef.current);
+      saveDebounceTimerRef.current = null;
+    }
+    if (pendingBoardToSaveRef.current) {
+      const board = pendingBoardToSaveRef.current;
+      executeSave(board);
+    }
+  }, [executeSave]);
 
   // Load list of boards & initial board
   const loadBoardData = useCallback(
     async (targetId?: string) => {
       try {
+        if (pendingBoardToSaveRef.current) {
+          flushPendingSave();
+        }
+
         const boardsRes = await fetchBoards(libraryRoot);
         setBoards(boardsRes.boards);
 
@@ -117,12 +272,15 @@ export function PureRefCanvas({
         const idToLoad = targetId || boardIdParam || (firstBoard ? firstBoard.id : "main_board");
         const boardRes = await fetchBoard(libraryRoot, idToLoad);
         setCurrentBoard(boardRes.board);
+        currentBoardRef.current = boardRes.board;
         setViewport(boardRes.board.viewport || { x: 0, y: 0, zoom: 1.0 });
+        lastSavedHashRef.current = computeBoardHash(boardRes.board);
+        pendingBoardToSaveRef.current = null;
       } catch (err: any) {
         onToast?.(err.message || "Failed to load canvas board.", "error");
       }
     },
-    [libraryRoot, boardIdParam, onToast]
+    [libraryRoot, boardIdParam, onToast, flushPendingSave]
   );
 
   const currentBoardIdRef = useRef<string | null>(null);
@@ -133,6 +291,32 @@ export function PureRefCanvas({
       loadBoardData();
     }
   }, [libraryRoot, loadBoardData]);
+
+  // Flush before page unloads or navigates away
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (pendingBoardToSaveRef.current) {
+        const board = pendingBoardToSaveRef.current;
+        const currentHash = computeBoardHash(board);
+        if (currentHash !== lastSavedHashRef.current) {
+          try {
+            fetch("/api/boards/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rootPath: libraryRoot, board }),
+              keepalive: true,
+            });
+          } catch {}
+        }
+      }
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      flushPendingSave();
+    };
+  }, [libraryRoot, flushPendingSave]);
 
   // Listen for media reorganization events to refresh board nodes if media was moved
   useEffect(() => {
@@ -145,35 +329,11 @@ export function PureRefCanvas({
     return () => window.removeEventListener("rv-media-moved", handleMediaMoved);
   }, [libraryRoot, loadBoardData]);
 
-  // Auto-Save Board State to Server
-  const triggerAutoSave = useCallback(
-    (boardToSave: CanvasBoard) => {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-      setIsSaving(true);
-      setSaveSuccess(false);
-
-      saveTimeoutRef.current = setTimeout(async () => {
-        try {
-          await saveBoard(libraryRoot, boardToSave);
-          setIsSaving(false);
-          setSaveSuccess(true);
-          setTimeout(() => setSaveSuccess(false), 2000);
-        } catch (err: any) {
-          setIsSaving(false);
-          onToast?.("Failed to auto-save board layout.", "error");
-        }
-      }, 500);
-    },
-    [libraryRoot, onToast]
-  );
-
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
   const wheelDebounceRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Commit Viewport Changes to Board & Server
+  // Commit Viewport Changes to Board & Server (1500ms debounce for smooth panning)
   const commitViewport = useCallback(
     (finalViewport: CanvasViewport) => {
       setCurrentBoard((prev) => {
@@ -183,14 +343,14 @@ export function PureRefCanvas({
           viewport: finalViewport,
         };
         currentBoardRef.current = updatedBoard;
-        triggerAutoSave(updatedBoard);
+        scheduleDebouncedSave(updatedBoard, 1500);
         return updatedBoard;
       });
     },
-    [triggerAutoSave]
+    [scheduleDebouncedSave]
   );
 
-  // Update Board Nodes
+  // Update Board Nodes (1000ms debounce for user edits)
   const updateNodes = useCallback(
     (updater: (prevNodes: CanvasNode[]) => CanvasNode[]) => {
       setCurrentBoard((prev) => {
@@ -202,11 +362,11 @@ export function PureRefCanvas({
           viewport: viewportRef.current,
         };
         currentBoardRef.current = updatedBoard;
-        triggerAutoSave(updatedBoard);
+        scheduleDebouncedSave(updatedBoard, 1000);
         return updatedBoard;
       });
     },
-    [triggerAutoSave]
+    [scheduleDebouncedSave]
   );
 
   // Selection & Grouping State
@@ -289,9 +449,9 @@ export function PureRefCanvas({
     };
 
     setCurrentBoard(updatedBoard);
-    triggerAutoSave(updatedBoard);
+    scheduleDebouncedSave(updatedBoard, 1000);
     onToast?.(`Grouped ${selectedNodeIds.length} items into ${newGroup.title}`, "success");
-  }, [selectedNodeIds, currentBoard, triggerAutoSave, onToast]);
+  }, [selectedNodeIds, currentBoard, scheduleDebouncedSave, onToast]);
 
   const handleUngroupSelected = useCallback(() => {
     if (selectedNodeIds.length === 0 || !currentBoard) return;
@@ -312,9 +472,9 @@ export function PureRefCanvas({
     };
 
     setCurrentBoard(updatedBoard);
-    triggerAutoSave(updatedBoard);
+    scheduleDebouncedSave(updatedBoard, 1000);
     onToast?.("Ungrouped selected items", "success");
-  }, [selectedNodeIds, currentBoard, triggerAutoSave, onToast]);
+  }, [selectedNodeIds, currentBoard, scheduleDebouncedSave, onToast]);
 
   const handleRenameGroup = useCallback(
     (groupId: string, newTitle: string) => {
@@ -328,9 +488,9 @@ export function PureRefCanvas({
         viewport: viewportRef.current,
       };
       setCurrentBoard(updatedBoard);
-      triggerAutoSave(updatedBoard);
+      scheduleDebouncedSave(updatedBoard, 1000);
     },
-    [currentBoard, triggerAutoSave]
+    [currentBoard, scheduleDebouncedSave]
   );
 
   // Multi-Node Drag Handlers
@@ -375,6 +535,7 @@ export function PureRefCanvas({
           }
           return n;
         });
+        currentBoardRef.current = { ...prev, nodes: updatedNodes };
         return { ...prev, nodes: updatedNodes };
       });
     },
@@ -382,10 +543,10 @@ export function PureRefCanvas({
   );
 
   const handleDragSelectedNodesEnd = useCallback(() => {
-    if (currentBoard) {
-      triggerAutoSave(currentBoard);
+    if (currentBoardRef.current) {
+      scheduleDebouncedSave(currentBoardRef.current, 1000);
     }
-  }, [currentBoard, triggerAutoSave]);
+  }, [scheduleDebouncedSave]);
 
   // Delete Selected Nodes Helper
   const handleDeleteNode = useCallback(
@@ -480,7 +641,7 @@ export function PureRefCanvas({
     [selectedNodeIds, updateNodes]
   );
 
-  const handleResetAdjustments = useCallback(
+  const handleRotateClockwise = useCallback(
     (nodeId?: string) => {
       let ids = nodeId ? [nodeId] : selectedNodeIds;
       if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
@@ -490,15 +651,7 @@ export function PureRefCanvas({
       updateNodes((prev) =>
         prev.map((n) =>
           ids.includes(n.id)
-            ? {
-                ...n,
-                flipH: false,
-                flipV: false,
-                grayscale: false,
-                contrast: 100,
-                invert: false,
-                opacity: 1,
-              }
+            ? { ...n, rotation: ((n.rotation || 0) + 90) % 360 }
             : n
         )
       );
@@ -506,7 +659,115 @@ export function PureRefCanvas({
     [selectedNodeIds, updateNodes]
   );
 
-  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping, H/V/Alt+G for Artist checks)
+  const handleRotateCounterClockwise = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) =>
+          ids.includes(n.id)
+            ? { ...n, rotation: ((n.rotation || 0) - 90 + 360) % 360 }
+            : n
+        )
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleRotateStep = useCallback(
+    (deltaDeg: number) => {
+      if (selectedNodeIds.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) =>
+          selectedNodeIds.includes(n.id)
+            ? { ...n, rotation: ((n.rotation || 0) + deltaDeg + 360) % 360 }
+            : n
+        )
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  const handleResetAdjustments = useCallback(
+    (nodeId?: string) => {
+      let ids = nodeId ? [nodeId] : selectedNodeIds;
+      if (nodeId && selectedNodeIds.includes(nodeId) && selectedNodeIds.length > 1) {
+        ids = selectedNodeIds;
+      }
+      if (ids.length === 0) return;
+      updateNodes((prev) =>
+        prev.map((n) => {
+          if (!ids.includes(n.id)) return n;
+          const origW = n.origWidth || (n.crop ? Math.round(n.width / n.crop.width) : n.width);
+          const origH = n.origHeight || (n.crop ? Math.round(n.height / n.crop.height) : n.height);
+          return {
+            ...n,
+            width: origW,
+            height: origH,
+            origWidth: origW,
+            origHeight: origH,
+            flipH: false,
+            flipV: false,
+            grayscale: false,
+            contrast: 100,
+            invert: false,
+            opacity: 1,
+            rotation: 0,
+            crop: undefined,
+          };
+        })
+      );
+    },
+    [selectedNodeIds, updateNodes]
+  );
+
+  // Fit all nodes into screen viewport with comfortable padding (PureRef standard 'F' key)
+  const handleFitToScreen = useCallback(() => {
+    const nodes = currentBoard?.nodes || [];
+    if (!canvasRef.current || nodes.length === 0) {
+      const resetV = { x: 0, y: 0, zoom: 1.0 };
+      setViewport(resetV);
+      commitViewport(resetV);
+      return;
+    }
+
+    const minX = Math.min(...nodes.map((n) => n.x));
+    const minY = Math.min(...nodes.map((n) => n.y));
+    const maxX = Math.max(...nodes.map((n) => n.x + n.width));
+    const maxY = Math.max(...nodes.map((n) => n.y + n.height));
+
+    const boardWidth = Math.max(100, maxX - minX);
+    const boardHeight = Math.max(100, maxY - minY);
+
+    const containerRect = canvasRef.current.getBoundingClientRect();
+    const availableWidth = Math.max(200, containerRect.width - 120);
+    const availableHeight = Math.max(200, containerRect.height - 120);
+
+    const fitZoom = Math.min(
+      1.5,
+      Math.max(0.15, Math.min(availableWidth / boardWidth, availableHeight / boardHeight))
+    );
+
+    const centerX = minX + boardWidth / 2;
+    const centerY = minY + boardHeight / 2;
+
+    const newX = Math.round(containerRect.width / 2 - centerX * fitZoom);
+    const newY = Math.round(containerRect.height / 2 - centerY * fitZoom);
+
+    const newViewport = {
+      x: newX,
+      y: newY,
+      zoom: Number(fitZoom.toFixed(3)),
+    };
+
+    setViewport(newViewport);
+    commitViewport(newViewport);
+  }, [currentBoard?.nodes, commitViewport]);
+
+  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping, H/V/Alt+G for Artist checks, E for Crop, [/] for Rotate, F for Fit to Viewport)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const isInput =
@@ -523,6 +784,33 @@ export function PureRefCanvas({
           if (selectedNodeIds.length > 0) {
             e.preventDefault();
             handleDeleteNode();
+          }
+        } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey && !croppingNodeId) {
+          e.preventDefault();
+          handleFitToScreen();
+        } else if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const targetId = selectedNodeIds[0];
+          if (selectedNodeIds.length === 1 && targetId) {
+            const targetNode = currentBoard?.nodes.find((n) => n.id === targetId);
+            if (targetNode && (targetNode.type === "image" || targetNode.type === "video")) {
+              e.preventDefault();
+              setCroppingNodeId((prev) => (prev === targetId ? null : targetId));
+            }
+          }
+        } else if (e.key === "[") {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleRotateStep(e.shiftKey ? -90 : -15);
+          }
+        } else if (e.key === "]") {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleRotateStep(e.shiftKey ? 90 : 15);
+          }
+        } else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && !croppingNodeId) {
+          if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            handleRotateClockwise();
           }
         } else if ((e.key === "g" || e.key === "G") && e.shiftKey) {
           e.preventDefault();
@@ -569,6 +857,8 @@ export function PureRefCanvas({
     };
   }, [
     selectedNodeIds,
+    currentBoard?.nodes,
+    croppingNodeId,
     handleDeleteNode,
     handleGroupSelected,
     handleUngroupSelected,
@@ -577,6 +867,8 @@ export function PureRefCanvas({
     handleToggleGrayscale,
     handleToggleHighContrast,
     handleToggleInvert,
+    handleRotateClockwise,
+    handleRotateStep,
   ]);
 
   const hasMovedRef = useRef<boolean>(false);
@@ -778,7 +1070,7 @@ export function PureRefCanvas({
       offsetIndex?: number;
       existingNodes?: CanvasNode[];
     }): CanvasNode => {
-      const dim = calculateStandardizedDimensions(params.width, params.height, 720);
+      const dim = calculateStandardizedDimensions(params.width, params.height, 380);
       const baseNodes = params.existingNodes || currentBoardRef.current?.nodes || [];
       const maxZ =
         Math.max(0, ...(baseNodes.map((n) => n.zIndex) || [0])) +
@@ -807,11 +1099,11 @@ export function PureRefCanvas({
         const objectUrl = URL.createObjectURL(file);
         img.onload = () => {
           URL.revokeObjectURL(objectUrl);
-          resolve({ width: img.naturalWidth || 720, height: img.naturalHeight || 405 });
+          resolve({ width: img.naturalWidth || 380, height: img.naturalHeight || 214 });
         };
         img.onerror = () => {
           URL.revokeObjectURL(objectUrl);
-          resolve({ width: 720, height: 405 });
+          resolve({ width: 380, height: 214 });
         };
         img.src = objectUrl;
       } else if (file.type.startsWith("video/")) {
@@ -819,15 +1111,15 @@ export function PureRefCanvas({
         const objectUrl = URL.createObjectURL(file);
         video.onloadedmetadata = () => {
           URL.revokeObjectURL(objectUrl);
-          resolve({ width: video.videoWidth || 720, height: video.videoHeight || 405 });
+          resolve({ width: video.videoWidth || 380, height: video.videoHeight || 214 });
         };
         video.onerror = () => {
           URL.revokeObjectURL(objectUrl);
-          resolve({ width: 720, height: 405 });
+          resolve({ width: 380, height: 214 });
         };
         video.src = objectUrl;
       } else {
-        resolve({ width: 720, height: 405 });
+        resolve({ width: 380, height: 214 });
       }
     });
   }, []);
@@ -1051,77 +1343,112 @@ export function PureRefCanvas({
     );
   };
 
-  // Create New Board
-  const handleCreateNewBoard = async () => {
-    const name = prompt("Enter new moodboard name:", "New Moodboard");
-    if (!name?.trim()) return;
-
-    const newBoard: CanvasBoard = {
-      id: `board_${Date.now()}`,
-      name: name.trim(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      viewport: { x: 0, y: 0, zoom: 1.0 },
-      nodes: [],
-    };
-
-    try {
-      await saveBoard(libraryRoot, newBoard);
-      onToast?.(`Created new board "${newBoard.name}"`, "success");
-      loadBoardData(newBoard.id);
-    } catch (err: any) {
-      onToast?.("Failed to create new board.", "error");
-    }
-  };
-
-  // Delete Current Board
-  const handleDeleteCurrentBoard = async () => {
-    if (!currentBoard) return;
-
-    const boardName = currentBoard.name || "Untitled Board";
-    const isLastBoard = boards.length <= 1;
-
-    const message = isLastBoard
-      ? `Are you sure you want to delete moodboard "${boardName}"?\n\nThis is the only moodboard. A new blank board will be created in its place.`
-      : `Are you sure you want to delete moodboard "${boardName}"?\n\nAll references and notes on this board will be permanently deleted. This cannot be undone.`;
-
-    if (!window.confirm(message)) {
-      return;
-    }
-
-    try {
-      await deleteBoard(libraryRoot, currentBoard.id);
-      onToast?.(`Deleted board "${boardName}"`, "success");
-
-      if (isLastBoard) {
-        // Create a new default board
-        const defaultBoard: CanvasBoard = {
+  // Create New Board — opens PromptDialog
+  const handleCreateNewBoard = () => {
+    setPromptDialog({
+      open: true,
+      title: "New Moodboard",
+      label: "Board name",
+      placeholder: "e.g. Character Studies",
+      defaultValue: "New Moodboard",
+      onConfirm: async (name) => {
+        setPromptDialog((prev) => ({ ...prev, open: false }));
+        const newBoard: CanvasBoard = {
           id: `board_${Date.now()}`,
-          name: "Main Board",
+          name: name.trim(),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           viewport: { x: 0, y: 0, zoom: 1.0 },
           nodes: [],
         };
-        await saveBoard(libraryRoot, defaultBoard);
-        await loadBoardData(defaultBoard.id);
-      } else {
-        const remaining = boards.filter((b) => b.id !== currentBoard.id);
-        const nextTarget = remaining[0]?.id;
-        await loadBoardData(nextTarget);
-      }
-    } catch (err: any) {
-      onToast?.(err.message || "Failed to delete board.", "error");
-    }
+        try {
+          await saveBoard(libraryRoot, newBoard);
+          onToast?.(`Created new board "${newBoard.name}"`, "success");
+          loadBoardData(newBoard.id);
+        } catch (err: any) {
+          onToast?.("Failed to create new board.", "error");
+        }
+      },
+    });
   };
 
-  // Clear Board
-  const handleClearBoard = () => {
-    if (window.confirm("Are you sure you want to clear all elements from this board?")) {
-      updateNodes(() => []);
-      setSelectedNodeId(null);
-    }
+  // Delete Current Board — opens ConfirmDialog
+  const handleDeleteCurrentBoard = () => {
+    if (!currentBoard) return;
+    const boardName = currentBoard.name || "Untitled Board";
+    const isLastBoard = boards.length <= 1;
+    const message = isLastBoard
+      ? `Delete "${boardName}"?\n\nThis is the only moodboard. A new blank board will be created in its place.`
+      : `Delete "${boardName}"?\n\nAll references and notes will be permanently removed. This cannot be undone.`;
+
+    setConfirmDialog({
+      open: true,
+      title: "Delete moodboard",
+      message,
+      danger: true,
+      confirmLabel: "Delete",
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+        try {
+          await deleteBoard(libraryRoot, currentBoard.id);
+          onToast?.(`Deleted board "${boardName}"`, "success");
+          if (isLastBoard) {
+            const defaultBoard: CanvasBoard = {
+              id: `board_${Date.now()}`,
+              name: "Main Board",
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              viewport: { x: 0, y: 0, zoom: 1.0 },
+              nodes: [],
+            };
+            await saveBoard(libraryRoot, defaultBoard);
+            await loadBoardData(defaultBoard.id);
+          } else {
+            const remaining = boards.filter((b) => b.id !== currentBoard.id);
+            await loadBoardData(remaining[0]?.id);
+          }
+        } catch (err: any) {
+          onToast?.(err.message || "Failed to delete board.", "error");
+        }
+      },
+    });
   };
+
+  // Clear Board — opens ConfirmDialog
+  const handleClearBoard = () => {
+    setConfirmDialog({
+      open: true,
+      title: "Clear canvas",
+      message: "Remove all elements from this board? This cannot be undone.",
+      danger: true,
+      confirmLabel: "Clear",
+      onConfirm: () => {
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+        updateNodes(() => []);
+        setSelectedNodeId(null);
+      },
+    });
+  };
+
+  const selectedNodes = (currentBoard?.nodes || []).filter((n) =>
+    selectedNodeIds.includes(n.id)
+  );
+  const isSingle = selectedNodes.length === 1;
+  const singleNode = isSingle ? selectedNodes[0] : null;
+  const isAnyCropping = Boolean(croppingNodeId && selectedNodeIds.includes(croppingNodeId));
+  const hasTextSelected = selectedNodes.some((n) => n.type === "text");
+  const allLocked = selectedNodes.length > 0 && selectedNodes.every((n) => n.locked);
+  const hasActiveAdjustments = selectedNodes.some(
+    (n) =>
+      Boolean(n.flipH) ||
+      Boolean(n.flipV) ||
+      Boolean(n.grayscale) ||
+      Boolean(n.invert) ||
+      Boolean(n.crop) ||
+      Boolean(n.rotation && n.rotation !== 0) ||
+      Boolean(n.contrast && n.contrast !== 100) ||
+      Boolean(n.opacity !== undefined && n.opacity < 1)
+  );
 
   return (
     <div className="rv-canvas-view-root">
@@ -1235,6 +1562,14 @@ export function PureRefCanvas({
           <button
             type="button"
             className="rv-icon-btn rv-icon-btn-sm"
+            title="Fit All to Viewport (F)"
+            onClick={handleFitToScreen}
+          >
+            <Maximize2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="rv-icon-btn rv-icon-btn-sm"
             title="Reset Zoom & Pan"
             onClick={() => {
               const newV = { x: 0, y: 0, zoom: 1.0 };
@@ -1249,17 +1584,41 @@ export function PureRefCanvas({
         {/* Save Status & Clear */}
         <div className="rv-canvas-toolbar-right">
           <span className="rv-canvas-save-status">
-            {isSaving ? (
-              <>
-                <Save size={12} className="rv-spin" /> Saving...
-              </>
-            ) : saveSuccess ? (
-              <>
-                <Check size={12} style={{ color: "#34d399" }} /> Saved
-              </>
-            ) : (
-              "Auto-saved"
-            )}
+            <AnimatePresence mode="wait">
+              {isSaving ? (
+                <motion.span
+                  key="saving"
+                  style={{ display: "flex", alignItems: "center", gap: 4 }}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.14 }}
+                >
+                  <Save size={12} className="rv-spin" /> Saving...
+                </motion.span>
+              ) : saveSuccess ? (
+                <motion.span
+                  key="saved"
+                  style={{ display: "flex", alignItems: "center", gap: 4, color: "#34d399" }}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.14 }}
+                >
+                  <Check size={12} /> Saved
+                </motion.span>
+              ) : (
+                <motion.span
+                  key="autosaved"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.14 }}
+                >
+                  Auto-saved
+                </motion.span>
+              )}
+            </AnimatePresence>
           </span>
 
           <button
@@ -1358,28 +1717,32 @@ export function PureRefCanvas({
             );
           })}
 
-          {/* Render Nodes */}
-          {currentBoard?.nodes.map((node) => (
-            <CanvasNodeComponent
-              key={node.id}
-              node={node}
-              libraryRoot={libraryRoot}
-              zoom={viewport.zoom}
-              isSelected={selectedNodeIds.includes(node.id)}
-              onSelect={(e) => {
-                handleSelectNode(node.id, e.shiftKey || e.ctrlKey || e.metaKey);
-                handleStartDragSelectedNodes(node.id);
-              }}
-              onUpdate={(updated) =>
-                updateNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
-              }
-              onDelete={(id) => handleDeleteNode(id)}
-              onContextMenu={(e, targetNode) => handleContextMenu(e, targetNode)}
-              onDragDelta={handleDragSelectedNodesDelta}
-              onDragEnd={handleDragSelectedNodesEnd}
-              onDoubleClickNode={() => setSelectedNodeIds([node.id])}
-            />
-          ))}
+          {/* Render Nodes — wrapped in AnimatePresence for spring pop-in/out */}
+          <AnimatePresence>
+            {currentBoard?.nodes.map((node) => (
+              <CanvasNodeComponent
+                key={node.id}
+                node={node}
+                libraryRoot={libraryRoot}
+                zoom={viewport.zoom}
+                isSelected={selectedNodeIds.includes(node.id)}
+                isCropping={croppingNodeId === node.id}
+                onToggleCrop={(crop) => setCroppingNodeId(crop ? node.id : null)}
+                onSelect={(e) => {
+                  handleSelectNode(node.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                  handleStartDragSelectedNodes(node.id);
+                }}
+                onUpdate={(updated) =>
+                  updateNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+                }
+                onDelete={(id) => handleDeleteNode(id)}
+                onContextMenu={(e, targetNode) => handleContextMenu(e, targetNode)}
+                onDragDelta={handleDragSelectedNodesDelta}
+                onDragEnd={handleDragSelectedNodesEnd}
+                onDoubleClickNode={() => setSelectedNodeIds([node.id])}
+              />
+            ))}
+          </AnimatePresence>
 
           {/* Marquee Selection Box Overlay */}
           {isSelecting && (
@@ -1397,14 +1760,357 @@ export function PureRefCanvas({
           )}
         </div>
 
-        {/* Canvas Empty Hint */}
-        {(!currentBoard || currentBoard.nodes.length === 0) && (
-          <div className="rv-canvas-empty-overlay">
-            <LayoutGrid size={32} className="rv-empty-icon" />
-            <h3>Empty Canvas</h3>
-            <p>Drag clips from the drawer below or right-click to add text notes.</p>
-          </div>
-        )}
+        {/* Canvas Empty State — AnimatePresence fades it out when first node drops in */}
+        <AnimatePresence>
+          {(!currentBoard || currentBoard.nodes.length === 0) && (
+            <motion.div
+              className="rv-canvas-empty-overlay"
+              initial={{ opacity: 0, x: "-50%", y: "-50%" }}
+              animate={{ opacity: 1, x: "-50%", y: "-50%" }}
+              exit={{ opacity: 0, scale: 0.96, x: "-50%", y: "-50%" }}
+              transition={{ duration: 0.2 }}
+            >
+              <motion.div
+                animate={{ opacity: [0.5, 1, 0.5] }}
+                transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+              >
+                <LayoutGrid size={32} className="rv-empty-icon" />
+              </motion.div>
+              <h3>Drop references here</h3>
+              <p>Drag images from the drawer below, or right-click to add a text note.</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Unified Bottom Selection Action Bar — AnimatePresence slide-up with horizontal centering */}
+        <AnimatePresence>
+          {selectedNodes.length > 0 && (
+          <motion.div
+            className="rv-canvas-bottom-action-bar"
+            onPointerDown={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, x: "-50%", y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: "-50%", y: 10, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 500, damping: 34 }}
+          >
+            {isAnyCropping ? (
+              <>
+                <div className="rv-bar-badge-crop">
+                  <Crop size={14} className="text-amber-400" />
+                  <span className="font-bold text-amber-300">Crop Trim Mode</span>
+                </div>
+                <span className="rv-bar-hint">Drag edges to crop • Drag image to pan</span>
+                <div className="rv-bar-divider" />
+                <button
+                  type="button"
+                  className="rv-bar-btn rv-bar-btn-primary"
+                  onClick={() => setCroppingNodeId(null)}
+                  title="Done (Enter / E)"
+                >
+                  <Check size={13} className="stroke-[3]" />
+                  <span>Done</span>
+                </button>
+                <button
+                  type="button"
+                  className="rv-bar-btn"
+                  onClick={() => {
+                    if (croppingNodeId) {
+                      handleResetAdjustments(croppingNodeId);
+                    }
+                  }}
+                  title="Reset Crop to Full (R)"
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset</span>
+                </button>
+              </>
+            ) : hasTextSelected && isSingle && singleNode?.type === "text" ? (
+              <>
+                <div className="rv-bar-label">
+                  <FileText size={13} className="text-amber-400" />
+                  <span>Note</span>
+                </div>
+                <div className="rv-bar-divider" />
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${singleNode.bold ? "rv-bar-btn-active" : ""}`}
+                  onClick={() =>
+                    updateNodes((prev) =>
+                      prev.map((n) => (n.id === singleNode.id ? { ...n, bold: !n.bold } : n))
+                    )
+                  }
+                  title="Bold"
+                >
+                  <Bold size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${singleNode.italic ? "rv-bar-btn-active" : ""}`}
+                  onClick={() =>
+                    updateNodes((prev) =>
+                      prev.map((n) => (n.id === singleNode.id ? { ...n, italic: !n.italic } : n))
+                    )
+                  }
+                  title="Italic"
+                >
+                  <Italic size={13} />
+                </button>
+                <div className="rv-bar-size-group">
+                  {[14, 16, 20, 24].map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      className={`rv-bar-size-btn ${
+                        (singleNode.fontSize || 16) === size ? "rv-bar-size-active" : ""
+                      }`}
+                      onClick={() =>
+                        updateNodes((prev) =>
+                          prev.map((n) => (n.id === singleNode.id ? { ...n, fontSize: size } : n))
+                        )
+                      }
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+                <div className="rv-bar-colors">
+                  {["#fbbf24", "#38bdf8", "#34d399", "#c084fc", "#f43f5e", "#ffffff"].map(
+                    (c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={`rv-bar-color-dot ${
+                          singleNode.color === c ? "rv-color-dot-active" : ""
+                        }`}
+                        style={{ backgroundColor: c }}
+                        onClick={() =>
+                          updateNodes((prev) =>
+                            prev.map((n) => (n.id === singleNode.id ? { ...n, color: c } : n))
+                          )
+                        }
+                        title="Change Color"
+                      />
+                    )
+                  )}
+                </div>
+                <div className="rv-bar-divider" />
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${singleNode.locked ? "rv-bar-btn-active" : ""}`}
+                  onClick={() => handleToggleLockNode(singleNode.id)}
+                  title={singleNode.locked ? "Unlock element" : "Lock element"}
+                >
+                  <Lock size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="rv-bar-btn rv-bar-btn-danger"
+                  onClick={() => handleDeleteNode(singleNode.id)}
+                  title="Delete (Delete / Backspace)"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="rv-bar-label">
+                  {selectedNodes.length === 1 ? (
+                    <span>1 element</span>
+                  ) : (
+                    <span>{selectedNodes.length} selected</span>
+                  )}
+                </div>
+
+                {/* Crop Tool (if single media selected) */}
+                {isSingle &&
+                  (singleNode?.type === "image" || singleNode?.type === "video") && (
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => setCroppingNodeId(singleNode.id)}
+                      title="Crop Media (E)"
+                    >
+                      <Crop size={13} />
+                      <span>Crop</span>
+                    </button>
+                  )}
+
+                <div className="rv-bar-divider" />
+
+                {/* Rotate 90 CCW & CW */}
+                <button
+                  type="button"
+                  className="rv-bar-btn"
+                  onClick={() => handleRotateCounterClockwise()}
+                  title="Rotate 90° CCW ([)"
+                >
+                  <RotateCcw size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="rv-bar-btn"
+                  onClick={() => handleRotateClockwise()}
+                  title="Rotate 90° CW (] / R)"
+                >
+                  <RotateCw size={13} />
+                </button>
+
+                <div className="rv-bar-divider" />
+
+                {/* Flip H / V */}
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => n.flipH) ? "rv-bar-btn-active" : ""
+                  }`}
+                  onClick={() => handleFlipHorizontal()}
+                  title="Flip Horizontal (H)"
+                >
+                  <FlipHorizontal size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => n.flipV) ? "rv-bar-btn-active" : ""
+                  }`}
+                  onClick={() => handleFlipVertical()}
+                  title="Flip Vertical (V)"
+                >
+                  <FlipVertical size={13} />
+                </button>
+
+                <div className="rv-bar-divider" />
+
+                {/* Filters: Grayscale, Contrast, Invert */}
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => n.grayscale) ? "rv-bar-btn-active" : ""
+                  }`}
+                  onClick={() => handleToggleGrayscale()}
+                  title="Grayscale (Alt+G)"
+                >
+                  <Contrast size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => (n.contrast || 100) > 120) ? "rv-bar-btn-active" : ""
+                  }`}
+                  onClick={() => handleToggleHighContrast()}
+                  title="Boost Contrast (Alt+C)"
+                >
+                  <SunMedium size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => n.invert) ? "rv-bar-btn-active" : ""
+                  }`}
+                  onClick={() => handleToggleInvert()}
+                  title="Invert Colors (Alt+I)"
+                >
+                  <Eclipse size={13} />
+                </button>
+
+                {/* Opacity Cycle (100% -> 75% -> 50% -> 25%) */}
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${
+                    selectedNodes.some((n) => n.opacity !== undefined && n.opacity < 1)
+                      ? "rv-bar-btn-active"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    updateNodes((prev) =>
+                      prev.map((n) => {
+                        if (!selectedNodeIds.includes(n.id)) return n;
+                        const cur = n.opacity !== undefined ? n.opacity : 1;
+                        let next = 1;
+                        if (cur > 0.8) next = 0.75;
+                        else if (cur > 0.6) next = 0.5;
+                        else if (cur > 0.3) next = 0.25;
+                        else next = 1;
+                        return { ...n, opacity: next };
+                      })
+                    );
+                  }}
+                  title="Cycle Opacity"
+                >
+                  <Eye size={13} />
+                  {isSingle && singleNode?.opacity !== undefined && singleNode.opacity < 1 && (
+                    <span className="text-[10px] font-mono font-bold text-amber-300">
+                      {Math.round(singleNode.opacity * 100)}%
+                    </span>
+                  )}
+                </button>
+
+                {/* Send to Blender if single media */}
+                {isSingle && singleNode?.relativePath && (
+                  <>
+                    <div className="rv-bar-divider" />
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => {
+                        sendToBlenderWorkspace({
+                          rootPath: libraryRoot,
+                          mediaPath: singleNode.relativePath!,
+                          title:
+                            singleNode.text ||
+                            singleNode.relativePath!.split("/").pop() ||
+                            "Reference",
+                          mediaType: singleNode.type,
+                        });
+                      }}
+                      title="Send to Blender Workspace"
+                    >
+                      <Sparkles size={13} className="text-amber-400" />
+                      <span>Blender</span>
+                    </button>
+                  </>
+                )}
+
+                {/* Reset Adjustments */}
+                {hasActiveAdjustments && (
+                  <button
+                    type="button"
+                    className="rv-bar-btn rv-bar-btn-reset"
+                    onClick={() => handleResetAdjustments()}
+                    title="Reset All Adjustments"
+                  >
+                    <RotateCcw size={13} />
+                  </button>
+                )}
+
+                <div className="rv-bar-divider" />
+
+                {/* Lock / Unlock */}
+                <button
+                  type="button"
+                  className={`rv-bar-btn ${allLocked ? "rv-bar-btn-active" : ""}`}
+                  onClick={() => {
+                    selectedNodes.forEach((n) => handleToggleLockNode(n.id));
+                  }}
+                  title={allLocked ? "Unlock selected" : "Lock selected"}
+                >
+                  <Lock size={13} />
+                </button>
+
+                {/* Delete */}
+                <button
+                  type="button"
+                  className="rv-bar-btn rv-bar-btn-danger"
+                  onClick={() => handleDeleteNode()}
+                  title="Delete (Delete / Backspace)"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </>
+            )}
+          </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Collapsible Clip Drawer Side-Scroller */}
@@ -1453,6 +2159,9 @@ export function PureRefCanvas({
         onToggleHighContrast={handleToggleHighContrast}
         onToggleInvert={handleToggleInvert}
         onResetAdjustments={handleResetAdjustments}
+        onStartCrop={(id) => setCroppingNodeId(id)}
+        onRotateClockwise={handleRotateClockwise}
+        onRotateCounterClockwise={handleRotateCounterClockwise}
       />
 
       {/* Pinterest Board Import Modal */}
@@ -1463,6 +2172,28 @@ export function PureRefCanvas({
         onSuccess={() => {
           loadBoardData();
         }}
+      />
+
+      {/* Animated Confirm Dialog (replaces window.confirm) */}
+      <ConfirmDialog
+        open={confirmDialog.open}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        danger={confirmDialog.danger}
+        confirmLabel={confirmDialog.confirmLabel}
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog((prev) => ({ ...prev, open: false }))}
+      />
+
+      {/* Animated Prompt Dialog (replaces window.prompt) */}
+      <PromptDialog
+        open={promptDialog.open}
+        title={promptDialog.title}
+        label={promptDialog.label}
+        placeholder={promptDialog.placeholder}
+        defaultValue={promptDialog.defaultValue}
+        onConfirm={promptDialog.onConfirm}
+        onCancel={() => setPromptDialog((prev) => ({ ...prev, open: false }))}
       />
     </div>
   );

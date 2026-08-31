@@ -378,6 +378,17 @@ export interface CanvasGroup {
   color?: string;
 }
 
+export interface CanvasCrop {
+  /** Normalized X offset (0..1) */
+  x: number;
+  /** Normalized Y offset (0..1) */
+  y: number;
+  /** Normalized width (0..1) */
+  width: number;
+  /** Normalized height (0..1) */
+  height: number;
+}
+
 export interface CanvasNode {
   id: string;
   type: CanvasNodeType;
@@ -393,8 +404,14 @@ export interface CanvasNode {
   width: number;
   /** Height in pixels */
   height: number;
+  /** Original uncropped width in pixels */
+  origWidth?: number;
+  /** Original uncropped height in pixels */
+  origHeight?: number;
   /** Rotation angle in degrees */
   rotation?: number;
+  /** Optional non-destructive crop bounds (normalized 0..1) */
+  crop?: CanvasCrop;
   /** Stacking order */
   zIndex: number;
   /** Font size for text notes (default: 14) */
@@ -795,8 +812,8 @@ export interface FolderMetadata {
 
 export interface MediaFolderNode {
   name: string;
-  path: string; // e.g. "images/concepts/props" or "images" or "videos"
-  mediaType: "images" | "videos" | "gifs" | "all";
+  path: string; // e.g. "concepts/props"
+  mediaType?: "images" | "videos" | "gifs" | "all" | string;
   fileCount: number;
   totalSizeBytes: number;
   subfolders: MediaFolderNode[];
@@ -833,8 +850,8 @@ export interface UpdateFolderMetaResponse {
 
 export interface CreateMediaFolderRequest {
   rootPath: string;
-  mediaType: "images" | "videos" | "gifs";
-  parentFolder?: string; // e.g. "concepts" or "" for root of mediaType
+  mediaType?: "images" | "videos" | "gifs" | string;
+  parentFolder?: string; // e.g. "concepts" or "" for root of media
   folderName: string;
 }
 

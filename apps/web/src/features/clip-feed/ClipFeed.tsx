@@ -22,6 +22,7 @@ import { CensorModal } from "../censor/CensorModal";
 import { useMediaFeed, INITIAL_BATCH_SIZE } from "./hooks/useMediaFeed";
 import { useToastQueue } from "./hooks/useToastQueue";
 import { useSendToBlender } from "../../lib/useSendToBlender";
+import { useFeature } from "../../lib/featuresContext";
 
 // ── Types & utilities ──────────────────────────────────────────────────
 import type { FeedMediaItem } from "./types";
@@ -44,6 +45,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   // ── Data & filter state (extracted into hook) ──
   const feed = useMediaFeed({ rootPath });
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
+  const censoringEnabled = useFeature("censoring");
 
   // ── Toast system ──
   const { toasts, addToast, dismissToast } = useToastQueue();
@@ -334,7 +336,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       />
 
       {/* Active Privacy Shield Banner (Configured in Settings) */}
-      {feed.onlyCensored && (
+      {censoringEnabled && feed.onlyCensored && (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-cyan-300 text-xs font-mono shadow-[0_0_15px_rgba(6,182,212,0.15)] animate-[rv-fade-in_0.2s_ease-out]">
           <div className="flex items-center gap-2.5">
             <Shield className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -389,10 +391,10 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       {/* Empty state */}
       {!feed.isLoading && !feed.error && feed.filteredItems.length === 0 && (
         <EmptyState
-          icon={feed.onlyCensored ? <Shield className="text-cyan-400" /> : <Film />}
-          title={feed.onlyCensored ? "No censored images found" : "No media items found"}
+          icon={censoringEnabled && feed.onlyCensored ? <Shield className="text-cyan-400" /> : <Film />}
+          title={censoringEnabled && feed.onlyCensored ? "No censored images found" : "No media items found"}
           description={
-            feed.onlyCensored
+            censoringEnabled && feed.onlyCensored
               ? "No protected image copies were found in this library. Open any image in Lightbox to apply Censor Studio protection, or configure automatic filters in Settings."
               : feed.hasActiveFilters
               ? "No items match your current filter or search criteria."
@@ -433,7 +435,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                   onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
                   onClickCard={() => setActiveModalItem(item)}
                   onClickPalette={() => setPaletteModalItem(item)}
-                  onClickCensor={(item) => setCensorModalItem(item)}
+                  onClickCensor={censoringEnabled ? (item) => setCensorModalItem(item) : undefined}
                   onSelectTag={(tag) => {
                     feed.setSelectedTag(tag);
                     feed.setVisibleLimit(INITIAL_BATCH_SIZE);
@@ -503,7 +505,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       )}
 
       {/* Censor Studio Modal */}
-      {censorModalItem && (
+      {censoringEnabled && censorModalItem && (
         <CensorModal
           isOpen={!!censorModalItem}
           onClose={() => setCensorModalItem(null)}

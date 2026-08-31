@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Search,
   Tag as TagIcon,
@@ -35,6 +36,7 @@ export function ClipDrawer({
   isExpanded,
   onToggleExpand,
 }: ClipDrawerProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<"all" | "image" | "gif" | "video">("all");
   const [selectedTag, setSelectedTag] = useState<string>("all");
@@ -165,7 +167,7 @@ export function ClipDrawer({
     e: React.DragEvent,
     item: (typeof combinedItems)[0]
   ) => {
-    const dim = calculateStandardizedDimensions(item.width, item.height, 720);
+    const dim = calculateStandardizedDimensions(item.width, item.height, 380);
     const payload: DragMediaPayload = {
       type: item.type === "video" ? "video" : "image",
       relativePath: item.relativePath,
@@ -174,6 +176,8 @@ export function ClipDrawer({
     };
     const jsonStr = JSON.stringify(payload);
     e.dataTransfer.setData("application/json", jsonStr);
+    e.dataTransfer.setData("application/x-refvault-item", "true");
+    e.dataTransfer.setData("application/x-refvault-clip", jsonStr);
     e.dataTransfer.setData("text/plain", jsonStr);
     e.dataTransfer.effectAllowed = "copy";
   };
@@ -190,74 +194,102 @@ export function ClipDrawer({
           <Sparkles size={14} className="rv-accent-icon" />
           <span className="rv-drawer-title">Reference Media Wall</span>
           <span className="rv-drawer-badge">{filteredItems.length} items</span>
-          {isExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          {/* Animated chevron rotates 180° when open */}
+          <motion.span
+            animate={{ rotate: isExpanded ? 180 : 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }}
+            style={{ display: "flex" }}
+          >
+            <ChevronDown size={14} />
+          </motion.span>
         </button>
 
-        {isExpanded && (
-          <div className="rv-clip-drawer-filters">
-            {/* Search */}
-            <div className="rv-drawer-search">
-              <Search size={12} className="rv-search-icon" />
-              <input
-                type="text"
-                placeholder="Search clips & media..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-
-            {/* Category */}
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value as any)}
-              className="rv-drawer-select"
+        <AnimatePresence>
+          {isExpanded && (
+            <motion.div
+              className="rv-clip-drawer-filters"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
             >
-              <option value="all">All Types</option>
-              <option value="image">Images</option>
-              <option value="gif">GIFs</option>
-              <option value="video">Videos</option>
-            </select>
+              {/* Search */}
+              <div className="rv-drawer-search">
+                <Search size={12} className="rv-search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search clips & media..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
 
-            {/* Tags dropdown */}
-            {allTags.length > 0 && (
+              {/* Category */}
               <select
-                value={selectedTag}
-                onChange={(e) => setSelectedTag(e.target.value)}
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value as any)}
                 className="rv-drawer-select"
               >
-                <option value="all">All Tags</option>
-                {allTags.map((t) => (
-                  <option key={t} value={t}>
-                    #{t}
-                  </option>
-                ))}
+                <option value="all">All Types</option>
+                <option value="image">Images</option>
+                <option value="gif">GIFs</option>
+                <option value="video">Videos</option>
               </select>
-            )}
-          </div>
-        )}
+
+              {/* Tags dropdown */}
+              {allTags.length > 0 && (
+                <select
+                  value={selectedTag}
+                  onChange={(e) => setSelectedTag(e.target.value)}
+                  className="rv-drawer-select"
+                >
+                  <option value="all">All Tags</option>
+                  {allTags.map((t) => (
+                    <option key={t} value={t}>
+                      #{t}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Side Scroller Carousel */}
-      {isExpanded && (
-        <div ref={bodyRef} className="rv-clip-drawer-body" onScroll={handleScroll}>
-          {filteredItems.length === 0 ? (
-            <div className="rv-clip-drawer-empty">
-              <span>No reference clips found matching filters.</span>
-            </div>
-          ) : (
-            <div className="rv-clip-drawer-carousel">
-              {visibleItems.map((item) => (
-                <DrawerItemCard
-                  key={item.id}
-                  item={item}
-                  libraryRoot={libraryRoot}
-                  onDragStart={(e) => handleDragStart(e, item)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {/* Animated Side Scroller Carousel */}
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            ref={bodyRef}
+            className="rv-clip-drawer-body"
+            onScroll={handleScroll}
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            transition={prefersReducedMotion ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 32 }}
+            style={{ overflow: "hidden" }}
+          >
+            {filteredItems.length === 0 ? (
+              <div className="rv-clip-drawer-empty">
+                <span>No reference clips found matching filters.</span>
+              </div>
+            ) : (
+              <div className="rv-clip-drawer-carousel">
+                {visibleItems.map((item, index) => (
+                  <DrawerItemCard
+                    key={item.id}
+                    item={item}
+                    libraryRoot={libraryRoot}
+                    index={index}
+                    prefersReducedMotion={prefersReducedMotion ?? false}
+                    onDragStart={(e) => handleDragStart(e, item)}
+                  />
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -265,6 +297,8 @@ export function ClipDrawer({
 function DrawerItemCard({
   item,
   libraryRoot,
+  index,
+  prefersReducedMotion,
   onDragStart,
 }: {
   item: {
@@ -278,6 +312,8 @@ function DrawerItemCard({
     height?: number;
   };
   libraryRoot: string;
+  index: number;
+  prefersReducedMotion: boolean;
   onDragStart: (e: React.DragEvent) => void;
 }) {
   const [thumbError, setThumbError] = useState(false);
@@ -287,41 +323,53 @@ function DrawerItemCard({
     [libraryRoot, item.relativePath]
   );
 
+  // Stagger capped at 20 items to avoid long waits on big libraries
+  const staggerDelay = prefersReducedMotion ? 0 : Math.min(index, 20) * 0.025;
+
   return (
+    // Plain div handles HTML drag (motion.div intercepts onDragStart with PanInfo)
     <div
-      className="rv-drawer-item-card"
       draggable={true}
       onDragStart={onDragStart}
       title={`Drag onto canvas: ${item.title}`}
+      style={{ display: "contents" }}
     >
-      <div className="rv-drawer-thumbnail-wrapper">
-        {item.type === "video" && thumbError ? (
-          <video
-            src={mediaUrl}
-            preload="metadata"
-            muted
-            className="rv-drawer-thumbnail"
-          />
-        ) : (
-          <img
-            src={item.thumbUrl}
-            alt={item.title}
-            className="rv-drawer-thumbnail"
-            loading="lazy"
-            decoding="async"
-            onError={() => {
-              setThumbError(true);
-            }}
-          />
-        )}
-        <span className="rv-drawer-type-badge">
-          {item.type === "video" ? <Film size={10} /> : <ImageIcon size={10} />}
-          {item.type}
-        </span>
-      </div>
-      <div className="rv-drawer-item-info">
-        <span className="rv-drawer-item-title">{item.title}</span>
-      </div>
+      <motion.div
+        className="rv-drawer-item-card"
+        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+        animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, delay: staggerDelay, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="rv-drawer-thumbnail-wrapper">
+          {item.type === "video" && thumbError ? (
+            <video
+              src={mediaUrl}
+              preload="metadata"
+              muted
+              className="rv-drawer-thumbnail pointer-events-none select-none"
+            />
+          ) : (
+            <img
+              src={item.thumbUrl}
+              alt={item.title}
+              className="rv-drawer-thumbnail pointer-events-none select-none"
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => {
+                setThumbError(true);
+              }}
+            />
+          )}
+          <span className="rv-drawer-type-badge">
+            {item.type === "video" ? <Film size={10} /> : <ImageIcon size={10} />}
+            {item.type}
+          </span>
+        </div>
+        <div className="rv-drawer-item-info">
+          <span className="rv-drawer-item-title">{item.title}</span>
+        </div>
+      </motion.div>
     </div>
   );
 }

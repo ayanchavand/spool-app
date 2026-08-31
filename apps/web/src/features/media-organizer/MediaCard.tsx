@@ -1,4 +1,4 @@
-import { useState, memo } from "react";
+import { useState, memo, useEffect, useRef } from "react";
 import {
   Image as ImageIcon,
   Video,
@@ -14,6 +14,7 @@ import type { OrganizerMediaItem } from "./types";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaCardProps {
+  staggerIndex?: number;
   item: OrganizerMediaItem;
   isSelected: boolean;
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
@@ -34,6 +35,7 @@ function formatBytes(bytes: number): string {
 }
 
 export const MediaCard = memo(function MediaCard({
+  staggerIndex,
   item,
   isSelected,
   onToggleSelect,
@@ -45,6 +47,21 @@ export const MediaCard = memo(function MediaCard({
   onDragStart,
 }: MediaCardProps) {
   const [showMenu, setShowMenu] = useState(false);
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const prevSelected = useRef(isSelected);
+  
+  useEffect(() => {
+    if (isSelected && !prevSelected.current && cardRef.current) {
+      cardRef.current.classList.add('rv-select-ping');
+      const timer = setTimeout(() => {
+        cardRef.current?.classList.remove('rv-select-ping');
+      }, 400);
+      prevSelected.current = isSelected;
+      return () => clearTimeout(timer);
+    }
+    prevSelected.current = isSelected;
+  }, [isSelected]);
 
   const isVideo = item.type === "video";
   const isGif = item.type === "gif";
@@ -63,13 +80,15 @@ export const MediaCard = memo(function MediaCard({
 
   return (
     <div
+      ref={cardRef}
+      style={{ '--stagger-index': Math.min(staggerIndex ?? 0, 15) } as React.CSSProperties}
       draggable
       onDragStart={handleDragStart}
       onClick={(e) => {
         // If clicking on checkbox or menu, don't trigger select
         onToggleSelect(item, e);
       }}
-      className={`group relative flex flex-col rounded-xl border bg-[var(--surface-2)] overflow-hidden transition-all duration-150 select-none cursor-pointer ${
+      className={`group relative flex flex-col rounded-xl border bg-[var(--surface-2)] overflow-hidden transition-all duration-150 select-none cursor-pointer rv-card-stagger ${
         isSelected
           ? "border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent)]/5 shadow-md -translate-y-0.5"
           : "border-[var(--border-subtle)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)] hover:-translate-y-0.5"
@@ -82,6 +101,7 @@ export const MediaCard = memo(function MediaCard({
             src={item.thumbnailUrl || item.mediaUrl}
             alt={item.title}
             loading="lazy"
+            draggable={false}
             onError={(e) => {
               // If thumbnailUrl fails (e.g. unsupported format served as original), fall back to mediaUrl
               const target = e.currentTarget;
@@ -89,7 +109,7 @@ export const MediaCard = memo(function MediaCard({
                 target.src = item.mediaUrl;
               }
             }}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
           />
         ) : (
           <div className="relative w-full h-full flex items-center justify-center">
@@ -98,12 +118,13 @@ export const MediaCard = memo(function MediaCard({
                 src={item.thumbnailUrl}
                 alt={item.title}
                 loading="lazy"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                draggable={false}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
               />
             ) : (
               <Video size={28} className="text-[var(--text-tertiary)] opacity-40" />
             )}
-            <span className="absolute bottom-2 right-2 p-1 rounded-md bg-black/60 backdrop-blur-sm text-white">
+            <span className="absolute bottom-2 right-2 p-1 rounded-md bg-black/60 backdrop-blur-sm text-white pointer-events-none">
               <Video size={12} />
             </span>
           </div>
@@ -167,7 +188,7 @@ export const MediaCard = memo(function MediaCard({
             {showMenu && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
-                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5">
+                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5 rv-menu-enter">
                   {onSendToBlender && (
                     <button
                       type="button"
@@ -253,6 +274,7 @@ export const MediaCard = memo(function MediaCard({
     prev.onMoveToProjectSingle === next.onMoveToProjectSingle &&
     prev.onDeleteSingle === next.onDeleteSingle &&
     prev.onSendToBlender === next.onSendToBlender &&
-    prev.onDragStart === next.onDragStart
+    prev.onDragStart === next.onDragStart &&
+    prev.staggerIndex === next.staggerIndex
   );
 });

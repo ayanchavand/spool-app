@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { scanMedia, scanLibrary, ApiError } from "../../../lib/api";
+import { useFeature } from "../../../lib/featuresContext";
 import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
 import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache, extractFolderCategories } from "../utils";
 
@@ -28,6 +29,8 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   const [items, setItems] = useState<FeedMediaItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const censoringEnabled = useFeature("censoring");
 
   const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
     try {
@@ -267,12 +270,17 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     };
   }, []);
 
-  // Total number of censored items in library
-  const censoredCount = useMemo(() => items.filter(isCensoredMediaItem).length, [items]);
+  const effectiveOnlyCensored = censoringEnabled && onlyCensored;
+
+  // Total number of censored items in library (0 when censoring is disabled)
+  const censoredCount = useMemo(
+    () => (censoringEnabled ? items.filter(isCensoredMediaItem).length : 0),
+    [items, censoringEnabled]
+  );
 
   // All unique folder categories across items (filtered by onlyCensored mode)
   const allTags = useMemo(() => {
-    const baseItems = onlyCensored
+    const baseItems = effectiveOnlyCensored
       ? items.filter(isCensoredMediaItem)
       : items.filter((item) => !isCensoredMediaItem(item));
     const set = new Set<string>();
@@ -281,11 +289,11 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       folders.forEach((f) => set.add(f));
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [items, onlyCensored]);
+  }, [items, effectiveOnlyCensored]);
 
   // Counts per type (filtered by onlyCensored mode)
   const counts = useMemo(() => {
-    const baseItems = onlyCensored
+    const baseItems = effectiveOnlyCensored
       ? items.filter(isCensoredMediaItem)
       : items.filter((item) => !isCensoredMediaItem(item));
     const c = { all: baseItems.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0, uncategorized: 0 };
@@ -296,12 +304,12 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       if (folders.length === 0) c.uncategorized++;
     });
     return c;
-  }, [items, favorites, onlyCensored]);
+  }, [items, favorites, effectiveOnlyCensored]);
 
-  // Filtered & sorted items (when onlyCensored is off, hides all *_censored.* derivative files)
+  // Filtered & sorted items (when censoring is disabled or onlyCensored is off, hides all *_censored.* derivative files)
   const filteredItems = useMemo(() => {
     let result = items.filter((item) => {
-      if (onlyCensored) {
+      if (effectiveOnlyCensored) {
         if (!isCensoredMediaItem(item)) return false;
       } else {
         if (isCensoredMediaItem(item)) return false;
@@ -336,7 +344,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     else if (sortOption === "aspect-tall") result = [...result].sort((a, b) => a.aspectRatio - b.aspectRatio);
 
     return result;
-  }, [items, onlyCensored, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
+  }, [items, effectiveOnlyCensored, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
 
   const visibleItems = useMemo(() => filteredItems.slice(0, visibleLimit), [filteredItems, visibleLimit]);
 
@@ -377,7 +385,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     // State
     isLoading,
     error,
-    onlyCensored,
+    onlyCensored: effectiveOnlyCensored,
     setOnlyCensored,
     handleToggleOnlyCensored,
     filterType,

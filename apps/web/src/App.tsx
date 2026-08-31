@@ -35,6 +35,7 @@ import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
 import { ToastProvider, useToast } from "./components/ui/ToastProvider";
 import { ThemeProvider } from "./lib/themeContext";
+import { FeaturesProvider } from "./lib/featuresContext";
 import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
 
 // Command palette (Wave 1)
@@ -722,10 +723,12 @@ export function App() {
   return (
     <ErrorBoundary fallbackTitle="Application Error">
       <ThemeProvider>
-        <ToastProvider>
-          <div className="rv-ambient-mesh" aria-hidden="true" />
-          <AppContent />
-        </ToastProvider>
+        <FeaturesProvider>
+          <ToastProvider>
+            <div className="rv-ambient-mesh" aria-hidden="true" />
+            <AppContent />
+          </ToastProvider>
+        </FeaturesProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

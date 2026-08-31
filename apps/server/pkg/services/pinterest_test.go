@@ -165,6 +165,9 @@ func TestGenerateMasonryCanvasBoard(t *testing.T) {
 }
 
 func TestFullImportPipelineLive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping live network test in short mode")
+	}
 	tmpDir := t.TempDir()
 
 	testURL := "https://in.pinterest.com/justanotherguyigsrsly/boobas/"

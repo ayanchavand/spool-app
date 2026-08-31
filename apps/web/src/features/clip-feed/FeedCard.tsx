@@ -23,6 +23,7 @@ import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
 import { getInitialAspectRatio, formatAspectRatio, feedAspectRatioCache, splitFolderAndCustomTags } from "./utils";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
+import { useFeature } from "../../lib/featuresContext";
 
 interface FeedCardProps {
   item: FeedMediaItem;
@@ -67,6 +68,7 @@ export function FeedCard({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const censoringEnabled = useFeature("censoring");
 
   const [isInView, setIsInView] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -375,7 +377,7 @@ export function FeedCard({
               </button>
 
               {/* Censor Shield */}
-              {onClickCensor && (item.mediaType === "image" || item.mediaType === "gif") && (
+              {censoringEnabled && onClickCensor && (item.mediaType === "image" || item.mediaType === "gif") && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

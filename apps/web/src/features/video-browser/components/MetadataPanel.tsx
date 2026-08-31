@@ -8,6 +8,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff, Shield, X, User, Check } from 'lucide-react';
+import { useFeature } from '../../../lib/featuresContext';
 
 interface MetadataPanelProps {
   rootPath: string;
@@ -233,6 +234,8 @@ export function MetadataPanel({
     const fieldType = isMainVideo ? 'video' : 'clip';
     return libraryConfig?.fields.filter((f: LibraryConfigField) => f.type === fieldType) ?? [];
   }, [libraryConfig, isMainVideo]);
+
+  const censoringEnabled = useFeature("censoring");
 
   // Form State
   const [title, setTitle] = useState<string>('');
@@ -637,7 +640,7 @@ export function MetadataPanel({
             <span>Save Now</span>
           </Button>
 
-          {onCensorClip && (
+          {censoringEnabled && onCensorClip && (
             <Button
               variant="secondary"
               size="sm"
@@ -662,7 +665,7 @@ export function MetadataPanel({
         </div>
 
         {/* Censor mini-progressbar if active */}
-        {isCensoringClip && censorProgress && (
+        {censoringEnabled && isCensoringClip && censorProgress && (
           <div className="w-full mt-2 p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-xs font-mono space-y-1.5 animate-[rv-fade-up_0.2s_ease-out]">
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-cyan-300 font-semibold uppercase flex items-center gap-1.5">

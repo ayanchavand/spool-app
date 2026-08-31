@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Shield, Play } from 'lucide-react';
 import type { VideoDetail as VideoDetailType, LibraryConfig } from '@reference-vault/shared';
 import { useLazyThumbnail, usePrefetchOnHover } from '../Uselazythumbnail';
+import { useFeature } from '../../../lib/featuresContext';
 
 interface ClipCardProps {
   rootPath: string;
@@ -55,6 +56,7 @@ export function ClipCard({
   const customTitle = clip.metadata?.title ? String(clip.metadata.title).trim() : '';
   const displayTitle = customTitle || `Clip #${pad(index)}`;
   const rating = typeof clip.metadata?.rating === 'number' ? clip.metadata.rating : undefined;
+  const censoringEnabled = useFeature("censoring");
   const isCensored = clip.mediaPath.toLowerCase().includes('_censored');
   const durationText = formatClipDuration(clip.metadata);
   const tags = useMemo(() => {
@@ -117,7 +119,7 @@ export function ClipCard({
         )}
 
         {/* Censored Copy Badge (Top Left) */}
-        {isCensored && (
+        {censoringEnabled && isCensored && (
           <span className="absolute left-1 top-1 flex items-center gap-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 px-1.5 py-0.5 backdrop-blur-xs">
             <Shield className="h-2.5 w-2.5 text-cyan-300" />
             <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-bold">

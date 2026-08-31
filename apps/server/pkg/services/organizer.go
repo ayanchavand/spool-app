@@ -56,26 +56,47 @@ func isContainedStrict(baseDir, targetPath string) bool {
 	return true
 }
 
-// GetMediaFolderTree recursively scans refvault_media and returns the folder hierarchy for images, videos, and gifs.
+// GetMediaFolderTree recursively scans refvault_media and returns the unified folder hierarchy.
 func GetMediaFolderTree(libraryRoot string) ([]models.MediaFolderNode, int, int64, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
-	typeFolders := []string{"images", "videos", "gifs"}
+	entries, err := os.ReadDir(mBase)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+
 	var roots []models.MediaFolderNode
 	totalFiles := 0
 	var totalBytes int64
 
-	for _, t := range typeFolders {
-		dirPath := filepath.Join(mBase, t)
-		_ = os.MkdirAll(dirPath, 0755)
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || IsSidecarFile(name) {
+			continue
+		}
 
-		node, fCount, bCount, err := scanFolderNode(mBase, dirPath, t, t)
-		if err == nil {
-			roots = append(roots, node)
-			totalFiles += fCount
-			totalBytes += bCount
+		fullChildPath := filepath.Join(mBase, name)
+		if entry.IsDir() {
+			node, fCount, bCount, err := scanFolderNode(mBase, fullChildPath, "", name)
+			if err == nil {
+				roots = append(roots, node)
+				totalFiles += fCount
+				totalBytes += bCount
+			}
+		} else {
+			mType := inferMediaType(name)
+			if mType != "" {
+				if info, err := entry.Info(); err == nil {
+					totalFiles++
+					totalBytes += info.Size()
+				}
+			}
 		}
 	}
+
+	sort.Slice(roots, func(i, j int) bool {
+		return strings.ToLower(roots[i].Name) < strings.ToLower(roots[j].Name)
+	})
 
 	return roots, totalFiles, totalBytes, nil
 }
@@ -236,14 +257,9 @@ func WriteFolderMeta(libraryRoot, relFolderPath string, meta models.FolderMetada
 	return &meta, nil
 }
 
-// CreateMediaFolder creates a new folder inside refvault_media/<mediaType>/[parentFolder]/<folderName>.
+// CreateMediaFolder creates a new folder inside refvault_media/[parentFolder]/<folderName>.
 func CreateMediaFolder(libraryRoot string, req models.CreateMediaFolderRequest) (string, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
-
-	mType := strings.ToLower(strings.TrimSpace(req.MediaType))
-	if mType != "images" && mType != "videos" && mType != "gifs" {
-		mType = "images"
-	}
 
 	folderName := sanitizeFolderName(req.FolderName)
 	if folderName == "" {
@@ -252,13 +268,12 @@ func CreateMediaFolder(libraryRoot string, req models.CreateMediaFolderRequest) 
 
 	var relTarget string
 	cleanParent := strings.Trim(filepath.ToSlash(req.ParentFolder), "/")
-	cleanParent = strings.TrimPrefix(cleanParent, mType+"/")
-	cleanParent = strings.TrimPrefix(cleanParent, mType)
+	cleanParent = strings.TrimPrefix(strings.TrimPrefix(cleanParent, "refvault_media/"), "refVault_Media/")
 
-	if cleanParent != "" {
-		relTarget = filepath.Join(mType, cleanParent, folderName)
+	if cleanParent != "" && cleanParent != "." {
+		relTarget = filepath.Join(cleanParent, folderName)
 	} else {
-		relTarget = filepath.Join(mType, folderName)
+		relTarget = folderName
 	}
 
 	absTarget := filepath.Join(mBase, relTarget)
@@ -284,9 +299,8 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 	cleanOldRel := strings.Trim(filepath.ToSlash(req.FolderPath), "/")
 	cleanOldRel = strings.TrimPrefix(strings.TrimPrefix(cleanOldRel, "refvault_media/"), "refVault_Media/")
 
-	// Disallow renaming the root type folders ("images", "videos", "gifs")
-	if cleanOldRel == "images" || cleanOldRel == "videos" || cleanOldRel == "gifs" || cleanOldRel == "" {
-		return "", "", 0, fmt.Errorf("cannot rename root media categories")
+	if cleanOldRel == "" || cleanOldRel == "." {
+		return "", "", 0, fmt.Errorf("cannot rename root media directory")
 	}
 
 	oldAbs := filepath.Join(mBase, cleanOldRel)
@@ -399,9 +413,8 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 	cleanTargetRel := strings.Trim(filepath.ToSlash(req.TargetFolderPath), "/")
 	cleanTargetRel = strings.TrimPrefix(strings.TrimPrefix(cleanTargetRel, "refvault_media/"), "refVault_Media/")
 
-	// Disallow moving the root type folders ("images", "videos", "gifs")
-	if cleanSourceRel == "images" || cleanSourceRel == "videos" || cleanSourceRel == "gifs" || cleanSourceRel == "" {
-		return "", "", 0, fmt.Errorf("cannot move root media categories")
+	if cleanSourceRel == "" || cleanSourceRel == "." {
+		return "", "", 0, fmt.Errorf("cannot move root media directory")
 	}
 
 	sourceAbs := filepath.Join(mBase, cleanSourceRel)
@@ -409,9 +422,14 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 		return "", "", 0, fmt.Errorf("source folder must stay within refvault_media")
 	}
 
-	targetAbs := filepath.Join(mBase, cleanTargetRel)
-	if !isContainedStrict(mBase, targetAbs) && filepath.Clean(mBase) != filepath.Clean(targetAbs) {
-		return "", "", 0, fmt.Errorf("target folder must stay within refvault_media")
+	var targetAbs string
+	if cleanTargetRel == "" || cleanTargetRel == "." {
+		targetAbs = mBase
+	} else {
+		targetAbs = filepath.Join(mBase, cleanTargetRel)
+		if !isContainedStrict(mBase, targetAbs) {
+			return "", "", 0, fmt.Errorf("target folder must stay within refvault_media")
+		}
 	}
 
 	sourceInfo, err := os.Stat(sourceAbs)
@@ -445,7 +463,12 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 		return "", "", 0, fmt.Errorf("failed to move folder on disk: %w", err)
 	}
 
-	newRel := filepath.ToSlash(filepath.Join(cleanTargetRel, folderName))
+	var newRel string
+	if cleanTargetRel == "" || cleanTargetRel == "." {
+		newRel = folderName
+	} else {
+		newRel = filepath.ToSlash(filepath.Join(cleanTargetRel, folderName))
+	}
 
 	// Update SQLite cache: replace prefixes
 	movedCount := 0
@@ -518,9 +541,8 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 	cleanRel := strings.Trim(filepath.ToSlash(req.FolderPath), "/")
 	cleanRel = strings.TrimPrefix(strings.TrimPrefix(cleanRel, "refvault_media/"), "refVault_Media/")
 
-	// Disallow deleting the root type folders ("images", "videos", "gifs")
-	if cleanRel == "images" || cleanRel == "videos" || cleanRel == "gifs" || cleanRel == "" {
-		return 0, 0, fmt.Errorf("cannot delete root media categories")
+	if cleanRel == "" || cleanRel == "." {
+		return 0, 0, fmt.Errorf("cannot delete root media directory")
 	}
 
 	targetAbs := filepath.Join(mBase, cleanRel)
@@ -675,24 +697,16 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 		}
 
 		filename := filepath.Base(origAbs)
-		ext := strings.ToLower(filepath.Ext(filename))
-		expectedSubfolder := "images"
-		if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
-			expectedSubfolder = "videos"
-		} else if ext == ".gif" {
-			expectedSubfolder = "gifs"
-		}
-
 		targetRelDir := destCategoryClean
-		if targetRelDir == "" {
-			targetRelDir = expectedSubfolder
-		} else if !strings.HasPrefix(targetRelDir, expectedSubfolder) {
-			targetRelDir = filepath.Join(expectedSubfolder, targetRelDir)
-		}
 
-		destDir := filepath.Join(mBase, targetRelDir)
-		if !isContainedStrict(mBase, destDir) && destDir != filepath.Join(mBase, expectedSubfolder) {
-			continue
+		var destDir string
+		if targetRelDir == "" || targetRelDir == "." {
+			destDir = mBase
+		} else {
+			destDir = filepath.Join(mBase, targetRelDir)
+			if !isContainedStrict(mBase, destDir) {
+				continue
+			}
 		}
 
 		_ = os.MkdirAll(destDir, 0755)
@@ -851,22 +865,14 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 		}
 
 		filename := filepath.Base(origAbs)
-		ext := strings.ToLower(filepath.Ext(filename))
-		expectedSubfolder := "images"
-		if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
-			expectedSubfolder = "videos"
-		} else if ext == ".gif" {
-			expectedSubfolder = "gifs"
-		}
-
 		targetRelDir := targetFolderClean
-		if targetRelDir == "" {
-			targetRelDir = expectedSubfolder
-		} else if !strings.HasPrefix(targetRelDir, expectedSubfolder) {
-			targetRelDir = filepath.Join(expectedSubfolder, targetRelDir)
-		}
 
-		destDir := filepath.Join(tgtMBase, targetRelDir)
+		var destDir string
+		if targetRelDir == "" || targetRelDir == "." {
+			destDir = tgtMBase
+		} else {
+			destDir = filepath.Join(tgtMBase, targetRelDir)
+		}
 		_ = os.MkdirAll(destDir, 0755)
 
 		destOrigPath := GetUniqueDestPath(destDir, filename, origAbs)
@@ -1017,7 +1023,7 @@ func BatchDeleteMedia(libraryRoot string, req models.BatchDeleteMediaRequest) (i
 	return deletedCount, nil
 }
 
-// CleanOrphans scans refvault_media, prunes empty subfolders (keeping top-level images/videos/gifs), and removes dangling sidecars.
+// CleanOrphans scans refvault_media, prunes empty subfolders, and removes dangling sidecars.
 func CleanOrphans(libraryRoot string) (int, int, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
@@ -1041,10 +1047,7 @@ func CleanOrphans(libraryRoot string) (int, int, error) {
 
 	// 2. Prune empty subfolders from bottom up (up to 10 passes for deep nesting)
 	topLevelDirs := map[string]bool{
-		filepath.Clean(filepath.Join(mBase, "images")): true,
-		filepath.Clean(filepath.Join(mBase, "videos")): true,
-		filepath.Clean(filepath.Join(mBase, "gifs")):   true,
-		filepath.Clean(mBase):                         true,
+		filepath.Clean(mBase): true,
 	}
 
 	for pass := 0; pass < 10; pass++ {

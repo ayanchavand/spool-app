@@ -649,7 +649,7 @@ type FolderMetadata struct {
 type MediaFolderNode struct {
 	Name           string            `json:"name"`
 	Path           string            `json:"path"`
-	MediaType      string            `json:"mediaType"`
+	MediaType      string            `json:"mediaType,omitempty"`
 	FileCount      int               `json:"fileCount"`
 	TotalSizeBytes int64             `json:"totalSizeBytes"`
 	Subfolders     []MediaFolderNode `json:"subfolders"`
@@ -695,7 +695,7 @@ type UpdateFolderMetaResponse struct {
 
 type CreateMediaFolderRequest struct {
 	RootPath     string `json:"rootPath"`
-	MediaType    string `json:"mediaType"`
+	MediaType    string `json:"mediaType,omitempty"`
 	ParentFolder string `json:"parentFolder,omitempty"`
 	FolderName   string `json:"folderName"`
 }

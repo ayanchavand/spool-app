@@ -119,14 +119,14 @@ func inferMediaType(filename string) string {
 
 func ExtractTagsFromPath(relativePath string) []string {
 	parts := strings.Split(toForwardSlash(relativePath), "/")
-	if len(parts) <= 2 {
+	if len(parts) <= 1 {
 		return []string{}
 	}
 
 	dirParts := parts[:len(parts)-1]
 	strippedRoot := false
 
-	// 1. Strip project media root container (refvault_media / refVault_Media / media)
+	// 1. Strip project media root container (refvault_media / refVault_Media / refvault_videos / media)
 	if len(dirParts) > 0 {
 		firstLower := strings.ToLower(dirParts[0])
 		if firstLower == "refvault_media" || firstLower == "refvault_videos" || firstLower == "media" {
@@ -135,16 +135,7 @@ func ExtractTagsFromPath(relativePath string) []string {
 		}
 	}
 
-	// 2. Strip media category subfolder (images / gifs / videos)
-	if len(dirParts) > 0 {
-		firstLower := strings.ToLower(dirParts[0])
-		if firstLower == "images" || firstLower == "gifs" || firstLower == "videos" {
-			dirParts = dirParts[1:]
-			strippedRoot = true
-		}
-	}
-
-	// 3. Fallback: if no recognized root container was stripped, strip top-level root directory
+	// 2. Fallback: if no recognized root container was stripped, strip top-level root directory if more than 1 segment
 	if !strippedRoot && len(dirParts) > 1 {
 		dirParts = dirParts[1:]
 	}

@@ -557,10 +557,6 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				_ = os.MkdirAll(filepath.Join(mediaPath, "images"), 0755)
-				_ = os.MkdirAll(filepath.Join(mediaPath, "gifs"), 0755)
-				_ = os.MkdirAll(filepath.Join(mediaPath, "videos"), 0755)
-
 				sendJSON(w, http.StatusOK, models.InitLibraryResponse{
 					Success:   true,
 					VideoPath: filepath.ToSlash(videoPath),
@@ -915,14 +911,8 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				ext := strings.ToLower(filepath.Ext(fileName))
-				subFolder := ""
-				if ext == ".gif" {
-					subFolder = "gifs"
-				} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".mkv" || ext == ".avi" || ext == ".m4v" || ext == ".flv" {
-					subFolder = "videos"
-				} else if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" || ext == ".bmp" || ext == ".svg" || ext == ".tif" || ext == ".tiff" || ext == ".tga" || ext == ".exr" || ext == ".hdr" {
-					subFolder = "images"
-				} else {
+				if ext != ".gif" && ext != ".mp4" && ext != ".webm" && ext != ".mov" && ext != ".mkv" && ext != ".avi" && ext != ".m4v" && ext != ".flv" &&
+					ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" && ext != ".avif" && ext != ".bmp" && ext != ".svg" && ext != ".tif" && ext != ".tiff" && ext != ".tga" && ext != ".exr" && ext != ".hdr" {
 					sendError(w, http.StatusBadRequest, "INVALID_MEDIA_TYPE", "Unsupported media file extension.", fileName)
 					return
 				}
@@ -938,7 +928,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					}
 				}
 
-				targetDir := filepath.Join(mBase, subFolder)
+				customFolder := strings.Trim(filepath.ToSlash(r.URL.Query().Get("folder")), "/")
+				customFolder = strings.TrimPrefix(strings.TrimPrefix(customFolder, "refvault_media/"), "refVault_Media/")
+				var targetDir string
+				if customFolder != "" && customFolder != "." {
+					targetDir = filepath.Join(mBase, customFolder)
+				} else {
+					targetDir = mBase
+				}
 				_ = os.MkdirAll(targetDir, 0755)
 
 				r.Body = http.MaxBytesReader(w, r.Body, 1024*1024*1024)
@@ -1149,42 +1146,24 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				filename := filepath.Base(srcPath)
-				mediaType := services.ExtractTagsFromPath(filepath.ToSlash(req.MediaRelativePath))
-				_ = mediaType // unused directly
-
 				ext := strings.ToLower(filepath.Ext(filename))
-				expectedSubfolder := "images"
-				if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
-					expectedSubfolder = "videos"
-				} else if ext == ".gif" {
-					expectedSubfolder = "gifs"
-				}
 
 				destCategory := ""
 				if req.Category != nil && strings.TrimSpace(*req.Category) != "" {
 					destCategory = strings.TrimSpace(*req.Category)
-				} else {
-					destCategory = expectedSubfolder
 				}
 
 				destCategoryNormalized := filepath.ToSlash(destCategory)
 				destCategoryClean := strings.TrimPrefix(strings.TrimPrefix(destCategoryNormalized, "refvault_media/"), "refVault_Media/")
+				destCategoryClean = strings.Trim(destCategoryClean, "/")
 
-				destSegments := strings.Split(destCategoryClean, "/")
-				hasExpectedSubfolder := false
-				for _, seg := range destSegments {
-					if seg == expectedSubfolder {
-						hasExpectedSubfolder = true
-						break
-					}
+				var destDir string
+				if destCategoryClean == "" || destCategoryClean == "." {
+					destDir = mBase
+				} else {
+					destDir = filepath.Join(mBase, destCategoryClean)
 				}
 
-				if !hasExpectedSubfolder {
-					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", fmt.Sprintf(`Media files of type "%s" must stay within the "%s" folder.`, expectedSubfolder, expectedSubfolder), req.MediaRelativePath)
-					return
-				}
-
-				destDir := filepath.Join(mBase, destCategoryClean)
 				if !isContained(canonicalRoot, destDir) {
 					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Target category path must stay within the library root.", destCategory)
 					return
@@ -2044,7 +2023,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					}
 				}
 
-				generatedDir := filepath.Join(mediaDir, "images", "generated")
+				generatedDir := filepath.Join(mediaDir, "captures")
 				_ = os.MkdirAll(generatedDir, 0755)
 
 				timecode := formatTimecodeForFilename(req.Timestamp)

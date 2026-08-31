@@ -5,6 +5,7 @@ import { Dialog, useToast } from "../../components/ui";
 import { importMediaFromUrl } from "../../lib/api";
 import {
   isMediaDrag,
+  isInternalDrag,
   extractMediaFromDataTransfer,
   getDragSourceType,
   type DragSourceType,
@@ -75,7 +76,8 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
   const lastZoneUpdate = useRef(0);
 
   const show = useCallback((sourceType: DragSourceType) => {
-    const activeType = sourceType !== "none" ? sourceType : "local-files";
+    if (sourceType !== "web-media" && sourceType !== "local-files") return;
+    const activeType = sourceType;
     dragSourceTypeRef.current = activeType;
     setDragSourceType(activeType);
 
@@ -102,19 +104,19 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
     }
 
     function onDragEnter(e: DragEvent) {
-      if (!isMediaDrag(e.dataTransfer)) return;
+      if (isInternalDrag() || !isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
+
+      const detectedSource = getDragSourceType(e.dataTransfer);
+      if (detectedSource !== "web-media" && detectedSource !== "local-files") return;
 
       dragDepth.current += 1;
 
       // Don't show overlay if import dialog is already open
       if (importModalOpenRef.current) return;
 
-      const detectedSource = getDragSourceType(e.dataTransfer);
-      if (detectedSource === "web-media" || detectedSource === "local-files") {
-        dragSourceTypeRef.current = detectedSource;
-        setDragSourceType(detectedSource);
-      }
+      dragSourceTypeRef.current = detectedSource;
+      setDragSourceType(detectedSource);
 
       if (dragDepth.current === 1) {
         show(detectedSource);
@@ -122,6 +124,10 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
     }
 
     function onDragLeave(e: DragEvent) {
+      if (isInternalDrag()) {
+        hide();
+        return;
+      }
       if (!isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
 
@@ -134,18 +140,19 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
     }
 
     function onDragOver(e: DragEvent) {
+      if (isInternalDrag() || !isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
-      if (e.dataTransfer) {
-        e.dataTransfer.dropEffect = isMediaDrag(e.dataTransfer) ? "copy" : "none";
-      }
-      if (!isMediaDrag(e.dataTransfer)) return;
 
       const detectedSource = getDragSourceType(e.dataTransfer);
-      if (detectedSource === "web-media" || detectedSource === "local-files") {
-        if (dragSourceTypeRef.current !== detectedSource) {
-          dragSourceTypeRef.current = detectedSource;
-          setDragSourceType(detectedSource);
-        }
+      if (detectedSource !== "web-media" && detectedSource !== "local-files") return;
+
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = "copy";
+      }
+
+      if (dragSourceTypeRef.current !== detectedSource) {
+        dragSourceTypeRef.current = detectedSource;
+        setDragSourceType(detectedSource);
       }
 
       // Don't update zone state if overlay isn't visible
@@ -166,16 +173,24 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
     }
 
     async function onDrop(e: DragEvent) {
+      if (isInternalDrag()) {
+        hide();
+        return;
+      }
+
+      const extracted = extractMediaFromDataTransfer(e.dataTransfer);
+      if (extracted.type === "none" || extracted.type === "internal") {
+        hide();
+        return;
+      }
+
       // Always prevent default to stop browser from navigating to the file
       e.preventDefault();
       e.stopPropagation();
 
-      const extracted = extractMediaFromDataTransfer(e.dataTransfer);
-
       // Reset overlay state regardless
       hide();
 
-      if (extracted.type === "none" || extracted.type === "internal") return;
       if (importModalOpenRef.current) return;
 
       // Detect drop zone using elementFromPoint (reliable, no state dependency)

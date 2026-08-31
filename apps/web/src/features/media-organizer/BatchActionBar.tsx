@@ -1,6 +1,7 @@
 import { FolderInput, Trash2, CheckSquare, Square, X, ArrowRightLeft } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
+import { motion, AnimatePresence } from "framer-motion";
 
 interface BatchActionBarProps {
   selectedCount: number;
@@ -25,11 +26,18 @@ export function BatchActionBar({
   onDeselectAll,
   isAllSelected,
 }: BatchActionBarProps) {
-  if (selectedCount === 0) return null;
-
   return (
-    <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-4 duration-200">
-      <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface-1)]/90 backdrop-blur-xl shadow-2xl ring-1 ring-white/10">
+    <AnimatePresence>
+      {selectedCount > 0 && (
+        <motion.div
+          key="batch-action-bar"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 20 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50"
+        >
+          <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface-1)]/90 backdrop-blur-xl shadow-2xl ring-1 ring-white/10">
         {/* Count pill */}
         <div className="flex items-center gap-2 pr-3 border-r border-[var(--border-subtle)]">
           <span className="flex h-2 w-2 rounded-full bg-[var(--accent)] animate-pulse" />
@@ -105,6 +113,8 @@ export function BatchActionBar({
           <X size={14} />
         </button>
       </div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

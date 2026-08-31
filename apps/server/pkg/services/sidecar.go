@@ -67,14 +67,28 @@ func GetSidecarPath(mediaPath string) string {
 	return filepath.Join(dir, "."+base+".json")
 }
 
-// IsSidecarFile returns true if the filename represents a sidecar JSON file (hidden or visible).
+// IsSidecarFile returns true if the filename represents a sidecar JSON file (hidden or visible) for a media item.
+// It explicitly excludes system configuration files and folder metadata files (.folder_meta.json, folder_meta.json).
 func IsSidecarFile(path string) bool {
 	base := filepath.Base(path)
-	if strings.HasSuffix(strings.ToLower(base), ".json") {
-		// e.g. .video.mp4.json or video.mp4.json
-		return true
+	baseLower := strings.ToLower(base)
+	if !strings.HasSuffix(baseLower, ".json") {
+		return false
 	}
-	return false
+	// Protect folder descriptions / metadata and project config files
+	if baseLower == ".folder_meta.json" || baseLower == "folder_meta.json" ||
+		baseLower == "project.json" || baseLower == "library.json" ||
+		baseLower == "config.json" || baseLower == "package.json" ||
+		baseLower == "tsconfig.json" {
+		return false
+	}
+
+	// Must be of the form .<media_file>.json or <media_file>.json
+	trimmed := strings.TrimSuffix(baseLower, ".json")
+	trimmed = strings.TrimPrefix(trimmed, ".")
+	// Check if trimmed contains a file extension (e.g. "photo.jpg" or "video.mp4")
+	ext := filepath.Ext(trimmed)
+	return ext != ""
 }
 
 // ReadSidecar reads and parses the sidecar JSON file for a given media file.
@@ -132,13 +146,13 @@ func WriteSidecar(mediaPath string, meta *SidecarMetadata) error {
 		return err
 	}
 
-	sidecarPath := GetSidecarPath(canonicalMedia)
-	dir := filepath.Dir(sidecarPath)
+	primaryPath := GetSidecarPath(canonicalMedia)
+	dir := filepath.Dir(primaryPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
 
-	return os.WriteFile(sidecarPath, data, 0644)
+	return os.WriteFile(primaryPath, data, 0644)
 }
 
 // MarkExplicitStatus updates the sidecar JSON for a given media file to record whether it is explicit or not explicit.
@@ -222,11 +236,12 @@ func RenameSidecar(oldMediaPath, newMediaPath string) error {
 }
 
 // ResetAndRepopulateSidecars deletes all companion sidecar JSON files in canonicalRoot and recreates fresh ones with path tags.
+// It explicitly preserves folder metadata (.folder_meta.json, folder_meta.json), moodboards (boards/*.json), and project config files.
 func ResetAndRepopulateSidecars(canonicalRoot string) (models.RebuildSidecarsResponse, error) {
 	t0 := time.Now()
 	purgedCount := 0
 
-	// 1. Walk library and delete all media sidecar JSON files
+	// 1. Walk library and delete only media sidecar JSON files
 	_ = filepath.Walk(canonicalRoot, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() {
 			return nil
@@ -236,17 +251,20 @@ func ResetAndRepopulateSidecars(canonicalRoot string) (models.RebuildSidecarsRes
 		if !strings.HasSuffix(baseLower, ".json") {
 			return nil
 		}
-		// Protect system and configuration files
-		if baseLower == "project.json" || baseLower == "library.json" || baseLower == "config.json" || baseLower == "package.json" {
+		// Protect system and configuration files as well as folder descriptions / metadata
+		if baseLower == "project.json" || baseLower == "library.json" || baseLower == "config.json" ||
+			baseLower == "package.json" || baseLower == "tsconfig.json" ||
+			baseLower == ".folder_meta.json" || baseLower == "folder_meta.json" {
 			return nil
 		}
 		if strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".referencevault"))) ||
-			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".refvault"))) {
+			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".refvault"))) ||
+			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, "boards"))) {
 			return nil
 		}
 
-		// Check if it is a companion sidecar file (.photo.jpg.json or photo.jpg.json)
-		if strings.HasPrefix(base, ".") || strings.Contains(strings.TrimSuffix(baseLower, ".json"), ".") {
+		// Only remove if it is actually a media companion sidecar file
+		if IsSidecarFile(p) {
 			if err := os.Remove(p); err == nil {
 				purgedCount++
 			}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   FileText,
   RotateCcw,
@@ -16,6 +17,8 @@ import {
   SunMedium,
   Eclipse,
   Sliders,
+  Crop,
+  RotateCw,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
@@ -50,6 +53,9 @@ export interface CanvasContextMenuProps {
   onToggleHighContrast?: (nodeId: string) => void;
   onToggleInvert?: (nodeId: string) => void;
   onResetAdjustments?: (nodeId: string) => void;
+  onStartCrop?: (nodeId: string) => void;
+  onRotateClockwise?: (nodeId: string) => void;
+  onRotateCounterClockwise?: (nodeId: string) => void;
 }
 
 const COLOR_OPTIONS = [
@@ -84,59 +90,65 @@ export function CanvasContextMenu({
   onToggleHighContrast,
   onToggleInvert,
   onResetAdjustments,
+  onStartCrop,
+  onRotateClockwise,
+  onRotateCounterClockwise,
 }: CanvasContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
+    function handlePointerDownOutside(e: PointerEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
     }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("mousedown", handleClickOutside);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
+    window.addEventListener("pointerdown", handlePointerDownOutside);
+    return () => window.removeEventListener("pointerdown", handlePointerDownOutside);
   }, [onClose]);
 
-  const isMediaNode = targetNode?.type === "image" || targetNode?.type === "video";
+  const isMediaNode = position && targetNode && (targetNode.type === "image" || targetNode.type === "video");
   const hasAdjustments =
-    Boolean(targetNode?.flipH) ||
-    Boolean(targetNode?.flipV) ||
-    Boolean(targetNode?.grayscale) ||
-    Boolean(targetNode?.invert) ||
-    (targetNode?.contrast !== undefined && targetNode.contrast !== 100) ||
-    (targetNode?.opacity !== undefined && targetNode.opacity < 1);
-
-  if (!position) return null;
+    position && targetNode &&
+    (targetNode.flipH ||
+      targetNode.flipV ||
+      targetNode.grayscale ||
+      targetNode.invert ||
+      (targetNode.rotation && targetNode.rotation !== 0) ||
+      targetNode.crop ||
+      (targetNode.contrast && targetNode.contrast !== 100));
 
   return createPortal(
-    <div
-      ref={menuRef}
-      className="rv-canvas-context-menu"
-      style={{
-        position: "fixed",
-        left: `${position.x}px`,
-        top: `${position.y}px`,
-        zIndex: 99999,
-      }}
-    >
+    <AnimatePresence>
+      {position && (
+        <motion.div
+          ref={menuRef}
+          className="rv-canvas-context-menu"
+          style={{
+            position: "fixed",
+            left: `${Math.max(10, Math.min(position.x, window.innerWidth - 230))}px`,
+            top: `${Math.max(10, Math.min(position.y, window.innerHeight - 420))}px`,
+            zIndex: 99999,
+          }}
+          initial={{ opacity: 0, scale: 0.94, y: -6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: -4 }}
+          transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
       {targetNode ? (
         <>
-          <div className="rv-context-menu-header">Node Actions</div>
+          <div className="rv-context-menu-header">
+            <span className="rv-context-menu-title">
+              {targetNode.type === "text" ? "Note Element" : targetNode.type === "video" ? "Video Media" : "Image Media"}
+            </span>
+          </div>
 
-          {/* Send to Blender */}
-          {isMediaNode && onSendToBlender && (
+          {/* Send to Blender workspace if available */}
+          {onSendToBlender && (
             <button
               type="button"
-              className="rv-context-menu-item text-amber-400 hover:text-amber-300"
+              className="rv-context-menu-item"
               onClick={() => {
                 onSendToBlender(targetNode);
                 onClose();
@@ -144,6 +156,48 @@ export function CanvasContextMenu({
             >
               <BlenderIcon size={14} /> Send to Blender
             </button>
+          )}
+
+          {/* Transform & Crop Tools */}
+          {isMediaNode && (
+            <div className="rv-context-menu-section">
+              <div className="rv-context-menu-sublabel">
+                <Sliders size={12} /> Transform & Crop
+              </div>
+
+              <button
+                type="button"
+                className={`rv-context-menu-item ${targetNode.crop ? "rv-context-item-active" : ""}`}
+                onClick={() => {
+                  onStartCrop?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <Crop size={14} /> Crop Media (E)
+              </button>
+
+              <button
+                type="button"
+                className="rv-context-menu-item"
+                onClick={() => {
+                  onRotateClockwise?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <RotateCw size={14} /> Rotate 90° Clockwise
+              </button>
+
+              <button
+                type="button"
+                className="rv-context-menu-item"
+                onClick={() => {
+                  onRotateCounterClockwise?.(targetNode.id);
+                  onClose();
+                }}
+              >
+                <RotateCcw size={14} /> Rotate 90° Counter-CW
+              </button>
+            </div>
           )}
 
           {/* Artist Inspection & Checks */}
@@ -373,7 +427,9 @@ export function CanvasContextMenu({
           )}
         </>
       )}
-    </div>,
+    </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 }

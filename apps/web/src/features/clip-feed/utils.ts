@@ -11,7 +11,7 @@ export function buildThumbnailUrl(rootPath: string, relativePath: string): strin
 export function calculateStandardizedDimensions(
   originalWidth?: number,
   originalHeight?: number,
-  maxSize: number = 720
+  maxSize: number = 380
 ): { width: number; height: number } {
   if (!originalWidth || !originalHeight || originalWidth <= 0 || originalHeight <= 0) {
     return { width: maxSize, height: Math.round(maxSize * (9 / 16)) };
@@ -141,19 +141,6 @@ export function extractFolderBreadcrumb(mediaPath: string): FolderBreadcrumb[] {
       firstLower === "refvault_media" ||
       firstLower === "refvault_videos" ||
       firstLower === "media"
-    ) {
-      parts = parts.slice(1);
-    }
-  }
-
-  // 2. Strip media type subfolder container (images / gifs / videos / clips)
-  if (parts.length > 0 && parts[0]) {
-    const firstLower = parts[0].toLowerCase();
-    if (
-      firstLower === "images" ||
-      firstLower === "gifs" ||
-      firstLower === "videos" ||
-      firstLower === "clips"
     ) {
       parts = parts.slice(1);
     }

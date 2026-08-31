@@ -5,7 +5,7 @@ import type {
   SortMediaAspectPreset,
 } from "@reference-vault/shared";
 
-export type TabType = "all" | "project" | "metadata" | "display" | "media-wall" | "censor";
+export type TabType = "all" | "features" | "project" | "metadata" | "display" | "media-wall" | "censor";
 
 export interface SettingsProps {
   videoLibraryPath: string;

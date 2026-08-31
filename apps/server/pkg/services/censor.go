@@ -1234,28 +1234,22 @@ func SortMediaByAspects(canonicalRoot string, req models.SortMediaByAspectsReque
 		}
 	}
 
-	imagesRoot := filepath.Join(mBase, "images")
-	if _, err := os.Stat(imagesRoot); os.IsNotExist(err) {
-		_ = os.MkdirAll(imagesRoot, 0755)
-	}
-
-	targetDestDir := filepath.Join(imagesRoot, cleanFolderName)
+	targetDestDir := filepath.Join(mBase, cleanFolderName)
 	_ = os.MkdirAll(targetDestDir, 0755)
 
 	targetRelDir, _ := filepath.Rel(canonicalRoot, targetDestDir)
 	targetRelDir = filepath.ToSlash(targetRelDir)
 
 	// 3. Determine source directory and recursion mode
-	sourceDir := imagesRoot
+	sourceDir := mBase
 	cleanSource := strings.TrimSpace(req.SourceSubfolder)
 	if cleanSource != "" && cleanSource != "." && cleanSource != "/" {
 		cleanSource = filepath.ToSlash(cleanSource)
-		cleanSource = strings.TrimPrefix(cleanSource, "refvault_media/images/")
-		cleanSource = strings.TrimPrefix(cleanSource, "refVault_Media/images/")
-		cleanSource = strings.TrimPrefix(cleanSource, "images/")
+		cleanSource = strings.TrimPrefix(cleanSource, "refvault_media/")
+		cleanSource = strings.TrimPrefix(cleanSource, "refVault_Media/")
 		cleanSource = strings.Trim(cleanSource, "/")
 		if cleanSource != "" {
-			customSourceDir := filepath.Join(imagesRoot, cleanSource)
+			customSourceDir := filepath.Join(mBase, cleanSource)
 			if info, err := os.Stat(customSourceDir); err == nil && info.IsDir() {
 				sourceDir = customSourceDir
 			}

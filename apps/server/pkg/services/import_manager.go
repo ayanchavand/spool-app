@@ -204,7 +204,7 @@ func (m *ImportManager) runImportPipeline(ctx context.Context, job *ImportJob, r
 		folderName = "pinterest-" + RandomShortUUID()
 	}
 
-	// Prepare destination folder inside refvault_media/images/{folderName}
+	// Prepare destination folder inside refvault_media/{folderName}
 	mBase := filepath.Join(rootPath, "refvault_media")
 	if _, err := os.Stat(mBase); os.IsNotExist(err) {
 		altM := filepath.Join(rootPath, "refVault_Media")
@@ -215,7 +215,7 @@ func (m *ImportManager) runImportPipeline(ctx context.Context, job *ImportJob, r
 		}
 	}
 
-	destDir := filepath.Join(mBase, "images", folderName)
+	destDir := filepath.Join(mBase, folderName)
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		errStr := fmt.Sprintf("Failed to create destination folder: %v", err)
 		job.update(func(p *models.PinterestImportProgress) {

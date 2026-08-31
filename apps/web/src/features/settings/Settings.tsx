@@ -8,6 +8,7 @@ import {
   Folder,
   SlidersHorizontal,
   Shield,
+  Sparkles,
 } from "lucide-react";
 import {
   showTitleInListKey,
@@ -16,16 +17,19 @@ import {
   defaultCensorStyleKey,
   censorStyleOptionsKey,
   onlyCensoredKey,
+  featureCensoringKey,
   PRESET_SCHEMAS,
   SORT_PRESET_OPTIONS,
   HOVER_DELAY_OPTIONS,
 } from "./constants";
 import type { TabType, SettingsProps } from "./types";
+import { FeaturesSettingsTab } from "./components/FeaturesSettingsTab";
 import { ProjectSettingsTab } from "./components/ProjectSettingsTab";
 import { CategoriesSettingsTab } from "./components/CategoriesSettingsTab";
 import { DisplaySettingsTab } from "./components/DisplaySettingsTab";
 import { MediaWallSettingsTab } from "./components/MediaWallSettingsTab";
 import { PrivacySettingsTab } from "./components/PrivacySettingsTab";
+import { useFeatures } from "../../lib/featuresContext";
 
 // Re-export storage keys and types for backwards compatibility
 export {
@@ -35,6 +39,7 @@ export {
   defaultCensorStyleKey,
   censorStyleOptionsKey,
   onlyCensoredKey,
+  featureCensoringKey,
   PRESET_SCHEMAS,
   SORT_PRESET_OPTIONS,
   HOVER_DELAY_OPTIONS,
@@ -49,6 +54,8 @@ export function Settings({
   onProjectRenamed,
 }: SettingsProps) {
   const [activeTab, setActiveTab] = useState<TabType>("all");
+  const { isFeatureEnabled, features } = useFeatures();
+  const censoringEnabled = isFeatureEnabled("censoring");
 
   const videoCategoriesCount = useMemo(
     () => libraryConfig.fields.filter((f) => f.type === "video").length,
@@ -66,6 +73,28 @@ export function Settings({
     if (localStorage.getItem(focusBlurEnabledKey) === "true") c++;
     return c;
   }, []);
+
+  const activeFeaturesCount = useMemo(() => {
+    return Object.values(features).filter(Boolean).length;
+  }, [features]);
+
+  // If user disables censoring while on the censor tab, reset to features tab
+  const currentTab = !censoringEnabled && activeTab === "censor" ? "features" : activeTab;
+
+  const tabList = useMemo(() => {
+    const items: Array<{ id: TabType; label: string; icon: typeof SlidersHorizontal; badge?: number | string }> = [
+      { id: "all", label: "All Settings", icon: SlidersHorizontal },
+      { id: "features", label: "Features", icon: Sparkles, badge: activeFeaturesCount },
+      { id: "project", label: "Project & Maintenance", icon: Folder },
+      { id: "metadata", label: "Custom Categories", icon: Sliders, badge: libraryConfig.fields.length },
+      { id: "display", label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount },
+      { id: "media-wall", label: "Media Wall", icon: Play },
+    ];
+    if (censoringEnabled) {
+      items.push({ id: "censor", label: "AI Privacy & Sorter", icon: Shield });
+    }
+    return items;
+  }, [activeFeaturesCount, libraryConfig.fields.length, activeDisplayTweaksCount, censoringEnabled]);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
@@ -85,7 +114,7 @@ export function Settings({
                   <h1 className="text-2xl font-bold tracking-tight text-white">Settings & Preferences</h1>
                 </div>
                 <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-lg">
-                  Customize categories and tags to organize your video references, adjust display modes, and tweak playback options.
+                  Customize modular features, categories and tags, visual themes, media wall options, and privacy tools.
                 </p>
               </div>
             </div>
@@ -119,8 +148,8 @@ export function Settings({
           {/* Quick Stat Counter Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-amber-500/30">
-              <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)]">Total Categories</span>
-              <span className="font-mono text-xl font-bold text-white">{libraryConfig.fields.length}</span>
+              <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)]">Active Features</span>
+              <span className="font-mono text-xl font-bold text-white">{activeFeaturesCount} Active</span>
             </div>
             <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-amber-500/30">
               <span className="block font-mono text-[10px] uppercase text-amber-400">Video Categories</span>
@@ -140,16 +169,9 @@ export function Settings({
 
       {/* Navigation Tab Bar */}
       <div className="flex items-center gap-1 rounded-2xl border border-white/[0.08] bg-surface-1 p-1.5 shadow-lg backdrop-blur-xl overflow-x-auto scrollbar-none">
-        {[
-          { id: "all" as const, label: "All Settings", icon: SlidersHorizontal },
-          { id: "project" as const, label: "Project & Maintenance", icon: Folder },
-          { id: "metadata" as const, label: "Custom Categories", icon: Sliders, badge: libraryConfig.fields.length },
-          { id: "display" as const, label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount },
-          { id: "media-wall" as const, label: "Media Wall", icon: Play },
-          { id: "censor" as const, label: "AI Privacy & Sorter", icon: Shield },
-        ].map((tab) => {
+        {tabList.map((tab) => {
           const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
+          const isActive = currentTab === tab.id;
           return (
             <button
               key={tab.id}
@@ -179,7 +201,13 @@ export function Settings({
 
       {/* Tab Content Panels */}
       <div className="space-y-8">
-        {(activeTab === "all" || activeTab === "project") && (
+        {(currentTab === "all" || currentTab === "features") && (
+          <FeaturesSettingsTab
+            onNavigateTab={(targetTab) => setActiveTab(targetTab)}
+          />
+        )}
+
+        {(currentTab === "all" || currentTab === "project") && (
           <ProjectSettingsTab
             videoLibraryPath={videoLibraryPath}
             activeProject={activeProject}
@@ -187,7 +215,7 @@ export function Settings({
           />
         )}
 
-        {(activeTab === "all" || activeTab === "metadata") && (
+        {(currentTab === "all" || currentTab === "metadata") && (
           <CategoriesSettingsTab
             videoLibraryPath={videoLibraryPath}
             libraryConfig={libraryConfig}
@@ -195,17 +223,17 @@ export function Settings({
           />
         )}
 
-        {(activeTab === "all" || activeTab === "display") && (
+        {(currentTab === "all" || currentTab === "display") && (
           <DisplaySettingsTab />
         )}
 
-        {(activeTab === "all" || activeTab === "media-wall") && (
+        {(currentTab === "all" || currentTab === "media-wall") && (
           <MediaWallSettingsTab
             videoLibraryPath={videoLibraryPath}
           />
         )}
 
-        {(activeTab === "all" || activeTab === "censor") && (
+        {(currentTab === "all" || currentTab === "censor") && censoringEnabled && (
           <PrivacySettingsTab
             videoLibraryPath={videoLibraryPath}
           />

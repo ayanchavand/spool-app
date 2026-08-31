@@ -14,6 +14,56 @@ export interface ExtractedDragMedia {
 export type DragSourceType = "local-files" | "web-media" | "internal" | "none";
 
 /**
+ * Global window-level tracker for drag operations initiated inside this application window.
+ * External drags from OS Explorer or other browser windows never fire dragstart in this window.
+ */
+let isInternalDragActive = false;
+
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "dragstart",
+    () => {
+      isInternalDragActive = true;
+    },
+    true
+  );
+
+  window.addEventListener(
+    "dragend",
+    () => {
+      isInternalDragActive = false;
+    },
+    true
+  );
+
+  window.addEventListener(
+    "drop",
+    () => {
+      setTimeout(() => {
+        isInternalDragActive = false;
+      }, 50);
+    },
+    true
+  );
+
+  window.addEventListener(
+    "pointerup",
+    () => {
+      isInternalDragActive = false;
+    },
+    true
+  );
+}
+
+export function isInternalDrag(): boolean {
+  return isInternalDragActive;
+}
+
+export function setInternalDrag(active: boolean): void {
+  isInternalDragActive = active;
+}
+
+/**
  * Extract normalized lowercase MIME types from DataTransfer.
  */
 function getNormalizedDataTransferTypes(dt: DataTransfer | null): string[] {
@@ -39,22 +89,26 @@ function getNormalizedDataTransferTypes(dt: DataTransfer | null): string[] {
  * Determine the drag source type during dragenter / dragover.
  */
 export function getDragSourceType(dt: DataTransfer | null): DragSourceType {
+  if (isInternalDragActive) return "internal";
+
   const types = getNormalizedDataTransferTypes(dt);
   if (types.length === 0) return "none";
 
-  if (types.includes("application/json") && !types.includes("files") && !types.includes("text/uri-list")) {
+  // Check for internal refvault drag marker types
+  if (
+    types.includes("application/x-refvault-item") ||
+    types.includes("application/x-refvault-media") ||
+    types.includes("application/x-refvault-folder") ||
+    types.includes("application/x-refvault-clip") ||
+    types.includes("application/vnd.refvault.item")
+  ) {
     return "internal";
   }
 
-  const hasHtml = types.includes("text/html");
-  const hasUriList = types.includes("text/uri-list");
-  const hasMozUrl = types.includes("text/x-moz-url");
-  const hasPlainText = types.includes("text/plain") || types.includes("text");
   const hasFiles = types.includes("files") || types.includes("application/x-moz-file");
 
-  // If drag contains HTML, URI-list, MozURL or browser text -> Web media from browser tab
-  if (hasHtml || hasUriList || hasMozUrl || (hasPlainText && !hasFiles)) {
-    return "web-media";
+  if (types.includes("application/json") && !hasFiles) {
+    return "internal";
   }
 
   // Pure file drops from OS Explorer
@@ -62,18 +116,47 @@ export function getDragSourceType(dt: DataTransfer | null): DragSourceType {
     return "local-files";
   }
 
+  const hasHtml = types.includes("text/html");
+  const hasUriList = types.includes("text/uri-list");
+  const hasMozUrl = types.includes("text/x-moz-url");
+  const hasPlainText = types.includes("text/plain") || types.includes("text");
+
+  // If drag contains HTML, URI-list, MozURL or browser text -> Web media from external browser tab
+  if (hasHtml || hasUriList || hasMozUrl || hasPlainText) {
+    return "web-media";
+  }
+
   return "none";
 }
 
 /**
- * Check whether a drag event carries media (files from desktop or images/links from other websites),
- * while ignoring internal UI operations.
+ * Check whether a drag event carries external media (files from desktop or images/links from other websites),
+ * while strictly ignoring internal UI operations (organizer cards, folders, clips).
  */
 export function isMediaDrag(dt: DataTransfer | null): boolean {
+  if (isInternalDragActive) return false;
+
   const types = getNormalizedDataTransferTypes(dt);
   if (types.length === 0) return false;
 
+  // Custom refvault internal drag types
+  if (
+    types.includes("application/x-refvault-item") ||
+    types.includes("application/x-refvault-media") ||
+    types.includes("application/x-refvault-folder") ||
+    types.includes("application/x-refvault-clip") ||
+    types.includes("application/vnd.refvault.item")
+  ) {
+    return false;
+  }
+
   const hasFiles = types.includes("files") || types.includes("application/x-moz-file");
+
+  // Pure JSON drag is internal application state transfer
+  if (types.includes("application/json") && !hasFiles) {
+    return false;
+  }
+
   const hasUriList = types.includes("text/uri-list");
   const hasMozUrl = types.includes("text/x-moz-url");
   const hasHtml = types.includes("text/html");
@@ -91,7 +174,45 @@ export function extractMediaFromDataTransfer(dt: DataTransfer | null): Extracted
     return { type: "none", files: [], urls: [] };
   }
 
-  // 1. Check for local desktop files first (pure file drops from OS)
+  // 1. Check for internal RefVault JSON / custom drag payloads
+  const rawCustomJson =
+    dt.getData("application/x-refvault-media") ||
+    dt.getData("application/x-refvault-folder") ||
+    dt.getData("application/x-refvault-clip") ||
+    dt.getData("application/json");
+
+  if (rawCustomJson) {
+    try {
+      const parsed = JSON.parse(rawCustomJson);
+      if (
+        parsed &&
+        (parsed.relativePath ||
+          parsed.mediaPaths ||
+          parsed.nodeId ||
+          parsed.folderPath ||
+          parsed.folderName ||
+          parsed.type === "folder" ||
+          parsed.type === "media" ||
+          parsed.type === "video" ||
+          parsed.type === "image")
+      ) {
+        return {
+          type: "internal",
+          files: [],
+          urls: [],
+          internalPayload: parsed,
+        };
+      }
+    } catch {
+      // Not a valid JSON payload, proceed
+    }
+  }
+
+  if (isInternalDragActive) {
+    return { type: "internal", files: [], urls: [] };
+  }
+
+  // 2. Check for local desktop files (pure file drops from OS)
   if (dt.files && dt.files.length > 0) {
     const validFiles = Array.from(dt.files).filter((f) => f.size > 0 || f.name);
     const types = Array.from(dt.types || []);
@@ -101,24 +222,6 @@ export function extractMediaFromDataTransfer(dt: DataTransfer | null): Extracted
         files: validFiles,
         urls: [],
       };
-    }
-  }
-
-  // 2. Check for internal RefVault JSON drag payload
-  const rawJson = dt.getData("application/json");
-  if (rawJson) {
-    try {
-      const parsed = JSON.parse(rawJson);
-      if (parsed && (parsed.relativePath || parsed.mediaPaths || parsed.nodeId)) {
-        return {
-          type: "internal",
-          files: [],
-          urls: [],
-          internalPayload: parsed,
-        };
-      }
-    } catch {
-      // Not a valid JSON payload, proceed to web URL extraction
     }
   }
 

@@ -27,6 +27,7 @@ import {
   Maximize2,
   Minimize2,
   Folder,
+  Pencil,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
@@ -40,6 +41,9 @@ import type { CanvasBoard, CanvasNode } from "@reference-vault/shared";
 import { HudTooltip } from "../../components/ui/HudTooltip";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 import { useSendToBlender } from "../../lib/useSendToBlender";
+import { useFeature } from "../../lib/featuresContext";
+import { DrawingCanvas, type DrawingCanvasRef, type DrawingStroke } from "./DrawingCanvas";
+import { DrawingToolbar } from "./DrawingToolbar";
 
 interface MediaLightboxProps {
   item: FeedMediaItem;
@@ -107,6 +111,7 @@ export function MediaLightbox({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [isCensorOpen, setIsCensorOpen] = useState(false);
+  const censoringEnabled = useFeature("censoring");
   const [activeMediaPath, setActiveMediaPath] = useState(item.mediaPath);
   const [activeMediaUrl, setActiveMediaUrl] = useState(item.mediaUrl);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -130,15 +135,33 @@ export function MediaLightbox({
   const [isHudVisible, setIsHudVisible] = useState(true);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Artist Breakdown Drawing Overlay State
+  const [isDrawMode, setIsDrawMode] = useState(false);
+  const [drawTool, setDrawTool] = useState<"pen" | "eraser">("pen");
+  const [drawColor, setDrawColor] = useState<string>("#ef4444");
+  const [drawSize, setDrawSize] = useState<number>(4);
+  const [isSketchVisible, setIsSketchVisible] = useState(true);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const drawingCanvasRef = useRef<DrawingCanvasRef | null>(null);
+  const drawingsMap = useRef<Map<string, DrawingStroke[]>>(new Map());
+
   const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
   const isImage = item.mediaType === "image" || item.mediaType === "gif";
 
   useEffect(() => {
-    setActiveMediaPath(item.mediaPath);
-    setActiveMediaUrl(item.mediaUrl);
+    if (!censoringEnabled && isCensoredPath(item.mediaPath)) {
+      const origPath = getOriginalCompanionPath(item.mediaPath);
+      setActiveMediaPath(origPath);
+      const origUrl = item.mediaUrl.replace(/_censored(?=\.[^.]+$)/i, "");
+      setActiveMediaUrl(origUrl);
+    } else {
+      setActiveMediaPath(item.mediaPath);
+      setActiveMediaUrl(item.mediaUrl);
+    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [item.mediaPath, item.mediaUrl]);
+  }, [item.mediaPath, item.mediaUrl, censoringEnabled]);
 
   const isCurrentCensored = isCensoredPath(activeMediaPath);
   const originalCompanionPath = getOriginalCompanionPath(activeMediaPath);
@@ -146,6 +169,8 @@ export function MediaLightbox({
 
   const originalUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(originalCompanionPath)}`;
   const censoredUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(censoredCompanionPath)}`;
+
+  const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(item.mediaPath, item.tags);
 
   // Sync playback rate to video element
   useEffect(() => {
@@ -163,14 +188,16 @@ export function MediaLightbox({
     };
   }, []);
 
-  // Auto-hide HUD on idle
+  // Auto-hide HUD on idle (paused when draw mode is active)
   useEffect(() => {
     const handleMouseMove = () => {
       setIsHudVisible(true);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = setTimeout(() => {
-        setIsHudVisible(false);
-      }, 4000);
+      if (!isDrawMode) {
+        hideTimerRef.current = setTimeout(() => {
+          setIsHudVisible(false);
+        }, 4000);
+      }
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -178,7 +205,7 @@ export function MediaLightbox({
       window.removeEventListener("mousemove", handleMouseMove);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     };
-  }, []);
+  }, [isDrawMode]);
 
   const resetZoom = useCallback(() => {
     setZoom(1);
@@ -253,8 +280,41 @@ export function MediaLightbox({
 
       if (isInput) return;
 
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowLeft") {
+      // Undo / Redo in Draw Mode
+      if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          drawingCanvasRef.current?.redo();
+        } else {
+          drawingCanvasRef.current?.undo();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) {
+        e.preventDefault();
+        drawingCanvasRef.current?.redo();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (isDrawMode) {
+          setIsDrawMode(false);
+        } else {
+          onClose();
+        }
+      } else if (e.key === "d" || e.key === "D") {
+        if (isImage) {
+          e.preventDefault();
+          setIsDrawMode((prev) => !prev);
+        }
+      } else if (isDrawMode && (e.key === "e" || e.key === "E")) {
+        e.preventDefault();
+        setDrawTool("eraser");
+      } else if (isDrawMode && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        setDrawTool("pen");
+      } else if (e.key === "ArrowLeft") {
         resetZoom();
         onPrev();
       } else if (e.key === "ArrowRight") {
@@ -326,6 +386,8 @@ export function MediaLightbox({
     handleZoomIn,
     handleZoomOut,
     resetZoom,
+    isDrawMode,
+    isImage,
   ]);
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -336,6 +398,7 @@ export function MediaLightbox({
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    if (isDrawMode && e.button === 0) return;
     if (!isImage || zoom <= 1) return;
     isPanningRef.current = true;
     panStartRef.current = { x: e.clientX, y: e.clientY };
@@ -381,12 +444,12 @@ export function MediaLightbox({
     >
       {/* ── Top Floating Island ── */}
       <div
-        className={`absolute top-0 left-0 right-0 z-40 flex items-center justify-between p-4 px-6 transition-all duration-300 pointer-events-none ${
+        className={`absolute top-0 left-0 right-0 z-40 flex items-center justify-between gap-3 p-4 px-6 transition-all duration-300 pointer-events-none ${
           isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"
         }`}
       >
         {/* Left: Close & Title Info */}
-        <div className="flex items-center gap-3 pointer-events-auto">
+        <div className="flex items-center gap-2.5 pointer-events-auto shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -403,7 +466,7 @@ export function MediaLightbox({
               {item.mediaType}
             </span>
             <span className="text-[rgba(255,255,255,0.2)]">|</span>
-            <h3 className="font-semibold text-xs text-[var(--text-primary)] truncate max-w-xs md:max-w-md" title={item.title}>
+            <h3 className="font-semibold text-xs text-[var(--text-primary)] truncate max-w-[120px] sm:max-w-xs md:max-w-sm" title={item.title}>
               {item.title}
             </h3>
             <span className="font-mono text-[11px] text-[var(--text-ghost)]">
@@ -412,45 +475,101 @@ export function MediaLightbox({
           </div>
         </div>
 
-        {/* Center: Censored Companion Switcher (when available) */}
-        <div className="hidden md:flex items-center rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] p-1 font-mono text-xs backdrop-blur-xl pointer-events-auto shadow-lg">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMediaPath(originalCompanionPath);
-              setActiveMediaUrl(originalUrl);
-            }}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-              !isCurrentCensored
-                ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-sm"
-                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Original
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (isCurrentCensored) {
-                setActiveMediaPath(censoredCompanionPath);
-                setActiveMediaUrl(censoredUrl);
-              } else {
-                setIsCensorOpen(true);
-              }
-            }}
-            className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
-              isCurrentCensored
-                ? "bg-cyan-500 text-white font-bold shadow-sm"
-                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Shield className="h-3 w-3 text-cyan-200" />
-            <span>{isCurrentCensored ? "Censored" : "Censor"}</span>
-          </button>
+        {/* Center: In-Line Tags, Breadcrumbs & Censored Companion */}
+        <div className="flex items-center justify-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar py-0.5 max-w-[48vw]">
+          {/* Censored Companion Switcher (when available and censoring is enabled) */}
+          {censoringEnabled && (
+            <div className="flex items-center rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] p-1 font-mono text-xs backdrop-blur-xl shadow-lg shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMediaPath(originalCompanionPath);
+                  setActiveMediaUrl(originalUrl);
+                }}
+                className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+                  !isCurrentCensored
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-sm"
+                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Original
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isCurrentCensored) {
+                    setActiveMediaPath(censoredCompanionPath);
+                    setActiveMediaUrl(censoredUrl);
+                  } else {
+                    setIsCensorOpen(true);
+                  }
+                }}
+                className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
+                  isCurrentCensored
+                    ? "bg-cyan-500 text-white font-bold shadow-sm"
+                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Shield className="h-3 w-3 text-cyan-200" />
+                <span>{isCurrentCensored ? "Censored" : "Censor"}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Folder breadcrumb pill */}
+          {folderBreadcrumbs.length > 0 && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
+              <Folder className="h-3 w-3 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-1">
+                {folderBreadcrumbs.map((crumb, idx) => (
+                  <span key={crumb.path} className="flex items-center gap-1">
+                    {idx > 0 && <span className="text-white/30">/</span>}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectTag(crumb.path);
+                        onClose();
+                      }}
+                      title={`Filter by folder: ${crumb.path}`}
+                      className="hover:text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      {crumb.label}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Custom user tags */}
+          {customTags.map((t) => (
+            <button
+              key={t}
+              onClick={() => {
+                onSelectTag(t);
+                onClose();
+              }}
+              aria-label={`Filter by tag ${t}`}
+              className={`rv-tag ${getTagColorClass(t)} pointer-events-auto backdrop-blur-xl shadow-lg hover:scale-105 transition cursor-pointer text-[10px] py-1 px-2.5 shrink-0`}
+            >
+              #{t}
+            </button>
+          ))}
+
+          {onOpenTagEditor && (
+            <button
+              onClick={() => onOpenTagEditor(item)}
+              title="Edit tags"
+              className="flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[rgba(24,24,32,0.88)] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-xl pointer-events-auto transition cursor-pointer shadow-lg shrink-0"
+            >
+              <Tag className="h-2.5 w-2.5" />
+              <span>Edit</span>
+            </button>
+          )}
         </div>
 
         {/* Right: Zoom & Fullscreen Controls */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-center gap-2 pointer-events-auto shrink-0">
           {isImage && (
             <div className="flex items-center gap-1 rounded-full bg-[rgba(24,24,32,0.88)] p-1 px-2 border border-[rgba(255,255,255,0.12)] backdrop-blur-xl shadow-lg">
               <HudTooltip label="Zoom Out" side="bottom">
@@ -575,90 +694,44 @@ export function MediaLightbox({
               }}
             />
           ) : (
-            <img
-              key={activeMediaUrl}
-              src={activeMediaUrl}
-              alt={item.title}
-              draggable={false}
-              className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-lg transition-all duration-150 select-none pointer-events-auto"
+            <div
+              className="relative inline-flex items-center justify-center max-h-[82vh] max-w-[90vw] pointer-events-auto transition-all duration-150"
               style={{
                 transform: mediaTransform,
                 filter: mediaFilter,
                 transformOrigin: "center center",
               }}
-            />
+            >
+              <img
+                key={activeMediaUrl}
+                src={activeMediaUrl}
+                alt={item.title}
+                draggable={false}
+                className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-lg select-none block pointer-events-auto"
+              />
+              <DrawingCanvas
+                ref={drawingCanvasRef}
+                isDrawMode={isDrawMode}
+                tool={drawTool}
+                color={drawColor}
+                size={drawSize}
+                isVisible={isSketchVisible}
+                initialStrokes={drawingsMap.current.get(activeMediaPath) || []}
+                onHistoryChange={(undo, redo) => {
+                  setCanUndo(undo);
+                  setCanRedo(redo);
+                }}
+                onStrokesUpdate={(strokes) => {
+                  drawingsMap.current.set(activeMediaPath, strokes);
+                }}
+              />
+            </div>
           )}
 
           {/* Grid Overlay Component */}
           <GestureGridOverlay type={gridOverlay} />
         </div>
       </div>
-
-      {/* ── Interactive Tags Bar (Subtle Floating Strip) ── */}
-      {(() => {
-        const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(item.mediaPath, item.tags);
-        const hasContent = folderBreadcrumbs.length > 0 || customTags.length > 0;
-        if (!hasContent && !onOpenTagEditor) return null;
-
-        return (
-          <div
-            className={`absolute bottom-20 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 max-w-xl transition-all duration-300 pointer-events-none ${
-              isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
-            }`}
-          >
-            {/* Folder breadcrumb pill */}
-            {folderBreadcrumbs.length > 0 && (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(18,18,24,0.85)] border border-white/20 px-3 py-1 text-[11px] font-mono text-white/90 backdrop-blur-md shadow-md pointer-events-auto">
-                <Folder className="h-3 w-3 text-amber-400 shrink-0" />
-                <div className="flex items-center gap-1">
-                  {folderBreadcrumbs.map((crumb, idx) => (
-                    <span key={crumb.path} className="flex items-center gap-1">
-                      {idx > 0 && <span className="text-white/30">/</span>}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectTag(crumb.path);
-                          onClose();
-                        }}
-                        title={`Filter by folder: ${crumb.path}`}
-                        className="hover:text-[var(--accent)] hover:underline cursor-pointer"
-                      >
-                        {crumb.label}
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Custom user tags */}
-            {customTags.map((t) => (
-              <button
-                key={t}
-                onClick={() => {
-                  onSelectTag(t);
-                  onClose();
-                }}
-                aria-label={`Filter by tag ${t}`}
-                className={`rv-tag ${getTagColorClass(t)} pointer-events-auto backdrop-blur-md shadow-md hover:scale-105 transition cursor-pointer text-[10px] py-0.5 px-2`}
-              >
-                #{t}
-              </button>
-            ))}
-
-            {onOpenTagEditor && (
-              <button
-                onClick={() => onOpenTagEditor(item)}
-                title="Edit tags"
-                className="flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[rgba(24,24,32,0.85)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-md pointer-events-auto transition cursor-pointer shadow-md"
-              >
-                <Tag className="h-2.5 w-2.5" />
-                <span>Edit</span>
-              </button>
-            )}
-          </div>
-        );
-      })()}
 
       {/* ── Bottom Floating Control Deck (Practice-Studio Style Pill Deck) ── */}
       <div
@@ -854,17 +927,37 @@ export function MediaLightbox({
             </button>
           </HudTooltip>
 
+          {/* Breakdown Drawing Overlay Tool */}
+          {isImage && (
+            <HudTooltip label={isDrawMode ? "Exit Draw Mode (D)" : "Breakdown Sketch / Draw (D)"}>
+              <button
+                type="button"
+                onClick={() => setIsDrawMode((prev) => !prev)}
+                aria-label="Toggle Breakdown Drawing Mode"
+                className={`flex items-center justify-center h-8 w-8 rounded-full border transition cursor-pointer shadow-sm ${
+                  isDrawMode
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-[0_0_14px_rgba(251,191,36,0.4)] scale-105"
+                    : "bg-white/5 border-white/8 text-[var(--text-secondary)] hover:text-amber-300 hover:bg-amber-500/10 hover:border-amber-400/40"
+                }`}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </HudTooltip>
+          )}
+
           {/* Censor Studio */}
-          <HudTooltip label="Censor Studio">
-            <button
-              type="button"
-              onClick={() => setIsCensorOpen(true)}
-              aria-label="Open Censor Studio"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition cursor-pointer"
-            >
-              <Shield className="h-4 w-4" />
-            </button>
-          </HudTooltip>
+          {censoringEnabled && (
+            <HudTooltip label="Censor Studio">
+              <button
+                type="button"
+                onClick={() => setIsCensorOpen(true)}
+                aria-label="Open Censor Studio"
+                className="flex items-center justify-center h-8 w-8 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition cursor-pointer"
+              >
+                <Shield className="h-4 w-4" />
+              </button>
+            </HudTooltip>
+          )}
 
           {/* Copy Path */}
           <HudTooltip label="Copy Path">
@@ -921,8 +1014,30 @@ export function MediaLightbox({
         </div>
       </div>
 
+      {/* ── Floating Breakdown Drawing Toolbar HUD (Active when isDrawMode is ON) ── */}
+      {isDrawMode && isImage && (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-auto">
+          <DrawingToolbar
+            tool={drawTool}
+            onSelectTool={setDrawTool}
+            color={drawColor}
+            onSelectColor={setDrawColor}
+            size={drawSize}
+            onSelectSize={setDrawSize}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={() => drawingCanvasRef.current?.undo()}
+            onRedo={() => drawingCanvasRef.current?.redo()}
+            onClear={() => drawingCanvasRef.current?.clear()}
+            isVisible={isSketchVisible}
+            onToggleVisibility={() => setIsSketchVisible((v) => !v)}
+            onClose={() => setIsDrawMode(false)}
+          />
+        </div>
+      )}
+
       {/* Censor Studio Modal */}
-      {isCensorOpen && (
+      {censoringEnabled && isCensorOpen && (
         <CensorModal
           isOpen={isCensorOpen}
           onClose={() => setIsCensorOpen(false)}

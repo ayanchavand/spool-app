@@ -68,10 +68,10 @@ export function DisplaySettingsTab() {
       <div className="border-b border-white/10 pb-5">
         <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
           <Eye className="h-5 w-5 text-[var(--accent)]" />
-          Library Display & Visual Preferences
+          Display & Visual Preferences
         </h3>
         <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
-          Customize visual density, theme color presets, thumbnail blur modes, and metadata overlays across library views.
+          Customize visual density, theme color presets, thumbnail blur modes, and title overlays across library views.
         </p>
       </div>
 

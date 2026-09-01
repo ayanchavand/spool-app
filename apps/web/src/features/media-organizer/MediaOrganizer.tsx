@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect, lazy, Suspense } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -28,6 +28,7 @@ import {
   Brush,
   Shield,
   FileText,
+  Upload,
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -36,6 +37,7 @@ import { Dialog } from "../../components/ui/Dialog";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useSendToBlender } from "../../lib/useSendToBlender";
 import { MediaLightbox } from "../clip-feed/MediaLightbox";
+import { PaletteViewerModal } from "../clip-feed/PaletteViewerModal";
 import type { FeedMediaItem } from "../clip-feed/types";
 import { isCensoredMediaItem } from "../clip-feed/hooks/useMediaFeed";
 import { useFeature } from "../../lib/featuresContext";
@@ -56,15 +58,24 @@ import type {
   MediaTypeFilter,
   SmartBucketFilter,
 } from "./types";
-import type { MediaFolderNode, FolderMetadata } from "@reference-vault/shared";
+import { useLibraryConfig } from "../../lib/queries";
+import type { MediaFolderNode, FolderMetadata, LibraryConfig } from "@reference-vault/shared";
+
+const VideoImport = lazy(() =>
+  import("../video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
+);
 
 interface MediaOrganizerProps {
   rootPath: string;
+  libraryConfig?: LibraryConfig;
 }
 
-export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
+export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps) {
   const { showToast } = useToast();
   const { sendItem: sendToBlenderWorkspace, sendMultiple: sendMultipleToBlender } = useSendToBlender();
+
+  const configQuery = useLibraryConfig(rootPath);
+  const resolvedConfig = libraryConfig || configQuery.data || { fields: [] };
 
   // ─── Data State ────────────────────────────────────────────────────────────
   const [folders, setFolders] = useState<MediaFolderNode[]>([]);
@@ -72,6 +83,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
+  const [mediaImportModalOpen, setMediaImportModalOpen] = useState(false);
   const censoringEnabled = useFeature("censoring");
 
   // ─── Filter & Navigation State ─────────────────────────────────────────────
@@ -121,6 +133,27 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
       setActiveFolderMeta(null);
     }
   }, [activeSmartBucket, activeFolderPath, rootPath]);
+
+  // Compute whether active folder is a leaf node (no subfolders)
+  const activeFolderNode = useMemo(() => {
+    if (!activeFolderPath) return null;
+    const findNode = (nodes: MediaFolderNode[]): MediaFolderNode | null => {
+      for (const n of nodes) {
+        if (n.path.toLowerCase() === activeFolderPath.toLowerCase()) return n;
+        if (n.subfolders && n.subfolders.length > 0) {
+          const found = findNode(n.subfolders);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    return findNode(folders);
+  }, [folders, activeFolderPath]);
+
+  const isCurrentFolderLeaf = useMemo(() => {
+    if (!activeFolderNode) return true;
+    return !activeFolderNode.subfolders || activeFolderNode.subfolders.length === 0;
+  }, [activeFolderNode]);
 
   // Sync onlyCensored across tabs and Settings
   useEffect(() => {
@@ -174,7 +207,32 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
   const [folderToRename, setFolderToRename] = useState<{ path: string; currentName: string } | null>(null);
   const [renameInput, setRenameInput] = useState("");
 
-  const [previewItem, setPreviewItem] = useState<FeedMediaItem | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem("rv_clip_feed_favorites");
+      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+
+  const handleToggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   // ─── Load Data ─────────────────────────────────────────────────────────────
   const loadData = useCallback(async (force = false) => {
@@ -480,9 +538,14 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
     e.dataTransfer.effectAllowed = "move";
   }, []);
 
-  // Stable preview callback
-  const handlePreviewItem = useCallback((item: OrganizerMediaItem) => {
-    setPreviewItem({
+  // ─── Lightbox Navigation Handlers ──────────────────────────────────────────
+  const previewItem = useMemo<FeedMediaItem | null>(() => {
+    if (previewIndex === null || previewIndex < 0 || previewIndex >= filteredItems.length) {
+      return null;
+    }
+    const item = filteredItems[previewIndex];
+    if (!item) return null;
+    return {
       id: item.id,
       title: item.title,
       mediaType: item.type === "video" ? "video" : item.type === "gif" ? "gif" : "image",
@@ -492,7 +555,66 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
       aspectRatio: item.aspectRatio || (item.width && item.height ? item.width / item.height : 1),
       sizeSpan: "small",
       tags: item.tags || [],
+    };
+  }, [previewIndex, filteredItems]);
+
+  const handlePreviewItem = useCallback((item: OrganizerMediaItem) => {
+    const idx = filteredItems.findIndex((i) => i.id === item.id);
+    setPreviewIndex(idx !== -1 ? idx : 0);
+  }, [filteredItems]);
+
+  const handlePrevPreviewItem = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    setPreviewIndex((prev) => {
+      if (prev === null || prev <= 0) return filteredItems.length - 1;
+      return prev - 1;
     });
+  }, [filteredItems.length]);
+
+  const handleNextPreviewItem = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    setPreviewIndex((prev) => {
+      if (prev === null || prev >= filteredItems.length - 1) return 0;
+      return prev + 1;
+    });
+  }, [filteredItems.length]);
+
+  const handleLightboxDelete = useCallback(async (item: FeedMediaItem) => {
+    if (!confirm(`Delete "${item.title}"?`)) return;
+    try {
+      await deleteMedia({ rootPath, mediaRelativePath: item.mediaPath });
+      showToast({
+        type: "success",
+        title: "File Deleted",
+        message: `Deleted "${item.title}".`,
+      });
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+      await loadData(true);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Delete Failed",
+        message: err instanceof Error ? err.message : "Failed to delete file.",
+      });
+    }
+  }, [rootPath, showToast, loadData]);
+
+  const handleCopyPath = useCallback((path: string) => {
+    navigator.clipboard.writeText(path);
+    showToast({
+      type: "info",
+      title: "Path Copied",
+      message: path,
+    });
+  }, [showToast]);
+
+  const handleSelectTagFromLightbox = useCallback((tag: string) => {
+    setSearchQuery(tag);
+    setPreviewIndex(null);
   }, []);
 
   const handleConfirmMoveToProject = async (targetProjectPath: string, targetFolder?: string) => {
@@ -808,6 +930,8 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         folderPath: activeFolderPath,
         description: meta.description,
         sources: meta.sources,
+        attributes: meta.attributes,
+        enabledGroups: meta.enabledGroups,
       });
 
       setActiveFolderMeta(res.metadata);
@@ -816,11 +940,15 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
       const updateNodeMeta = (nodes: MediaFolderNode[]): MediaFolderNode[] =>
         nodes.map((node) => {
           if (node.path.toLowerCase() === activeFolderPath.toLowerCase()) {
+            const hasAttrs = meta.attributes && Object.keys(meta.attributes).length > 0;
+            const hasGroups = meta.enabledGroups && meta.enabledGroups.length > 0;
             return {
               ...node,
-              hasMetadata: !!meta.description.trim() || meta.sources.length > 0,
+              hasMetadata: !!meta.description.trim() || meta.sources.length > 0 || !!hasAttrs || !!hasGroups,
               description: meta.description,
               sourcesCount: meta.sources.length,
+              attributes: meta.attributes,
+              enabledGroups: meta.enabledGroups,
             };
           }
           return {
@@ -834,7 +962,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
       showToast({
         type: "success",
         title: "Folder Details Saved",
-        message: "Folder notes and source links updated successfully.",
+        message: "Folder attributes, description, and source links updated successfully.",
       });
     } catch (err) {
       showToast({
@@ -903,6 +1031,16 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="primary"
+            onClick={() => setMediaImportModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs font-bold"
+          >
+            <Upload size={14} />
+            <span>Import Media</span>
+          </Button>
+
+          <Button
+            size="sm"
             variant="secondary"
             onClick={() => setPinterestModalOpen(true)}
             className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
@@ -924,7 +1062,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
           <Button
             size="sm"
             variant="ghost"
-            title="Remove empty folders and clean up metadata"
+            title="Remove empty folders and clean up unused tags"
             onClick={handleCleanOrphans}
             className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-amber-300"
           >
@@ -1045,6 +1183,7 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
               folderPath={activeFolderPath}
               folderName={activeFolderPath.split("/").pop() || activeFolderPath}
               metadata={activeFolderMeta}
+              libraryConfig={libraryConfig}
               onEdit={() => setIsFolderMetaModalOpen(true)}
             />
           )}
@@ -1347,23 +1486,37 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
       </Dialog>
 
       {/* ── Lightbox Preview ─────────────────────────────────────────────────── */}
-      {previewItem && (
+      {previewItem && previewIndex !== null && (
         <MediaLightbox
           item={previewItem}
-          itemIndex={0}
-          totalItems={1}
-          isFavorite={false}
-          playbackRate={1}
+          itemIndex={previewIndex}
+          totalItems={filteredItems.length}
+          isFavorite={favorites.has(previewItem.id)}
+          playbackRate={playbackRate}
           rootPath={rootPath}
-          onClose={() => setPreviewItem(null)}
-          onPrev={() => {}}
-          onNext={() => {}}
-          onToggleFavorite={() => {}}
-          onCopyPath={(p) => navigator.clipboard.writeText(p)}
-          onOpenPalette={() => {}}
-          onDeleteRequest={() => {}}
-          onSelectTag={() => {}}
-          onSetPlaybackRate={() => {}}
+          onClose={() => setPreviewIndex(null)}
+          onPrev={handlePrevPreviewItem}
+          onNext={handleNextPreviewItem}
+          onToggleFavorite={handleToggleFavorite}
+          onCopyPath={handleCopyPath}
+          onOpenPalette={(item) => setPaletteModalItem(item)}
+          onDeleteRequest={handleLightboxDelete}
+          onSelectTag={handleSelectTagFromLightbox}
+          onSetPlaybackRate={setPlaybackRate}
+        />
+      )}
+
+      {/* ── Palette Viewer Modal ────────────────────────────────────────────── */}
+      {paletteModalItem && (
+        <PaletteViewerModal
+          imageSrc={
+            paletteModalItem.mediaType === "image" || paletteModalItem.mediaType === "gif"
+              ? paletteModalItem.mediaUrl
+              : paletteModalItem.thumbnailUrl
+          }
+          imageTitle={paletteModalItem.title}
+          onClose={() => setPaletteModalItem(null)}
+          onDeleteMedia={() => handleLightboxDelete(paletteModalItem)}
         />
       )}
 
@@ -1377,13 +1530,39 @@ export function MediaOrganizer({ rootPath }: MediaOrganizerProps) {
         }}
       />
 
-      {/* ── Folder Notes & Sources Modal ──────────────────────────────────────── */}
+      {/* ── Direct Media Asset Import Modal ─────────────────────────────────── */}
+      {mediaImportModalOpen && (
+        <Dialog
+          open={mediaImportModalOpen}
+          onClose={() => setMediaImportModalOpen(false)}
+          title="Import Media to Vault"
+          maxWidth="950px"
+        >
+          <Suspense fallback={<div className="p-8 text-center text-xs font-mono text-[var(--text-tertiary)]">Loading import modal...</div>}>
+            <VideoImport
+              rootPath={rootPath}
+              libraryConfig={resolvedConfig}
+              initialImportType="media"
+              initialTargetFolder={activeSmartBucket === null && activeFolderPath ? activeFolderPath : ""}
+              onImportSuccess={() => {
+                setMediaImportModalOpen(false);
+                loadData(true);
+              }}
+              onBack={() => setMediaImportModalOpen(false)}
+            />
+          </Suspense>
+        </Dialog>
+      )}
+
+      {/* ── Folder Attributes, Notes & Sources Modal ──────────────────────── */}
       {activeFolderPath && (
         <FolderMetaModal
           isOpen={isFolderMetaModalOpen}
           onClose={() => setIsFolderMetaModalOpen(false)}
           folderPath={activeFolderPath}
           folderName={activeFolderPath.split("/").pop() || activeFolderPath}
+          isLeaf={isCurrentFolderLeaf}
+          libraryConfig={resolvedConfig}
           initialMetadata={activeFolderMeta}
           onSave={handleSaveFolderMeta}
         />

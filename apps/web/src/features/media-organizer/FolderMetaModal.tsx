@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Dialog } from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { Badge } from "../../components/ui/Badge";
 import {
   Folder,
   FileText,
@@ -10,15 +11,51 @@ import {
   Trash2,
   ExternalLink,
   Loader2,
-  Info,
+  Sliders,
+  Tag,
+  Lock,
+  Sparkles,
+  User,
+  Trees,
+  Sword,
+  Camera,
+  Box,
+  Shield,
+  Flame,
+  Power,
+  Package,
+  FolderTree,
 } from "lucide-react";
-import type { FolderMetadata, FolderSource } from "@reference-vault/shared";
+import type { FolderMetadata, FolderSource, LibraryConfig, LibraryConfigField, AttributeGroup } from "@reference-vault/shared";
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
+  User: User,
+  Trees: Trees,
+  Sword: Sword,
+  Camera: Camera,
+  Box: Box,
+  Shield: Shield,
+  Flame: Flame,
+  Tag: Tag,
+  FolderTree: FolderTree,
+  Sliders: Sliders,
+  Sparkles: Sparkles,
+};
+
+function getGroupIcon(iconName?: string) {
+  if (iconName && ICON_MAP[iconName]) {
+    return ICON_MAP[iconName];
+  }
+  return Package;
+}
 
 interface FolderMetaModalProps {
   isOpen: boolean;
   onClose: () => void;
   folderPath: string;
   folderName: string;
+  isLeaf?: boolean;
+  libraryConfig?: LibraryConfig;
   initialMetadata?: FolderMetadata | null;
   onSave: (metadata: FolderMetadata) => Promise<void>;
 }
@@ -28,25 +65,97 @@ export function FolderMetaModal({
   onClose,
   folderPath,
   folderName,
+  isLeaf = true,
+  libraryConfig,
   initialMetadata,
   onSave,
 }: FolderMetaModalProps) {
   const [description, setDescription] = useState("");
   const [sources, setSources] = useState<FolderSource[]>([]);
+  const [attributes, setAttributes] = useState<Record<string, string | string[]>>({});
+  const [enabledGroups, setEnabledGroups] = useState<string[]>([]);
   const [newTitle, setNewTitle] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const groups = useMemo(() => libraryConfig?.groups || [], [libraryConfig?.groups]);
+
+  const folderFields = useMemo(() => {
+    return libraryConfig?.fields.filter((f) => f.type === "folder") || [];
+  }, [libraryConfig]);
+
   useEffect(() => {
     if (isOpen) {
       setDescription(initialMetadata?.description || "");
       setSources(initialMetadata?.sources || []);
+      setAttributes(initialMetadata?.attributes || {});
+      setEnabledGroups(initialMetadata?.enabledGroups || []);
       setNewTitle("");
       setNewUrl("");
       setError(null);
     }
   }, [isOpen, initialMetadata]);
+
+  // Group status helper
+  const isGroupActiveOnFolder = (groupId: string): boolean => {
+    if (enabledGroups.length === 0) {
+      // Default: active if globally enabled
+      const g = groups.find((grp) => grp.id === groupId);
+      return g ? g.enabled !== false : true;
+    }
+    return enabledGroups.includes(groupId);
+  };
+
+  const handleToggleGroupActive = (groupId: string) => {
+    const activeNow = isGroupActiveOnFolder(groupId);
+    if (enabledGroups.length === 0) {
+      // Initialize enabledGroups with all currently active groups minus the toggled one
+      const currentlyActive = groups
+        .filter((g) => g.enabled !== false)
+        .map((g) => g.id);
+      if (activeNow) {
+        setEnabledGroups(currentlyActive.filter((id) => id !== groupId));
+      } else {
+        setEnabledGroups([...currentlyActive, groupId]);
+      }
+    } else {
+      if (activeNow) {
+        setEnabledGroups((prev) => prev.filter((id) => id !== groupId));
+      } else {
+        setEnabledGroups((prev) => [...prev, groupId]);
+      }
+    }
+  };
+
+  const handleToggleMultiAttribute = (fieldName: string, value: string) => {
+    setAttributes((prev) => {
+      const current = prev[fieldName];
+      const arr = Array.isArray(current) ? [...current] : typeof current === "string" && current ? [current] : [];
+      const index = arr.indexOf(value);
+      if (index >= 0) {
+        arr.splice(index, 1);
+      } else {
+        arr.push(value);
+      }
+      return {
+        ...prev,
+        [fieldName]: arr,
+      };
+    });
+  };
+
+  const handleSetSingleAttribute = (fieldName: string, value: string) => {
+    setAttributes((prev) => {
+      const next = { ...prev };
+      if (!value) {
+        delete next[fieldName];
+      } else {
+        next[fieldName] = value;
+      }
+      return next;
+    });
+  };
 
   const handleAddSource = () => {
     if (!newTitle.trim() && !newUrl.trim()) return;
@@ -104,9 +213,21 @@ export function FolderMetaModal({
         });
       }
 
+      // Filter attributes so empty arrays or empty strings are cleaned up
+      const cleanedAttrs: Record<string, string | string[]> = {};
+      Object.entries(attributes).forEach(([key, val]) => {
+        if (Array.isArray(val)) {
+          if (val.length > 0) cleanedAttrs[key] = val;
+        } else if (typeof val === "string" && val.trim()) {
+          cleanedAttrs[key] = val.trim();
+        }
+      });
+
       await onSave({
         description: description.trim(),
         sources: finalSources,
+        attributes: cleanedAttrs,
+        enabledGroups: enabledGroups.length > 0 ? enabledGroups : undefined,
       });
       onClose();
     } catch (err: any) {
@@ -116,22 +237,278 @@ export function FolderMetaModal({
     }
   };
 
+  // Group fields
+  const { groupedFields, ungroupedFields } = useMemo(() => {
+    const map: Record<string, LibraryConfigField[]> = {};
+    const ungrouped: LibraryConfigField[] = [];
+
+    folderFields.forEach((field) => {
+      if (field.group) {
+        const matchingGroup = groups.find(
+          (g) => g.id === field.group || g.name.toLowerCase() === field.group?.toLowerCase()
+        );
+        const groupKey = matchingGroup ? matchingGroup.id : field.group;
+        if (!map[groupKey]) {
+          map[groupKey] = [];
+        }
+        map[groupKey].push(field);
+      } else {
+        ungrouped.push(field);
+      }
+    });
+
+    return { groupedFields: map, ungroupedFields: ungrouped };
+  }, [folderFields, groups]);
+
+  const renderFieldInput = (field: LibraryConfigField) => {
+    const isLeafRestricted = field.leafOnly && !isLeaf;
+    const selectedVal = attributes[field.name];
+
+    return (
+      <div
+        key={field.name}
+        className={`space-y-2 p-3 rounded-xl transition-all ${
+          isLeafRestricted
+            ? "bg-white/[0.01] border border-dashed border-white/10 opacity-60"
+            : "bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] hover:border-[var(--border-hover)]"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 pb-1 border-b border-white/5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs font-bold text-white tracking-wide uppercase">
+              {field.name}
+            </span>
+            <span className="text-[9px] font-mono text-[var(--text-ghost)] uppercase">
+              • {field.isMulti ? "Multi-Select" : "Single Choice"}
+            </span>
+          </div>
+
+          {field.leafOnly ? (
+            <span
+              className={`text-[9px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 font-medium ${
+                isLeaf
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+              }`}
+            >
+              {isLeafRestricted && <Lock size={9} />}
+              <span>🌿 Leaf Only</span>
+            </span>
+          ) : (
+            <span className="text-[9px] font-mono text-[var(--text-ghost)] px-2 py-0.5 rounded-full bg-white/5 border border-white/5">
+              📁 All Folders
+            </span>
+          )}
+        </div>
+
+        {isLeafRestricted ? (
+          <p className="text-[10px] text-amber-300/80 font-mono italic py-1">
+            This category is configured for subfolders that directly hold images and videos.
+          </p>
+        ) : field.isMulti ? (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {field.values.map((val) => {
+              const isSelected =
+                Array.isArray(selectedVal) && selectedVal.includes(val);
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => handleToggleMultiAttribute(field.name, val)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all cursor-pointer ${
+                    isSelected
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400 font-bold shadow-xs scale-[1.02]"
+                      : "bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-white hover:bg-[var(--surface-4)]"
+                  }`}
+                >
+                  {val} {isSelected && "✓"}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="pt-0.5">
+            <select
+              value={(selectedVal as string) || ""}
+              onChange={(e) => handleSetSingleAttribute(field.name, e.target.value)}
+              className="rv-input w-full text-xs font-mono bg-[var(--surface-3)] py-1.5"
+            >
+              <option value="">Select {field.name}…</option>
+              {field.values.map((val) => (
+                <option key={val} value={val} className="bg-[var(--surface-3)] text-white">
+                  {val}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <Dialog
       open={isOpen}
       onClose={onClose}
-      title={`Folder Notes & Sources: ${folderName}`}
-      maxWidth="580px"
+      title={`Folder Details: ${folderName}`}
+      maxWidth="650px"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Folder Path Subtitle */}
-        <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] -mt-2">
-          <Folder size={13} className="text-amber-400 shrink-0" />
-          <span className="font-mono">{folderPath}</span>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Folder Path Subtitle & Item Status */}
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-tertiary)] -mt-2 pb-2 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Folder size={13} className="text-amber-400 shrink-0" />
+            <span className="font-mono truncate">{folderPath}</span>
+          </div>
+          <Badge
+            variant="default"
+            className={`text-[10px] font-mono shrink-0 ${
+              isLeaf
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                : "bg-cyan-500/10 text-cyan-300 border-cyan-500/20"
+            }`}
+          >
+            {isLeaf ? "🌿 Media Folder (Direct items)" : "📁 Folder Group (Subfolders)"}
+          </Badge>
+        </div>
+
+        {/* ── Custom Folder Details & Groups Section ──────────────────────── */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-emerald-400 font-bold">
+              <Tag size={12} className="text-emerald-400" />
+              Custom Folder Details & Properties {folderFields.length > 0 && `(${folderFields.length})`}
+            </label>
+            {folderFields.length > 0 && isLeaf && (
+              <span className="text-[10px] font-mono text-[var(--text-ghost)]">
+                Structured reference tags
+              </span>
+            )}
+          </div>
+
+          {/* Attribute Group Activation Pills */}
+          {groups.length > 0 && (
+            <div className="space-y-1.5 p-2.5 rounded-xl bg-white/[0.02] border border-white/10">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase text-white/50">
+                  Active Category Groups in this Folder:
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {groups.map((grp) => {
+                  const Icon = getGroupIcon(grp.icon);
+                  const isActive = isGroupActiveOnFolder(grp.id);
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      onClick={() => handleToggleGroupActive(grp.id)}
+                      className={`px-2.5 py-1 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer border ${
+                        isActive
+                          ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold shadow-xs"
+                          : "bg-white/[0.03] border-white/10 text-white/50 hover:text-white hover:bg-white/[0.08]"
+                      }`}
+                      title={isActive ? `Disable ${grp.name} for this folder` : `Enable ${grp.name} for this folder`}
+                    >
+                      <Icon size={12} className={isActive ? "text-emerald-400" : "text-white/40"} />
+                      <span>{grp.name}</span>
+                      <span className="text-[10px]">{isActive ? "✓" : "+"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {folderFields.length === 0 ? (
+            <div className="p-3 rounded-xl border border-dashed border-white/10 bg-white/[0.02] text-[11px] text-[var(--text-tertiary)] flex items-center gap-2">
+              <Sparkles size={13} className="text-amber-400/70 shrink-0" />
+              <span>
+                No folder-level categories configured yet. You can create attributes (e.g. <em>Body Type</em>, <em>Pose Type</em>, <em>Height</em>) in <strong>Settings → Custom Categories</strong>.
+              </span>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Render grouped sections */}
+              {groups.map((group) => {
+                const Icon = getGroupIcon(group.icon);
+                const fields = groupedFields[group.id] || [];
+                const isActive = isGroupActiveOnFolder(group.id);
+
+                if (!isActive) {
+                  return (
+                    <div
+                      key={group.id}
+                      className="p-2.5 rounded-xl border border-dashed border-white/10 bg-white/[0.01] flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 text-xs text-white/40">
+                        <Icon size={14} />
+                        <span className="font-semibold">{group.name}</span>
+                        <span className="text-[10px] font-mono">({fields.length} attributes deactivated)</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleGroupActive(group.id)}
+                        className="text-[11px] font-mono text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      >
+                        + Enable for this folder
+                      </button>
+                    </div>
+                  );
+                }
+
+                if (fields.length === 0) return null;
+
+                return (
+                  <div
+                    key={group.id}
+                    className="space-y-2.5 p-3.5 rounded-2xl bg-[var(--surface-1)] border border-emerald-500/20"
+                  >
+                    <div className="flex items-center justify-between pb-1 border-b border-white/5">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1 rounded-lg bg-emerald-500/10 text-emerald-400">
+                          <Icon size={14} />
+                        </div>
+                        <span className="font-bold text-xs text-white font-mono">{group.name}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleGroupActive(group.id)}
+                        className="text-[10px] font-mono text-white/40 hover:text-red-400 transition-colors cursor-pointer"
+                        title="Deactivate this group for this folder"
+                      >
+                        Disable for folder
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {fields.map((field) => renderFieldInput(field))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Ungrouped Fields Section */}
+              {ungroupedFields.length > 0 && (
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-[var(--surface-1)] border border-[var(--border-default)]">
+                  {groups.length > 0 && (
+                    <div className="pb-1 border-b border-white/5 text-xs font-bold text-white/70 font-mono flex items-center gap-1.5">
+                      <Tag size={12} className="text-amber-400" />
+                      <span>General / Standalone Attributes</span>
+                    </div>
+                  )}
+                  <div className="space-y-2.5">
+                    {ungroupedFields.map((field) => renderFieldInput(field))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Description / Notes Field */}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
           <label className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-semibold">
             <FileText size={12} className="text-[var(--accent)]" />
             Folder Description & Context

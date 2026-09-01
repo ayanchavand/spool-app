@@ -63,7 +63,7 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
       </div>
 
       {/* Feature Cards List */}
-      <div className="grid gap-4 md:grid-cols-1">
+      <div className="grid gap-4 md:grid-cols-2">
         {APP_FEATURES.map((feature) => {
           const isEnabled = isFeatureEnabled(feature.id);
           const Icon = feature.icon;
@@ -184,7 +184,7 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
       <div className="flex items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4 text-xs text-[var(--text-tertiary)]">
         <Sliders className="h-4 w-4 text-[var(--accent)] shrink-0" />
         <p>
-          Preferences are automatically saved to your local browser environment. You can toggle any feature on or off at any time.
+          Your settings are saved automatically on this computer. You can customize which tools appear at any time.
         </p>
       </div>
     </div>

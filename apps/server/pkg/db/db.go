@@ -67,6 +67,7 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		width INTEGER,
 		height INTEGER,
 		framerate TEXT,
+		has_main_video INTEGER DEFAULT 1,
 		mtime_ms INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -100,6 +101,7 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 	// Schema migrations for existing databases
 	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN width INTEGER;")
 	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN height INTEGER;")
+	_, _ = db.Exec("ALTER TABLE videos ADD COLUMN has_main_video INTEGER DEFAULT 1;")
 
 	dbCache[cleanRoot] = db
 	return db, nil

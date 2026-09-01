@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Lock, RotateCw } from "lucide-react";
+import { Lock, RotateCw, Palette, Copy, Check } from "lucide-react";
 import type { CanvasNode, CanvasCrop } from "@reference-vault/shared";
 
 import { buildMediaUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
@@ -16,7 +16,7 @@ export interface CanvasNodeComponentProps {
   onUpdate: (updatedNode: CanvasNode) => void;
   onDelete: (nodeId: string) => void;
   onContextMenu: (e: React.MouseEvent, node: CanvasNode) => void;
-  onDragDelta?: (deltaX: number, deltaY: number) => void;
+  onDragDelta?: (deltaX: number, deltaY: number, e?: React.PointerEvent) => void;
   onDragEnd?: () => void;
   onDoubleClickNode?: (e: React.MouseEvent) => void;
 }
@@ -54,6 +54,7 @@ export function CanvasNodeComponent({
 
   const [isEditingText, setIsEditingText] = useState(false);
   const [textValue, setTextValue] = useState(node.text || "");
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -179,7 +180,7 @@ export function CanvasNodeComponent({
       const deltaY = Math.round((e.clientY - dragStartRef.current.mouseY) / zoom);
 
       if (onDragDelta) {
-        onDragDelta(deltaX, deltaY);
+        onDragDelta(deltaX, deltaY, e);
       } else {
         setLocalPos((prev) => ({
           ...prev,
@@ -607,7 +608,7 @@ export function CanvasNodeComponent({
       )}
 
       {/* Node Content */}
-      {node.loading || (!node.relativePath && node.type !== "text") ? (
+      {node.loading || (!node.relativePath && node.type !== "text" && node.type !== "palette") ? (
         <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/90 border border-amber-500/40 rounded-2xl overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
           {/* Shimmer sweep */}
           <motion.div
@@ -624,6 +625,103 @@ export function CanvasNodeComponent({
             <div className="w-8 h-8 rounded-full border-2 border-amber-400/60 border-t-amber-400 animate-spin" />
             <span className="text-xs font-mono font-bold text-amber-300">Downloading...</span>
             <span className="text-[10px] font-mono text-white/40">Importing from web</span>
+          </div>
+        </div>
+      ) : node.type === "palette" ? (
+        <div
+          className="rv-canvas-palette-card"
+          style={{
+            background: "rgba(15, 17, 24, 0.94)",
+            backdropFilter: "blur(16px)",
+            border: "1px solid rgba(251, 191, 36, 0.35)",
+          }}
+        >
+          <div className="rv-palette-header">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <Palette size={14} className="text-amber-400 shrink-0" />
+              {isEditingText ? (
+                <input
+                  autoFocus
+                  type="text"
+                  className="rv-palette-title-input"
+                  value={textValue}
+                  onChange={(e) => setTextValue(e.target.value)}
+                  onBlur={handleSaveText}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleSaveText();
+                  }}
+                />
+              ) : (
+                <span
+                  className="rv-palette-title truncate"
+                  title="Double click to rename palette"
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onDoubleClickNode?.(e);
+                    if (!node.locked) setIsEditingText(true);
+                  }}
+                >
+                  {textValue || "Color Palette"}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="rv-palette-copy-all-btn"
+              title="Copy all HEX codes to clipboard"
+              onClick={(e) => {
+                e.stopPropagation();
+                const allHex = (node.colors || []).join(", ");
+                navigator.clipboard.writeText(allHex).catch(() => {});
+                setCopiedHex("ALL");
+                setTimeout(() => setCopiedHex(null), 1500);
+              }}
+            >
+              {copiedHex === "ALL" ? (
+                <>
+                  <Check size={11} className="text-emerald-400 stroke-[3]" />
+                  <span className="text-emerald-300">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={11} />
+                  <span>Copy All</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Color Swatch Bars / Grid */}
+          <div className="rv-palette-swatches-grid">
+            {(node.colors || []).map((hex, idx) => {
+              const isCopied = copiedHex === hex;
+              return (
+                <div
+                  key={`${hex}-${idx}`}
+                  className="rv-palette-swatch-cell"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigator.clipboard.writeText(hex).catch(() => {});
+                    setCopiedHex(hex);
+                    setTimeout(() => setCopiedHex(null), 1200);
+                  }}
+                  title={`Click to copy ${hex}`}
+                >
+                  <div
+                    className="rv-palette-swatch-fill"
+                    style={{ backgroundColor: hex }}
+                  >
+                    {isCopied && (
+                      <div className="rv-swatch-copied-badge">
+                        <Check size={12} className="stroke-[3] text-white drop-shadow" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="rv-palette-swatch-hex">{hex}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : node.type === "text" ? (

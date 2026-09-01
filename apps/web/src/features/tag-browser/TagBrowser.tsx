@@ -84,7 +84,7 @@ type SearchSuggestion = {
   category: string;
   value: string;
   type: "video-tag" | "clip-tag" | "custom";
-  fieldType?: "video" | "clip";
+  fieldType?: "video" | "clip" | "folder";
 };
 
 const PRESETS_STORAGE_KEY = "reference-vault:tag-browser-presets";
@@ -93,8 +93,8 @@ const PAGE_SIZE = 48;
 const SORT_LABELS: Record<SortOption, string> = {
   "name-asc": "Name (A–Z)",
   "name-desc": "Name (Z–A)",
-  "fields-desc": "Most metadata",
-  "fields-asc": "Least metadata",
+  "fields-desc": "Most tags & details",
+  "fields-asc": "Fewest tags & details",
   "source-video-first": "Main videos first",
   "source-clip-first": "Clips first",
 };
@@ -585,7 +585,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
             {entry.source === "clip" ? "clip" : "main video"}
           </span>
           <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
-            {entry.clip.metadata ? Object.keys(entry.clip.metadata).length : 0} fields
+            {entry.clip.metadata ? Object.keys(entry.clip.metadata).length : 0} details
           </span>
         </div>
 

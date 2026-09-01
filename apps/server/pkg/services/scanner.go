@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bufio"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,8 @@ import (
 	"reference-vault/server/pkg/models"
 )
 
+var uniquePathSuffixRe = regexp.MustCompile(`^(.*)_(\d+)$`)
+
 func toForwardSlash(p string) string {
 	return filepath.ToSlash(p)
 }
@@ -40,8 +43,11 @@ func CopyFile(src, dst string) error {
 	}
 	defer out.Close()
 
-	_, err = io.Copy(out, in)
-	return err
+	bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
+	if _, err = io.Copy(bufWriter, in); err != nil {
+		return err
+	}
+	return bufWriter.Flush()
 }
 
 func GetUniqueDestPath(destDir, filename, srcPath string) string {
@@ -59,8 +65,7 @@ func GetUniqueDestPath(destDir, filename, srcPath string) string {
 	prefix := base
 	startNum := 1
 
-	re := regexp.MustCompile(`^(.*)_(\d+)$`)
-	matches := re.FindStringSubmatch(base)
+	matches := uniquePathSuffixRe.FindStringSubmatch(base)
 	if len(matches) == 3 {
 		prefix = matches[1]
 		if num, err := strconv.Atoi(matches[2]); err == nil {
@@ -263,10 +268,14 @@ func SyncVaultCache(libraryRoot string) error {
 			var metadataJSON *string
 			var clipsMetadataPath *string
 			var clipsMetadataJSON *string
+			hasMainMP4 := 0
 
 			for _, entry := range v.entries {
 				name := entry.Name()
 				if !entry.IsDir() {
+					if strings.ToLower(name) == "main.mp4" {
+						hasMainMP4 = 1
+					}
 					if name == "thumbnail.jpg" {
 						str := toForwardSlash(filepath.Join(v.videoRelPath, "thumbnail.jpg"))
 						thumbnailPath = &str
@@ -294,8 +303,8 @@ func SyncVaultCache(libraryRoot string) error {
 			_, err = tx.Exec(`
 				INSERT INTO videos (
 					relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json,
-					clips_metadata_path, clips_metadata_json, width, height, framerate, mtime_ms, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					clips_metadata_path, clips_metadata_json, width, height, framerate, has_main_video, mtime_ms, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(relative_path) DO UPDATE SET
 					main_video_path = excluded.main_video_path,
 					thumbnail_path = excluded.thumbnail_path,
@@ -306,18 +315,19 @@ func SyncVaultCache(libraryRoot string) error {
 					width = excluded.width,
 					height = excluded.height,
 					framerate = excluded.framerate,
+					has_main_video = excluded.has_main_video,
 					mtime_ms = excluded.mtime_ms,
 					updated_at = excluded.updated_at
 			`, v.videoRelPath, mainVideoPath, thumbnailPath, metadataPath, metadataJSON,
-				clipsMetadataPath, clipsMetadataJSON, probe.Width, probe.Height, probe.Framerate, v.mtimeMs, now)
+				clipsMetadataPath, clipsMetadataJSON, probe.Width, probe.Height, probe.Framerate, hasMainMP4, v.mtimeMs, now)
 
 			if err != nil {
 				fmt.Printf("Error inserting video into sqlite: %v\n", err)
 			}
-		}
 
-		// Always scan clips inside video directory so SQLite cache stays updated
-		scanClipsForVideo(tx, libraryRoot, v.dirPath, v.videoRelPath)
+			// Only scan clips inside video directory when video has changed
+			scanClipsForVideo(tx, libraryRoot, v.dirPath, v.videoRelPath)
+		}
 	}
 
 	// Clean up stale or non-video/non-gif clips in DB
@@ -546,7 +556,7 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 
 	// 2. Fetch all videos in 1 bulk query
 	rows, err := database.Query(`
-		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path
+		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path, COALESCE(has_main_video, 1)
 		FROM videos
 		ORDER BY relative_path ASC
 	`)
@@ -560,8 +570,9 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 	for rows.Next() {
 		var v models.ScannedVideo
 		var thumb, metaP, metaJ, clipsP sql.NullString
+		var hasMainVid int
 
-		if err := rows.Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP); err != nil {
+		if err := rows.Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP, &hasMainVid); err != nil {
 			continue
 		}
 
@@ -588,11 +599,7 @@ func GetCachedVideos(libraryRoot string) ([]models.ScannedVideo, error) {
 			v.Clips = []models.ScannedClip{}
 		}
 
-		if _, err := os.Stat(filepath.Join(libraryRoot, v.MainVideoPath)); err == nil {
-			v.HasMainVideo = true
-		} else {
-			v.HasMainVideo = false
-		}
+		v.HasMainVideo = hasMainVid == 1
 
 		result = append(result, v)
 	}
@@ -676,7 +683,8 @@ func SyncMediaCache(libraryRoot string) error {
 			return nil
 		}
 
-		if IsCensoredFile(path) {
+		isCensored := IsCensoredFile(path)
+		if isCensored {
 			PurgeCensoredSidecar(path)
 		}
 
@@ -695,10 +703,7 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 
 		var tags []string
-		if IsCensoredFile(path) {
-			// Auto-purge any legacy redundant sidecar for this censored copy
-			PurgeCensoredSidecar(path)
-
+		if isCensored {
 			// Inherit tags from parent original sidecar or folder structure
 			sidecarMeta, err := ReadSidecar(path)
 			if err == nil && sidecarMeta != nil {
@@ -808,7 +813,6 @@ func GetCachedMediaItems(libraryRoot string) ([]models.ScannedMediaItem, error) 
 	}
 
 	// Shuffle
-	rand.Seed(time.Now().UnixNano())
 	rand.Shuffle(len(items), func(i, j int) {
 		items[i], items[j] = items[j], items[i]
 	})
@@ -825,12 +829,13 @@ func GetSingleCachedVideo(libraryRoot, videoRelPath string) (*models.ScannedVide
 
 	var v models.ScannedVideo
 	var thumb, metaP, metaJ, clipsP sql.NullString
+	var hasMainVid int
 
 	err = database.QueryRow(`
-		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path 
+		SELECT relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json, clips_metadata_path, COALESCE(has_main_video, 1)
 		FROM videos 
 		WHERE relative_path = ?
-	`, videoRelPath).Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP)
+	`, videoRelPath).Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP, &hasMainVid)
 	
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -887,12 +892,7 @@ func GetSingleCachedVideo(libraryRoot, videoRelPath string) (*models.ScannedVide
 		clips = []models.ScannedClip{}
 	}
 	v.Clips = clips
-
-	if _, err := os.Stat(filepath.Join(libraryRoot, v.MainVideoPath)); err == nil {
-		v.HasMainVideo = true
-	} else {
-		v.HasMainVideo = false
-	}
+	v.HasMainVideo = hasMainVid == 1
 
 	return &v, nil
 }

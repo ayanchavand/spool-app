@@ -244,17 +244,30 @@ export interface CaptureFrameResponse {
   savedPath: string;
 }
 
-// ─── Library Configuration Types ──────────────────────────────────────────────
+export type LibraryConfigFieldType = "video" | "clip" | "folder";
+
+export interface AttributeGroup {
+  id: string;
+  name: string;
+  description?: string;
+  targetType?: LibraryConfigFieldType | "all";
+  icon?: string;
+  enabled?: boolean;
+}
 
 export interface LibraryConfigField {
   name: string;
-  type: "video" | "clip";
+  type: LibraryConfigFieldType;
   isMulti: boolean;
   values: string[];
+  leafOnly?: boolean;
+  group?: string;
+  enabled?: boolean;
 }
 
 export interface LibraryConfig {
   fields: LibraryConfigField[];
+  groups?: AttributeGroup[];
 }
 
 export interface GetLibraryConfigRequest {
@@ -370,7 +383,7 @@ export interface GetLibraryStatsResponse {
 
 // ─── PureRef Canvas / Moodboard Types ─────────────────────────────────────────
 
-export type CanvasNodeType = "image" | "video" | "text";
+export type CanvasNodeType = "image" | "video" | "text" | "palette";
 
 export interface CanvasGroup {
   id: string;
@@ -394,8 +407,10 @@ export interface CanvasNode {
   type: CanvasNodeType;
   /** Relative path in the Reference Library (for media/video nodes) */
   relativePath?: string;
-  /** Content for text note nodes */
+  /** Content for text note nodes or title for palette nodes */
   text?: string;
+  /** Color swatches array (hex strings) for palette nodes */
+  colors?: string[];
   /** X position on infinite canvas */
   x: number;
   /** Y position on infinite canvas */
@@ -807,6 +822,8 @@ export interface FolderSource {
 export interface FolderMetadata {
   description: string;
   sources: FolderSource[];
+  attributes?: Record<string, string | string[]>;
+  enabledGroups?: string[];
   updatedAtMs?: number;
 }
 
@@ -820,6 +837,9 @@ export interface MediaFolderNode {
   hasMetadata?: boolean;
   description?: string;
   sourcesCount?: number;
+  attributes?: Record<string, string | string[]>;
+  enabledGroups?: string[];
+  isLeaf?: boolean;
 }
 
 export interface GetMediaFoldersResponse {
@@ -840,6 +860,8 @@ export interface UpdateFolderMetaRequest {
   folderPath: string;
   description: string;
   sources: FolderSource[];
+  attributes?: Record<string, string | string[]>;
+  enabledGroups?: string[];
 }
 
 export interface UpdateFolderMetaResponse {

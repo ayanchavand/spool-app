@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Link,
   DownloadCloud,
@@ -17,6 +17,19 @@ import {
 import { Button, Input, TagInput, Badge, Card, useToast } from "../../components/ui";
 import { useVaultNavigate } from "../../lib/router";
 import { usePinterestImport } from "./usePinterestImport";
+import { getMediaFolders } from "../../lib/api";
+import type { MediaFolderNode } from "@reference-vault/shared";
+
+function flattenFolders(nodes: MediaFolderNode[]): string[] {
+  const result: string[] = [];
+  for (const node of nodes) {
+    if (node.path) result.push(node.path);
+    if (node.subfolders && node.subfolders.length > 0) {
+      result.push(...flattenFolders(node.subfolders));
+    }
+  }
+  return result;
+}
 
 export interface PinterestImportTabProps {
   rootPath: string;
@@ -27,6 +40,16 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
   const navigate = useVaultNavigate();
   const { showToast } = useToast();
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [existingFolders, setExistingFolders] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!rootPath) return;
+    getMediaFolders(rootPath)
+      .then((res) => {
+        setExistingFolders(flattenFolders(res.folders || []));
+      })
+      .catch(() => {});
+  }, [rootPath]);
 
   const {
     url,
@@ -340,8 +363,14 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
                 <Input
                   value={targetFolder}
                   onChange={(e) => setTargetFolder(e.target.value)}
-                  placeholder="e.g. cyberpunk-armor"
+                  placeholder="e.g. cyberpunk-armor (or choose existing folder)"
+                  list="pinterest-tab-folder-list"
                 />
+                <datalist id="pinterest-tab-folder-list">
+                  {existingFolders.map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
               </div>
             </div>
 
@@ -360,7 +389,7 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
                 <LayoutGrid size={20} style={{ color: "var(--accent)" }} />
                 <div>
                   <div style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                    Auto-generate PureRef Canvas Moodboard
+                    Auto-generate Canvas Moodboard
                   </div>
                   <div style={{ fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
                     Creates a new moodboard board with all pins laid out in an infinite masonry grid
@@ -652,8 +681,8 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
               Board Successfully Imported!
             </h2>
             <p style={{ fontSize: "var(--text-body)", color: "var(--text-secondary)", margin: 0 }}>
-              Downloaded <strong>{progress?.downloadedCount}</strong> images with sidecar metadata into{" "}
-              <code>refvault_media/images/{progress?.targetFolder}</code>
+              Downloaded <strong>{progress?.downloadedCount}</strong> images with reference details into{" "}
+              <strong>{progress?.targetFolder}</strong>
             </p>
           </div>
 
@@ -664,7 +693,7 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
                 onClick={() => navigate({ view: "CANVAS", boardId: progress.createdCanvasBoardId })}
               >
                 <LayoutGrid size={16} />
-                Open PureRef Canvas Board
+                Open Canvas Moodboard
               </Button>
             )}
 

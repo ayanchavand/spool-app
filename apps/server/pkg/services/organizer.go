@@ -147,13 +147,16 @@ func scanFolderNode(mBase, currentAbsPath, mediaType, relPathFromMBase string) (
 
 	node.FileCount += directFileCount
 	node.TotalSizeBytes += directSizeBytes
+	node.IsLeaf = len(node.Subfolders) == 0
 
 	// Read folder metadata if present
 	if meta, err := readFolderMetaFromDisk(currentAbsPath); err == nil && meta != nil {
-		if strings.TrimSpace(meta.Description) != "" || len(meta.Sources) > 0 {
+		if strings.TrimSpace(meta.Description) != "" || len(meta.Sources) > 0 || len(meta.Attributes) > 0 || len(meta.EnabledGroups) > 0 {
 			node.HasMetadata = true
 			node.Description = meta.Description
 			node.SourcesCount = len(meta.Sources)
+			node.Attributes = meta.Attributes
+			node.EnabledGroups = meta.EnabledGroups
 		}
 	}
 
@@ -178,8 +181,10 @@ func readFolderMetaFromDisk(folderAbsPath string) (*models.FolderMetadata, error
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &models.FolderMetadata{
-				Description: "",
-				Sources:     make([]models.FolderSource, 0),
+				Description:   "",
+				Sources:       make([]models.FolderSource, 0),
+				Attributes:    make(map[string]interface{}),
+				EnabledGroups: make([]string, 0),
 			}, nil
 		}
 		return nil, err
@@ -188,17 +193,25 @@ func readFolderMetaFromDisk(folderAbsPath string) (*models.FolderMetadata, error
 	var meta models.FolderMetadata
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return &models.FolderMetadata{
-			Description: "",
-			Sources:     make([]models.FolderSource, 0),
+			Description:   "",
+			Sources:       make([]models.FolderSource, 0),
+			Attributes:    make(map[string]interface{}),
+			EnabledGroups: make([]string, 0),
 		}, nil
 	}
 	if meta.Sources == nil {
 		meta.Sources = make([]models.FolderSource, 0)
 	}
+	if meta.Attributes == nil {
+		meta.Attributes = make(map[string]interface{})
+	}
+	if meta.EnabledGroups == nil {
+		meta.EnabledGroups = make([]string, 0)
+	}
 	return &meta, nil
 }
 
-// ReadFolderMeta retrieves the description and sources for a given folder in refvault_media.
+// ReadFolderMeta retrieves the description, sources, custom attributes, and enabled groups for a given folder in refvault_media.
 func ReadFolderMeta(libraryRoot, relFolderPath string) (*models.FolderMetadata, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 	cleanRel := filepath.Clean(filepath.ToSlash(strings.TrimSpace(relFolderPath)))
@@ -214,7 +227,7 @@ func ReadFolderMeta(libraryRoot, relFolderPath string) (*models.FolderMetadata, 
 	return readFolderMetaFromDisk(targetDir)
 }
 
-// WriteFolderMeta saves the description and sources into .folder_meta.json within the target folder.
+// WriteFolderMeta saves the description, sources, custom attributes, and enabled groups into .folder_meta.json within the target folder.
 func WriteFolderMeta(libraryRoot, relFolderPath string, meta models.FolderMetadata) (*models.FolderMetadata, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 	cleanRel := filepath.Clean(filepath.ToSlash(strings.TrimSpace(relFolderPath)))
@@ -235,6 +248,12 @@ func WriteFolderMeta(libraryRoot, relFolderPath string, meta models.FolderMetada
 
 	if meta.Sources == nil {
 		meta.Sources = make([]models.FolderSource, 0)
+	}
+	if meta.Attributes == nil {
+		meta.Attributes = make(map[string]interface{})
+	}
+	if meta.EnabledGroups == nil {
+		meta.EnabledGroups = make([]string, 0)
 	}
 	meta.UpdatedAtMs = time.Now().UnixMilli()
 

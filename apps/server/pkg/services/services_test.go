@@ -66,9 +66,14 @@ func TestGetAndSaveLibraryConfig(t *testing.T) {
 		t.Errorf("Expected empty default fields, got %d", len(cfg.Fields))
 	}
 
+	enabled := true
 	newCfg := models.LibraryConfig{
+		Groups: []models.AttributeGroup{
+			{ID: "character", Name: "Character Design", Enabled: &enabled},
+		},
 		Fields: []models.LibraryConfigField{
 			{Name: "genre", Type: "video", IsMulti: true, Values: []string{"rock", "pop"}},
+			{Name: "body_type", Type: "folder", IsMulti: true, Values: []string{"Athletic", "Muscular"}, Group: "character"},
 		},
 	}
 	if err := SaveLibraryConfig(tempDir, newCfg); err != nil {
@@ -85,7 +90,7 @@ func TestGetAndSaveLibraryConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed reloading config: %v", err)
 	}
-	if len(loaded.Fields) != 1 || loaded.Fields[0].Name != "genre" {
+	if len(loaded.Fields) != 2 || len(loaded.Groups) != 1 || loaded.Groups[0].Name != "Character Design" {
 		t.Errorf("Unexpected loaded config: %v", loaded)
 	}
 
@@ -97,7 +102,7 @@ func TestGetAndSaveLibraryConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed loading fallback root config: %v", err)
 	}
-	if len(fallbackLoaded.Fields) != 1 || fallbackLoaded.Fields[0].Name != "genre" {
+	if len(fallbackLoaded.Fields) != 2 || fallbackLoaded.Fields[0].Name != "genre" {
 		t.Errorf("Unexpected fallback loaded config: %v", fallbackLoaded)
 	}
 }
@@ -398,5 +403,90 @@ func TestBatchMoveAndRenameUpdatesBoards(t *testing.T) {
 		t.Errorf("Expected node 0 updated back to item1.jpg, got %s", *boardAfterDelete.Nodes[0].RelativePath)
 	}
 }
+
+func TestFolderMetadataWithCustomAttributesAndIsLeaf(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "rv_folder_attrs_*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	mBase := GetMediaBaseDir(tempDir)
+	_ = os.MkdirAll(filepath.Join(mBase, "ethnicity", "asian", "aiko_model"), 0755)
+
+	// Write custom attributes to leaf folder
+	meta := models.FolderMetadata{
+		Description: "Aiko dynamic pose references",
+		Sources: []models.FolderSource{
+			{ID: "s1", Title: "ArtStation", URL: "https://artstation.com"},
+		},
+		Attributes: map[string]interface{}{
+			"Body Type": []interface{}{"Athletic", "Muscular"},
+			"Height":    "175cm",
+			"Pose Type": []interface{}{"Dynamic Action", "Standing"},
+		},
+		EnabledGroups: []string{"character"},
+	}
+
+	savedMeta, err := WriteFolderMeta(tempDir, "ethnicity/asian/aiko_model", meta)
+	if err != nil {
+		t.Fatalf("WriteFolderMeta failed: %v", err)
+	}
+	if savedMeta == nil || len(savedMeta.Attributes) != 3 || len(savedMeta.EnabledGroups) != 1 {
+		t.Fatalf("Expected 3 attributes and 1 enabled group saved, got %v", savedMeta)
+	}
+
+	// Read it back
+	loadedMeta, err := ReadFolderMeta(tempDir, "ethnicity/asian/aiko_model")
+	if err != nil {
+		t.Fatalf("ReadFolderMeta failed: %v", err)
+	}
+	if loadedMeta.Description != "Aiko dynamic pose references" {
+		t.Errorf("Description mismatch: %s", loadedMeta.Description)
+	}
+	if len(loadedMeta.EnabledGroups) != 1 || loadedMeta.EnabledGroups[0] != "character" {
+		t.Errorf("EnabledGroups mismatch: %v", loadedMeta.EnabledGroups)
+	}
+	if loadedMeta.Attributes["Height"] != "175cm" {
+		t.Errorf("Attribute Height mismatch: %v", loadedMeta.Attributes["Height"])
+	}
+
+	// Scan tree and verify IsLeaf and Attributes on nodes
+	tree, _, _, err := GetMediaFolderTree(tempDir)
+	if err != nil {
+		t.Fatalf("GetMediaFolderTree failed: %v", err)
+	}
+	if len(tree) != 1 {
+		t.Fatalf("Expected 1 root node (ethnicity), got %d", len(tree))
+	}
+
+	ethnicityNode := tree[0]
+	if ethnicityNode.IsLeaf {
+		t.Errorf("ethnicity node should NOT be leaf")
+	}
+
+	if len(ethnicityNode.Subfolders) != 1 {
+		t.Fatalf("Expected 1 subfolder (asian), got %d", len(ethnicityNode.Subfolders))
+	}
+	asianNode := ethnicityNode.Subfolders[0]
+	if asianNode.IsLeaf {
+		t.Errorf("asian node should NOT be leaf")
+	}
+
+	if len(asianNode.Subfolders) != 1 {
+		t.Fatalf("Expected 1 subfolder (aiko_model), got %d", len(asianNode.Subfolders))
+	}
+	aikoNode := asianNode.Subfolders[0]
+	if !aikoNode.IsLeaf {
+		t.Errorf("aiko_model node SHOULD be a leaf folder (IsLeaf=true)")
+	}
+	if !aikoNode.HasMetadata {
+		t.Errorf("aiko_model node should have HasMetadata=true")
+	}
+	if aikoNode.Attributes == nil || aikoNode.Attributes["Height"] != "175cm" {
+		t.Errorf("aiko_model Attributes mismatch: %v", aikoNode.Attributes)
+	}
+}
+
 
 

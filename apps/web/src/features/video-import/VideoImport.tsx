@@ -1,10 +1,38 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
-import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus, Loader2 } from "lucide-react";
-import { createVideoPlaceholder, uploadVideo, uploadMediaFile, importMediaFromUrl, putVideoMetadata, ApiError } from "../../lib/api";
+import {
+  UploadCloud,
+  Film,
+  Folder,
+  FolderPlus,
+  FolderOpen,
+  CheckCircle,
+  AlertCircle,
+  Trash2,
+  X,
+  Plus,
+  Loader2,
+  CornerDownRight,
+  FolderTree,
+} from "lucide-react";
+import {
+  createVideoPlaceholder,
+  uploadVideo,
+  uploadMediaFile,
+  importMediaFromUrl,
+  putVideoMetadata,
+  getMediaFolders,
+  updateMediaTags,
+  ApiError,
+} from "../../lib/api";
 import { extractMediaFromDataTransfer } from "../../utils/webMediaDrag";
 import { Button, Input, Textarea, TagInput, StarRating, Badge, Card } from "../../components/ui";
 import { PinterestImportTab } from "../pinterest-import/PinterestImportTab";
-import type { LibraryConfig, LibraryConfigField, JsonObject } from "@reference-vault/shared";
+import type {
+  LibraryConfig,
+  LibraryConfigField,
+  JsonObject,
+  MediaFolderNode,
+} from "@reference-vault/shared";
 
 interface VideoImportProps {
   rootPath: string;
@@ -13,6 +41,24 @@ interface VideoImportProps {
   libraryConfig?: LibraryConfig;
   initialFiles?: File[];
   initialImportType?: "video" | "media" | "pinterest";
+  initialTargetFolder?: string;
+}
+
+interface FlattenedFolder {
+  path: string;
+  name: string;
+  depth: number;
+}
+
+function flattenFolderNodes(nodes: MediaFolderNode[], depth = 0): FlattenedFolder[] {
+  const result: FlattenedFolder[] = [];
+  for (const node of nodes) {
+    result.push({ path: node.path, name: node.name, depth });
+    if (node.subfolders && node.subfolders.length > 0) {
+      result.push(...flattenFolderNodes(node.subfolders, depth + 1));
+    }
+  }
+  return result;
 }
 
 export function VideoImport({
@@ -22,6 +68,7 @@ export function VideoImport({
   libraryConfig,
   initialFiles,
   initialImportType = "video",
+  initialTargetFolder = "",
 }: VideoImportProps) {
   const [importType, setImportType] = useState<"video" | "media" | "pinterest">(initialImportType);
 
@@ -34,6 +81,48 @@ export function VideoImport({
   const [notes, setNotes] = useState("");
   const [rating, setRating] = useState(0);
   const [structuredFields, setStructuredFields] = useState<Record<string, string | string[]>>({});
+
+  // ─── Media Folder Selection State ──────────────────────────────────────────
+  const [availableFolders, setAvailableFolders] = useState<MediaFolderNode[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<string>(initialTargetFolder);
+  const [isCustomFolder, setIsCustomFolder] = useState<boolean>(false);
+  const [customFolderName, setCustomFolderName] = useState<string>("");
+  const [newSubfolderName, setNewSubfolderName] = useState<string>("");
+  const [isLoadingFolders, setIsLoadingFolders] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!rootPath) return;
+    setIsLoadingFolders(true);
+    getMediaFolders(rootPath)
+      .then((res) => {
+        setAvailableFolders(res.folders || []);
+      })
+      .catch((err) => {
+        console.error("Failed to load media folders", err);
+      })
+      .finally(() => {
+        setIsLoadingFolders(false);
+      });
+  }, [rootPath]);
+
+  const flattenedFolders = useMemo(() => {
+    return flattenFolderNodes(availableFolders);
+  }, [availableFolders]);
+
+  const effectiveTargetFolder = useMemo(() => {
+    let target = selectedFolder.trim();
+    if (isCustomFolder) {
+      target = customFolderName.trim();
+    } else if (newSubfolderName.trim()) {
+      target = selectedFolder ? `${selectedFolder}/${newSubfolderName.trim()}` : newSubfolderName.trim();
+    }
+
+    return target
+      .replace(/\\/g, "/")
+      .replace(/^refvault_media\/?/i, "")
+      .replace(/^refVault_Media\/?/i, "")
+      .replace(/^\/+|\/+$/g, "");
+  }, [selectedFolder, isCustomFolder, customFolderName, newSubfolderName]);
 
   const configuredVideoFields = useMemo(() => {
     return libraryConfig?.fields.filter((f: LibraryConfigField) => f.type === "video") ?? [];
@@ -97,8 +186,8 @@ export function VideoImport({
         const ext = f.name.substring(f.name.lastIndexOf(".")).toLowerCase();
         const isSupported = [
           ".gif",
-          ".mp4", ".webm", ".mov",
-          ".jpg", ".jpeg", ".png", ".webp", ".avif"
+          ".mp4", ".webm", ".mov", ".mkv", ".avi",
+          ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg"
         ].includes(ext);
 
         if (isSupported) {
@@ -189,6 +278,8 @@ export function VideoImport({
       setErrorMessage(null);
       setUploadPercent(30);
 
+      const targetFolderParam = effectiveTargetFolder || undefined;
+
       try {
         for (let i = 0; i < extracted.urls.length; i++) {
           const u = extracted.urls[i]!;
@@ -198,6 +289,7 @@ export function VideoImport({
           await importMediaFromUrl({
             rootPath,
             url: u,
+            targetFolder: targetFolderParam,
             fileName: extracted.suggestedName,
             tags: tagsInput ? tagsInput.split(",").map((t) => t.trim()).filter(Boolean) : undefined,
           });
@@ -217,7 +309,7 @@ export function VideoImport({
         setErrorMessage(err instanceof Error ? err.message : "Failed to import web media.");
       }
     }
-  }, [rootPath, tagsInput, onImportSuccess, handleFilesChange]);
+  }, [rootPath, tagsInput, effectiveTargetFolder, onImportSuccess, handleFilesChange]);
 
   const handleAreaClick = () => {
     fileInputRef.current?.click();
@@ -253,6 +345,12 @@ export function VideoImport({
       setUploadPercent(0);
       setImportStep("uploading_video");
 
+      const folderParam = effectiveTargetFolder || undefined;
+      const parsedTags = tagsInput
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+
       try {
         for (let i = 0; i < files.length; i++) {
           const currentFile = files[i]!;
@@ -263,11 +361,27 @@ export function VideoImport({
             rootPath,
             currentFile.name,
             currentFile,
+            folderParam,
             (percent) => {
               const overallPercent = Math.round(((i + percent / 100) / files.length) * 100);
               setUploadPercent(overallPercent);
             }
           );
+
+          if (parsedTags.length > 0) {
+            const relPath = folderParam
+              ? `refvault_media/${folderParam}/${currentFile.name}`
+              : `refvault_media/${currentFile.name}`;
+            try {
+              await updateMediaTags({
+                rootPath,
+                mediaRelativePath: relPath,
+                tags: parsedTags,
+              });
+            } catch {
+              // Ignore tag update errors if indexing was in progress
+            }
+          }
         }
 
         setImportStep("done");
@@ -377,7 +491,7 @@ export function VideoImport({
   const isImageOrGif = useMemo(() => {
     if (files.length === 0) return false;
     const ext = files[0]!.name.substring(files[0]!.name.lastIndexOf(".")).toLowerCase();
-    return [".gif", ".jpg", ".jpeg", ".png", ".webp", ".avif"].includes(ext);
+    return [".gif", ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg"].includes(ext);
   }, [files]);
 
   return (
@@ -394,7 +508,7 @@ export function VideoImport({
               {importType === "video"
                 ? "Import video reference into library"
                 : importType === "media"
-                ? "Import media asset directly"
+                ? "Import media asset directly into folders"
                 : "Import public Pinterest image boards by URL"}
             </p>
           </div>
@@ -452,7 +566,7 @@ export function VideoImport({
         <PinterestImportTab rootPath={rootPath} onImportSuccess={onImportSuccess} />
       ) : (
       /* Main Form */
-      <form onSubmit={handleSubmit} className={importType === "video" ? "grid gap-5 md:grid-cols-[1fr_0.9fr]" : "flex flex-col gap-5 max-w-2xl mx-auto w-full"}>
+      <form onSubmit={handleSubmit} className="grid gap-5 md:grid-cols-[1fr_0.9fr]">
         {/* Left Side: Drag & Drop Zone */}
         <div className="flex flex-col gap-2.5">
           <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
@@ -580,7 +694,7 @@ export function VideoImport({
           </div>
         </div>
 
-        {/* Right Side: Metadata Form for Video References */}
+        {/* Right Side: Metadata Form for Video References OR Destination & Details for Media Assets */}
         {importType === "video" ? (
           <div className="p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] flex flex-col gap-4">
             <div className="space-y-0.5">
@@ -720,21 +834,133 @@ export function VideoImport({
             </Button>
           </div>
         ) : (
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={files.length === 0 || isImporting}
-            className="w-full justify-center py-3 text-sm font-bold mt-2 flex items-center gap-2"
-          >
-            {isImporting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Uploading Media ({uploadPercent}%)…</span>
-              </>
-            ) : (
-              `Upload Media Files (${files.length})`
-            )}
-          </Button>
+          /* Media Asset Destination & Options Panel */
+          <div className="p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] flex flex-col gap-4">
+            <div className="space-y-0.5">
+              <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
+                <Folder className="w-3.5 h-3.5" /> Destination & Details
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)]">
+                Select or create the folder where media assets will be organized.
+              </p>
+            </div>
+
+            <div className="space-y-4 flex-1">
+              {/* Folder Selector Mode Switcher */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1">
+                    Target Media Folder
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isImporting}
+                    onClick={() => setIsCustomFolder((prev) => !prev)}
+                    className="font-mono text-[11px] text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    {isCustomFolder ? (
+                      <>
+                        <Folder className="w-3 h-3" /> Select Existing Folder
+                      </>
+                    ) : (
+                      <>
+                        <FolderPlus className="w-3 h-3" /> + New / Custom Folder
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {isCustomFolder ? (
+                  <div className="space-y-1.5">
+                    <div className="relative flex items-center">
+                      <FolderPlus className="w-4 h-4 text-[var(--accent)] absolute left-3 pointer-events-none" />
+                      <Input
+                        value={customFolderName}
+                        onChange={(e) => setCustomFolderName(e.target.value)}
+                        placeholder="e.g. concept_art/weapons or characters"
+                        disabled={isImporting}
+                        className="pl-9 text-xs font-mono"
+                      />
+                    </div>
+                    <p className="text-[10px] text-[var(--text-tertiary)] font-mono">
+                      Enter a folder name or nested path. New folders will be created automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <select
+                        value={selectedFolder}
+                        onChange={(e) => setSelectedFolder(e.target.value)}
+                        disabled={isImporting || isLoadingFolders}
+                        className="rv-input w-full text-xs font-mono cursor-pointer py-2 pl-3 pr-8 appearance-none bg-[var(--surface-2)]"
+                      >
+                        <option value="">📁 / (Root Media Folder - refvault_media)</option>
+                        {flattenedFolders.map((f) => (
+                          <option key={f.path} value={f.path}>
+                            {"\u00A0\u00A0".repeat(f.depth)}📁 {f.name} ({f.path})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Optional Subfolder under selected folder */}
+                    <div className="flex items-center gap-2 pt-1">
+                      <CornerDownRight className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0 ml-1" />
+                      <Input
+                        value={newSubfolderName}
+                        onChange={(e) => setNewSubfolderName(e.target.value)}
+                        placeholder="Optional new subfolder (e.g. batch_01)"
+                        disabled={isImporting}
+                        className="text-xs font-mono flex-1 h-8"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Target Destination Preview Pill */}
+                <div className="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-xs font-mono">
+                  <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="min-w-0 flex-1 truncate">
+                    <span className="text-[var(--text-tertiary)] text-[10px] uppercase tracking-wider block">DESTINATION PATH:</span>
+                    <span className="text-[var(--text-primary)] font-semibold truncate block">
+                      refvault_media/{effectiveTargetFolder ? effectiveTargetFolder : "(root)"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Tags for Media Files */}
+              <div className="space-y-1 pt-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                  Tags (comma separated, optional)
+                </label>
+                <Input
+                  value={tagsInput}
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  placeholder="concept, environment, moodboard…"
+                  disabled={isImporting}
+                  className="text-xs"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={files.length === 0 || isImporting}
+              className="w-full justify-center py-2.5 text-sm font-bold flex items-center gap-2"
+            >
+              {isImporting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Uploading Media ({uploadPercent}%)…</span>
+                </>
+              ) : (
+                `Upload Media Files (${files.length})`
+              )}
+            </Button>
+          </div>
         )}
       </form>
       )}
@@ -766,7 +992,13 @@ export function VideoImport({
                 <p className="text-xs font-mono text-[var(--text-secondary)] truncate mt-0.5">
                   {importStep === "creating_folders" && "Setting up folders…"}
                   {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Uploading video (${uploadPercent}%)…`)}
-                  {importStep === "done" && `${importType === "video" ? `Video "${title}"` : "Media files"} added to your library!`}
+                  {importStep === "done" && (
+                    importType === "video"
+                      ? `Video "${title}" added to your library!`
+                      : effectiveTargetFolder
+                      ? `Media files added to refvault_media/${effectiveTargetFolder}!`
+                      : "Media files added to your media library!"
+                  )}
                 </p>
               </div>
             </div>

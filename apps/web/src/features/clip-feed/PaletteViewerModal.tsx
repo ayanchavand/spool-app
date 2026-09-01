@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Palette,
   X,
@@ -19,6 +20,7 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
+import { motionPhysics, staggerContainerVariants } from "../../lib/motionTokens";
 import {
   extractRepresentativePalette,
   generateOriginalPalette,
@@ -206,11 +208,19 @@ export function PaletteViewerModal({
   ];
 
   return createPortal(
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={motionPhysics.gentle}
       onClick={onClose}
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/85 backdrop-blur-xl p-4 sm:p-6 animate-[rv-fade-up_0.2s_ease-out]"
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/85 backdrop-blur-xl p-4 sm:p-6"
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 15 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 15 }}
+        transition={motionPhysics.fluid}
         onClick={(e) => e.stopPropagation()}
         className="relative flex flex-col w-full max-w-5xl max-h-[92vh] overflow-hidden rounded-3xl border border-white/15 bg-[var(--surface-1)] shadow-2xl"
       >
@@ -232,22 +242,26 @@ export function PaletteViewerModal({
 
           <div className="flex items-center gap-2">
             {onDeleteMedia && !showDeleteConfirm && (
-              <button
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
                 onClick={() => setShowDeleteConfirm(true)}
                 title="Delete this media file"
-                className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 transition"
+                className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 font-mono text-xs text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete
-              </button>
+              </motion.button>
             )}
 
-            <button
+            <motion.button
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.9 }}
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/70 hover:bg-white/[0.15] hover:text-white transition cursor-pointer"
             >
               <X className="h-4 w-4" />
-            </button>
+            </motion.button>
           </div>
         </div>
 
@@ -264,7 +278,11 @@ export function PaletteViewerModal({
             <>
               {/* Delete Confirmation Banner if active */}
               {showDeleteConfirm && (
-                <div className="flex items-center justify-between rounded-2xl border border-rose-500/40 bg-rose-500/15 p-4 animate-[rv-fade-up_0.15s_ease-out]">
+                <motion.div
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex items-center justify-between rounded-2xl border border-rose-500/40 bg-rose-500/15 p-4"
+                >
                   <div className="flex items-center gap-3">
                     <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0" />
                     <div>
@@ -280,7 +298,7 @@ export function PaletteViewerModal({
                     <button
                       onClick={handleDelete}
                       disabled={isDeleting}
-                      className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-white font-bold hover:bg-rose-500 transition disabled:opacity-50 shadow-md"
+                      className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-white font-bold hover:bg-rose-500 transition disabled:opacity-50 shadow-md cursor-pointer"
                     >
                       {isDeleting ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -292,12 +310,12 @@ export function PaletteViewerModal({
                     <button
                       onClick={() => setShowDeleteConfirm(false)}
                       disabled={isDeleting}
-                      className="rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-white hover:bg-white/20 transition"
+                      className="rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-white hover:bg-white/20 transition cursor-pointer"
                     >
                       Cancel
                     </button>
                   </div>
-                </div>
+                </motion.div>
               )}
 
               {/* Image & Base Summary Banner */}
@@ -340,10 +358,12 @@ export function PaletteViewerModal({
 
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-[0.72rem]">
                   {variationsList.map((tab) => (
-                    <button
+                    <motion.button
                       key={tab.id}
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.97 }}
                       onClick={() => setActiveVariation(tab.id)}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 border transition-all ${
+                      className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 border transition-all cursor-pointer ${
                         activeVariation === tab.id
                           ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold shadow-[var(--shadow-glow-sm)] scale-[1.02]"
                           : "bg-white/[0.04] text-white/70 border-white/10 hover:bg-white/[0.08] hover:text-white"
@@ -351,7 +371,7 @@ export function PaletteViewerModal({
                     >
                       {tab.icon}
                       <span>{tab.label}</span>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
@@ -374,7 +394,7 @@ export function PaletteViewerModal({
                     <button
                       key={style}
                       onClick={() => setCinematicSub(style)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         cinematicSub === style
                           ? "bg-cyan-400 text-black font-bold shadow-md"
                           : "bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white"
@@ -395,7 +415,7 @@ export function PaletteViewerModal({
                     <button
                       key={style}
                       onClick={() => setFantasySub(style)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         fantasySub === style
                           ? "bg-purple-400 text-black font-bold shadow-md"
                           : "bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white"
@@ -414,7 +434,7 @@ export function PaletteViewerModal({
                     <button
                       key={style}
                       onClick={() => setSeasonalSub(style)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         seasonalSub === style
                           ? "bg-emerald-400 text-black font-bold shadow-md"
                           : "bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white"
@@ -442,7 +462,7 @@ export function PaletteViewerModal({
                     <button
                       key={style}
                       onClick={() => setHarmonySub(style)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         harmonySub === style
                           ? "bg-blue-400 text-black font-bold shadow-md"
                           : "bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white"
@@ -468,7 +488,7 @@ export function PaletteViewerModal({
                       <button
                         key={f}
                         onClick={() => setFormatMode(f)}
-                        className={`rounded px-2 py-0.5 uppercase transition ${
+                        className={`rounded px-2 py-0.5 uppercase transition cursor-pointer ${
                           formatMode === f
                             ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold"
                             : "text-white/60 hover:text-white"
@@ -496,17 +516,29 @@ export function PaletteViewerModal({
                   ))}
                 </div>
 
-                {/* Color Cards Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-2">
+                {/* Color Cards Grid with Staggered Cascades */}
+                <motion.div
+                  key={`${activeVariation}-${cinematicSub}-${fantasySub}-${seasonalSub}-${harmonySub}`}
+                  variants={staggerContainerVariants}
+                  initial="hidden"
+                  animate="visible"
+                  className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-2"
+                >
                   {activePalette.map((color, idx) => {
                     const formatted = getFormattedValue(color);
                     const isCopied = copiedValue === formatted;
 
                     return (
-                      <div
+                      <motion.div
                         key={idx}
+                        variants={{
+                          hidden: { opacity: 0, y: 16, scale: 0.9 },
+                          visible: { opacity: 1, y: 0, scale: 1, transition: motionPhysics.bouncy },
+                        }}
+                        whileHover={{ y: -4, scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
                         onClick={() => copyToClipboard(formatted)}
-                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-3)] shadow-md transition hover:-translate-y-1 hover:border-[var(--accent)] hover:shadow-xl cursor-pointer"
+                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-3)] shadow-md hover:border-[var(--accent)] hover:shadow-xl cursor-pointer"
                       >
                         <div
                           className="h-20 w-full relative flex items-end justify-end p-2"
@@ -533,10 +565,10 @@ export function PaletteViewerModal({
                             <div>RGB: ({color.rgb.r}, {color.rgb.g}, {color.rgb.b})</div>
                           </div>
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
-                </div>
+                </motion.div>
               </div>
             </>
           )}
@@ -556,33 +588,39 @@ export function PaletteViewerModal({
           )}
 
           <div className="flex items-center gap-2">
-            <button
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
               onClick={copyAllFormatted}
-              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-white hover:bg-white/[0.1] transition"
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-white hover:bg-white/[0.1] transition cursor-pointer"
             >
               <Copy className="h-3.5 w-3.5" />
               Copy Palette ({formatMode.toUpperCase()})
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
               onClick={copyCssVariables}
-              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-white hover:bg-white/[0.1] transition"
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-white hover:bg-white/[0.1] transition cursor-pointer"
             >
               <Code2 className="h-3.5 w-3.5 text-cyan-400" />
               Copy CSS Variables
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
               onClick={downloadJson}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-[var(--accent-text)] font-semibold hover:opacity-90 transition"
+              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-[var(--accent-text)] font-semibold hover:opacity-90 transition cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               Export JSON
-            </button>
+            </motion.button>
           </div>
         </div>
-      </div>
-    </div>,
+      </motion.div>
+    </motion.div>,
     document.body
   );
 }

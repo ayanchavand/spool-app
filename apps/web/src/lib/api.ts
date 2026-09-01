@@ -290,7 +290,7 @@ export async function createVideoPlaceholder(
 
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "The video directory could not be created.");
+    throw new ApiError(error.message || "The video folder could not be created.");
   }
 
   return payload as CreateVideoPlaceholderResponse;
@@ -360,7 +360,7 @@ export async function deleteVideo(
 
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "The video directory could not be deleted.");
+    throw new ApiError(error.message || "The video folder could not be deleted.");
   }
 
   return payload as DeleteVideoResponse;
@@ -424,13 +424,27 @@ export function uploadMediaFile(
   rootPath: string,
   fileName: string,
   file: File,
-  onProgress?: (percent: number) => void,
+  folderOrProgress?: string | ((percent: number) => void),
+  maybeProgress?: (percent: number) => void,
 ): Promise<{ success: boolean }> {
+  let folder: string | undefined;
+  let onProgress: ((percent: number) => void) | undefined;
+
+  if (typeof folderOrProgress === "function") {
+    onProgress = folderOrProgress;
+  } else if (typeof folderOrProgress === "string") {
+    folder = folderOrProgress;
+    onProgress = maybeProgress;
+  }
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const url = `/api/media/upload?rootPath=${encodeURIComponent(
+    let url = `/api/media/upload?rootPath=${encodeURIComponent(
       rootPath,
     )}&fileName=${encodeURIComponent(fileName)}`;
+    if (folder && folder.trim()) {
+      url += `&folder=${encodeURIComponent(folder.trim())}`;
+    }
 
     xhr.open("POST", url, true);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -520,7 +534,7 @@ export async function initLibrary(
 
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "The library directory structure could not be initialized.");
+    throw new ApiError(error.message || "The library workspace could not be created.");
   }
 
   return payload as InitLibraryResponse;
@@ -568,7 +582,7 @@ export async function getProjects(): Promise<GetProjectsResponse> {
 
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "Failed to scan projects directory.");
+    throw new ApiError(error.message || "Failed to load project folders.");
   }
 
   return payload as GetProjectsResponse;
@@ -884,7 +898,7 @@ export async function rebuildSidecars(
   const payload: unknown = await response.json();
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "Failed to rebuild sidecar metadata files.");
+    throw new ApiError(error.message || "Failed to refresh tags and categories.");
   }
   return payload as RebuildSidecarsResponse;
 }
@@ -1055,7 +1069,7 @@ export async function cleanOrphanMedia(
   const payload: unknown = await response.json();
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "Failed to clean orphaned sidecars and empty folders.");
+    throw new ApiError(error.message || "Failed to clean up empty folders and tags.");
   }
   return payload as CleanOrphansResponse;
 }

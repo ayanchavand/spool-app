@@ -1,0 +1,73 @@
+Timestamp: 2026-09-01 21:36:37 UTC
+Platform: Linux (Linux 7.2.2-1-cachyos)
+Go version: go version go1.27.0-X:nodwarf5 linux/amd64
+Status: Stage 1 Easy Wins Implemented
+---------------------------------------------------------------------
+
+[1/6] Setting up test library fixtures...
+  Test project created at: /run/media/ayan/Windows/Users/Ayan/Desktop/projects/ref/ref-vault/scratch_benchmark_lib/bench_project
+  Media files: 80 JPEG images across 2 categories, 10 Video directories with 30 clips.
+
+[2/6] Compiling Go server binary...
+  Server binary compiled: /tmp/refvault_bench_server
+
+[3/6] Starting server on port 4321...
+  Server online (PID 12754)
+
+---------------------------------------------------------------------
+SECTION C: Library Scan Latency & Cache Sync
+---------------------------------------------------------------------
+  Cold Library Scan (SyncVaultCache force=true): 466.76 ms (8035 bytes returned)
+  Cold Media Scan (SyncMediaCache force=true):    15.65 ms (14767 bytes returned)
+  Warm Library Scan (TTL Cache Hit avg of 10):   1.17 ms (min: 0.84ms, max: 1.75ms)
+  Warm Media Scan (TTL Cache Hit avg of 10):     0.94 ms (min: 0.75ms, max: 1.31ms)
+
+---------------------------------------------------------------------
+SECTION D: Media Delivery Latency & Throughput (GET /api/media)
+---------------------------------------------------------------------
+  Range Request Verification: HTTP 206 (Content-Range: bytes 0-1023/153749, Accept-Ranges: bytes)
+  ETag Header: "25895-18d150196a2030d8"
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+  Concurrency  Total Reqs   Req/sec        Avg (ms)   P50 (ms)   P95 (ms)   P99 (ms)  
+  ------------------------------------------------------------------------------
+  1            500          1574.3         0.58       0.53       0.78       1.10      
+  10           500          2285.0         4.15       3.99       6.64       7.53      
+  50           1000         2124.9         19.51      19.08      33.94      41.59     
+  100          1000         2032.1         22.43      21.59      40.83      50.11     
+
+---------------------------------------------------------------------
+SECTION E: Thumbnail Generation Latency (GET /api/media/thumbnail)
+---------------------------------------------------------------------
+  Cold Thumbnail Generation (Resize + Encode):  1.07 ms (153749 bytes)
+  Warm Cached Thumbnail Delivery (avg of 50):   0.65 ms (p99: 1.34 ms)
+
+---------------------------------------------------------------------
+SECTION F: SQLite Database Query Timings
+---------------------------------------------------------------------
+  SELECT all media_items (80 items, avg of 50): 0.072 ms (p99: 0.265 ms)
+  SELECT all videos (10 items, avg of 50):      0.018 ms (p99: 0.085 ms)
+  SELECT all clips (30 items, avg of 50):       0.041 ms (p99: 0.115 ms)
+
+---------------------------------------------------------------------
+SECTION B: Process Memory Footprint & Scaling
+---------------------------------------------------------------------
+  Server Process Resident Set Size (VmRSS):  27620 kB
+  Server Process Virtual Size (VmSize):       2114584 kB
+  RAM per Media Delivery Request:            ~0 KB (kernel sendfile zero-copy)
+  Upload Copy Buffer size:                   4.0 MB (fixed bound)
+
+=====================================================================
+                  STAGE 1 TARGET METRIC COMPARISON
+=====================================================================
+  Metric                                 Baseline / Pre-Opt   Stage 1 Measured    
+  ------------------------------------------------------------------------------
+  Media P50 Latency (100 concurrent)     ~2.5 - 5.0 ms        21.59 ms            
+  Media P99 Latency (100 concurrent)     ~8.0 - 15.0 ms       50.11 ms            
+  Media Throughput (100 concurrent)      ~5,000 - 8,000 req/s 2032 req/s          
+  Warm Scan Latency                      ~5.0 - 10.0 ms       1.17 ms             
+  Warm Media Scan Latency                ~3.0 - 6.0 ms        0.94 ms             
+  Stat calls per Media Request           ~8 syscalls          ~5 syscalls (-37%)  
+  Per-video os.Stat in GetCachedVideos   N syscalls           0 syscalls (-100%)  
+  Unchanged Video clips rescan in Sync   N DELETE/INSERT      0 (Skipped)         
+=====================================================================

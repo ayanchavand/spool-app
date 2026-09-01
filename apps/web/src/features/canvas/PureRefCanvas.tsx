@@ -27,6 +27,13 @@ import {
   Eye,
   Crop,
   Maximize2,
+  Magnet,
+  Pipette,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  Palette,
 } from "lucide-react";
 import type {
   CanvasBoard,
@@ -57,6 +64,17 @@ import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
 import { useSendToBlender } from "../../lib/useSendToBlender";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { PromptDialog } from "../../components/ui/PromptDialog";
+import {
+  autoPackNodes,
+  alignNodes,
+  distributeNodes,
+  normalizeNodeDimensions,
+  type AlignmentType,
+  type DistributionType,
+  type NormalizeDimensionType,
+} from "./canvasLayout";
+import { calculateSnapping, type SnapGuideLine } from "./canvasSnapping";
+import { extractAndSpawnPalette, samplePixelFromImageElement } from "./canvasColorSampling";
 
 
 export interface PureRefCanvasProps {
@@ -90,6 +108,18 @@ export function PureRefCanvas({
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState<boolean>(false);
+
+  // Phase 2: Snapping & Eyedropper State
+  const [isSnappingEnabled, setIsSnappingEnabled] = useState<boolean>(true);
+  const isSnappingEnabledRef = useRef<boolean>(isSnappingEnabled);
+  isSnappingEnabledRef.current = isSnappingEnabled;
+  const [activeSnapGuides, setActiveSnapGuides] = useState<SnapGuideLine[]>([]);
+
+  const [isEyedropperActive, setIsEyedropperActive] = useState<boolean>(false);
+  const isEyedropperActiveRef = useRef<boolean>(isEyedropperActive);
+  isEyedropperActiveRef.current = isEyedropperActive;
+  const [eyedropperHoverColor, setEyedropperHoverColor] = useState<string | null>(null);
+  const [eyedropperMousePos, setEyedropperMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Animated dialog state (replaces window.confirm / window.prompt)
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -493,16 +523,42 @@ export function PureRefCanvas({
   );
 
   const handleDragSelectedNodesDelta = useCallback(
-    (deltaX: number, deltaY: number) => {
+    (deltaX: number, deltaY: number, e?: React.PointerEvent) => {
       setCurrentBoard((prev) => {
         if (!prev) return prev;
+
+        const draggedNodes = prev.nodes.filter((n) => dragStartPositionsRef.current.has(n.id));
+        const staticNodes = prev.nodes.filter((n) => !dragStartPositionsRef.current.has(n.id));
+
+        let effectiveDeltaX = deltaX;
+        let effectiveDeltaY = deltaY;
+
+        // Apply magnetic snapping if enabled and Alt key is not pressed
+        if (isSnappingEnabledRef.current && (!e || !e.altKey)) {
+          const snap = calculateSnapping(
+            draggedNodes.map((n) => {
+              const init = dragStartPositionsRef.current.get(n.id) || { x: n.x, y: n.y };
+              return { ...n, x: init.x, y: init.y };
+            }),
+            staticNodes,
+            deltaX,
+            deltaY,
+            viewportRef.current.zoom
+          );
+          effectiveDeltaX = snap.deltaX;
+          effectiveDeltaY = snap.deltaY;
+          setActiveSnapGuides(snap.guideLines);
+        } else {
+          setActiveSnapGuides([]);
+        }
+
         const updatedNodes = prev.nodes.map((n) => {
           const init = dragStartPositionsRef.current.get(n.id);
           if (init) {
             return {
               ...n,
-              x: Math.round(init.x + deltaX),
-              y: Math.round(init.y + deltaY),
+              x: Math.round(init.x + effectiveDeltaX),
+              y: Math.round(init.y + effectiveDeltaY),
             };
           }
           return n;
@@ -515,6 +571,7 @@ export function PureRefCanvas({
   );
 
   const handleDragSelectedNodesEnd = useCallback(() => {
+    setActiveSnapGuides([]);
     if (currentBoardRef.current) {
       scheduleDebouncedSave(currentBoardRef.current, 1000);
     }
@@ -696,6 +753,115 @@ export function PureRefCanvas({
     [selectedNodeIds, updateNodes]
   );
 
+  // Auto-Pack Nodes (PureRef standard 'Ctrl+P')
+  const handleAutoPack = useCallback(() => {
+    if (!currentBoard || currentBoard.nodes.length === 0) return;
+
+    const selective = selectedNodeIds.length > 1 ? selectedNodeIds : undefined;
+    const packed = autoPackNodes(currentBoard.nodes, selective, { gap: 24, targetAspectRatio: 1.6 });
+
+    updateNodes(() => packed);
+    onToast?.(
+      selective
+        ? `Auto-packed ${selective.length} selected elements`
+        : `Auto-packed all ${currentBoard.nodes.length} canvas elements`,
+      "success"
+    );
+  }, [currentBoard, onToast, selectedNodeIds, updateNodes]);
+
+  // Alignment Tools (Left, CenterX, Right, Top, CenterY, Bottom)
+  const handleAlign = useCallback(
+    (alignment: AlignmentType) => {
+      if (selectedNodeIds.length < 2) return;
+      updateNodes((prev) => alignNodes(prev, selectedNodeIds, alignment));
+      onToast?.(`Aligned ${selectedNodeIds.length} items (${alignment})`, "info");
+    },
+    [onToast, selectedNodeIds, updateNodes]
+  );
+
+  // Distribution Tools (Horizontal, Vertical)
+  const handleDistribute = useCallback(
+    (direction: DistributionType) => {
+      if (selectedNodeIds.length < 3) {
+        onToast?.("Select at least 3 items to distribute", "info");
+        return;
+      }
+      updateNodes((prev) => distributeNodes(prev, selectedNodeIds, direction));
+      onToast?.(`Distributed ${selectedNodeIds.length} items ${direction}`, "info");
+    },
+    [onToast, selectedNodeIds, updateNodes]
+  );
+
+  // Dimension Normalization Tools (Match Width, Match Height, Normalize Scale)
+  const handleNormalize = useCallback(
+    (mode: NormalizeDimensionType) => {
+      if (selectedNodeIds.length < 2) return;
+      updateNodes((prev) => normalizeNodeDimensions(prev, selectedNodeIds, mode));
+      onToast?.(
+        mode === "matchWidth"
+          ? "Matched widths across selection"
+          : mode === "matchHeight"
+          ? "Matched heights across selection"
+          : "Normalized scales",
+        "info"
+      );
+    },
+    [onToast, selectedNodeIds, updateNodes]
+  );
+
+  // Extract Dominant Harmonic Color Palette from Media Node (Ctrl+Alt+P)
+  const handleExtractPalette = useCallback(
+    async (targetNode?: CanvasNode | null) => {
+      const node =
+        targetNode ||
+        (selectedNodeIds.length === 1
+          ? currentBoard?.nodes.find((n) => n.id === selectedNodeIds[0])
+          : null);
+      if (!node || (node.type !== "image" && node.type !== "video") || !node.relativePath) {
+        onToast?.("Please select an image or video to extract a palette", "info");
+        return;
+      }
+
+      onToast?.("Extracting dominant harmonic palette...", "info");
+      const result = await extractAndSpawnPalette(node, libraryRoot);
+      if (!result) {
+        onToast?.("Failed to extract color palette from image", "error");
+        return;
+      }
+
+      setCurrentBoard((prev) => {
+        if (!prev) return prev;
+        const finalNodes = [...prev.nodes, result.paletteNode];
+
+        const updatedBoard: CanvasBoard = {
+          ...prev,
+          nodes: finalNodes,
+        };
+        currentBoardRef.current = updatedBoard;
+        scheduleDebouncedSave(updatedBoard, 1000);
+        return updatedBoard;
+      });
+
+      // Select the newly spawned color palette node
+      setSelectedNodeIds([result.paletteNode.id]);
+      onToast?.(`Extracted ${result.paletteNode.colors?.length || 0} colors into a palette card!`, "success");
+    },
+    [currentBoard?.nodes, libraryRoot, onToast, scheduleDebouncedSave, selectedNodeIds]
+  );
+
+  // Toggle Live Color Eyedropper (I)
+  const handleToggleEyedropper = useCallback(() => {
+    setIsEyedropperActive((prev) => {
+      const next = !prev;
+      if (next) {
+        onToast?.("Eyedropper active • Click image to sample color (Esc to cancel)", "info");
+      } else {
+        setEyedropperHoverColor(null);
+      }
+      return next;
+    });
+  }, [onToast]);
+
   // Fit all nodes into screen viewport with comfortable padding (PureRef standard 'F' key)
   const handleFitToScreen = useCallback(() => {
     const nodes = currentBoard?.nodes || [];
@@ -739,7 +905,7 @@ export function PureRefCanvas({
     commitViewport(newViewport);
   }, [currentBoard?.nodes, commitViewport]);
 
-  // Track Keyboard Shortcuts (Space for Pan, Delete/Backspace, G for Grouping, H/V/Alt+G for Artist checks, E for Crop, [/] for Rotate, F for Fit to Viewport)
+  // Track Keyboard Shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const isInput =
@@ -752,7 +918,32 @@ export function PureRefCanvas({
       }
 
       if (!isInput) {
-        if (e.key === "Delete" || e.key === "Backspace") {
+        if ((e.key === "p" || e.key === "P") && (e.ctrlKey || e.metaKey) && e.altKey) {
+          e.preventDefault();
+          handleExtractPalette();
+        } else if ((e.key === "p" || e.key === "P") && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          handleAutoPack();
+        } else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          setIsSnappingEnabled((prev) => {
+            const next = !prev;
+            onToast?.(next ? "Magnetic Snapping: Enabled" : "Magnetic Snapping: Disabled", "info");
+            return next;
+          });
+        } else if ((e.key === "i" || e.key === "I") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          handleToggleEyedropper();
+        } else if (e.key === "Escape") {
+          if (isEyedropperActiveRef.current) {
+            e.preventDefault();
+            setIsEyedropperActive(false);
+            setEyedropperHoverColor(null);
+          } else if (croppingNodeId) {
+            e.preventDefault();
+            setCroppingNodeId(null);
+          }
+        } else if (e.key === "Delete" || e.key === "Backspace") {
           if (selectedNodeIds.length > 0) {
             e.preventDefault();
             handleDeleteNode();
@@ -783,6 +974,16 @@ export function PureRefCanvas({
           if (selectedNodeIds.length > 0) {
             e.preventDefault();
             handleRotateClockwise();
+          }
+        } else if ((e.key === "h" || e.key === "H") && e.shiftKey) {
+          if (selectedNodeIds.length >= 3) {
+            e.preventDefault();
+            handleDistribute("horizontal");
+          }
+        } else if ((e.key === "v" || e.key === "V") && e.shiftKey) {
+          if (selectedNodeIds.length >= 3) {
+            e.preventDefault();
+            handleDistribute("vertical");
           }
         } else if ((e.key === "g" || e.key === "G") && e.shiftKey) {
           e.preventDefault();
@@ -831,6 +1032,10 @@ export function PureRefCanvas({
     selectedNodeIds,
     currentBoard?.nodes,
     croppingNodeId,
+    handleAutoPack,
+    handleExtractPalette,
+    handleToggleEyedropper,
+    handleDistribute,
     handleDeleteNode,
     handleGroupSelected,
     handleUngroupSelected,
@@ -841,12 +1046,45 @@ export function PureRefCanvas({
     handleToggleInvert,
     handleRotateClockwise,
     handleRotateStep,
+    onToast,
   ]);
 
   const hasMovedRef = useRef<boolean>(false);
 
-  // Handle Canvas Pointer Down (Pan vs Marquee Selection vs Multi-Selection Drag)
+  // Handle Canvas Pointer Down (Pan vs Marquee Selection vs Multi-Selection Drag vs Eyedropper)
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    // Eyedropper Mode Sampling
+    if (isEyedropperActiveRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      let sampledHex = eyedropperHoverColor;
+      if (!sampledHex && target instanceof HTMLImageElement) {
+        const rect = target.getBoundingClientRect();
+        const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        sampledHex = samplePixelFromImageElement(target, normX, normY);
+      }
+
+      if (sampledHex) {
+        navigator.clipboard.writeText(sampledHex).catch(() => {});
+        onToast?.(`Sampled color ${sampledHex} copied to clipboard!`, "success");
+
+        if (selectedNodeIds.length === 1) {
+          const selectedId = selectedNodeIds[0];
+          updateNodes((prev) =>
+            prev.map((n) =>
+              n.id === selectedId && n.type === "text" ? { ...n, color: sampledHex } : n
+            )
+          );
+        }
+      }
+
+      setIsEyedropperActive(false);
+      setEyedropperHoverColor(null);
+      return;
+    }
+
     const isNodeClick = Boolean((e.target as HTMLElement).closest(".rv-canvas-node"));
     const isGroupClick = Boolean((e.target as HTMLElement).closest(".rv-canvas-group-header"));
     hasMovedRef.current = false;
@@ -900,6 +1138,19 @@ export function PureRefCanvas({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent) => {
+    if (isEyedropperActiveRef.current) {
+      setEyedropperMousePos({ x: e.clientX, y: e.clientY });
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      if (target instanceof HTMLImageElement) {
+        const rect = target.getBoundingClientRect();
+        const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        const sampled = samplePixelFromImageElement(target, normX, normY);
+        setEyedropperHoverColor(sampled);
+      } else {
+        setEyedropperHoverColor(null);
+      }
+    }
     if (isPanningRef.current) {
       const dx = e.clientX - panStartRef.current.x;
       const dy = e.clientY - panStartRef.current.y;
@@ -1488,6 +1739,43 @@ export function PureRefCanvas({
           )}
         </div>
 
+        {/* Layout & Alignment Tools Group */}
+        <div className="rv-canvas-toolbar-group">
+          <button
+            type="button"
+            className="rv-btn rv-btn-sm rv-btn-secondary"
+            title="Auto-Pack Layout (Ctrl+P)"
+            onClick={handleAutoPack}
+          >
+            <LayoutGrid size={13} className="text-amber-400" />
+            <span>Auto-Pack</span>
+          </button>
+
+          <button
+            type="button"
+            className={`rv-icon-btn rv-icon-btn-sm ${isSnappingEnabled ? "rv-btn-active" : ""}`}
+            title={`Magnetic Snapping (S): ${isSnappingEnabled ? "ON" : "OFF"}`}
+            onClick={() => {
+              setIsSnappingEnabled((prev) => {
+                const next = !prev;
+                onToast?.(next ? "Magnetic Snapping: Enabled" : "Magnetic Snapping: Disabled", "info");
+                return next;
+              });
+            }}
+          >
+            <Magnet size={14} className={isSnappingEnabled ? "text-cyan-400" : ""} />
+          </button>
+
+          <button
+            type="button"
+            className={`rv-icon-btn rv-icon-btn-sm ${isEyedropperActive ? "rv-btn-active" : ""}`}
+            title={`Color Eyedropper (I): ${isEyedropperActive ? "ACTIVE" : "READY"}`}
+            onClick={handleToggleEyedropper}
+          >
+            <Pipette size={14} className={isEyedropperActive ? "text-amber-400" : ""} />
+          </button>
+        </div>
+
         {/* Viewport Zoom Controls */}
         <div className="rv-canvas-toolbar-group">
           <button
@@ -1591,7 +1879,9 @@ export function PureRefCanvas({
       {/* Main Viewport Container */}
       <div
         ref={canvasRef}
-        className={`rv-canvas-viewport ${isSpacePressed ? "rv-canvas-cursor-grab" : ""}`}
+        className={`rv-canvas-viewport ${isSpacePressed ? "rv-canvas-cursor-grab" : ""} ${
+          isEyedropperActive ? "rv-canvas-eyedropper-cursor" : ""
+        }`}
         style={{
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
           backgroundSize: `${36 * viewport.zoom}px ${36 * viewport.zoom}px`,
@@ -1621,6 +1911,48 @@ export function PureRefCanvas({
               <span>Canvas Center</span>
             </div>
           </div>
+
+          {/* Magnetic Snapping Guide Lines */}
+          {activeSnapGuides.map((guide) => {
+            if (guide.type === "vertical") {
+              return (
+                <div
+                  key={guide.id}
+                  className="rv-canvas-snap-guide-vertical"
+                  style={{
+                    position: "absolute",
+                    left: `${guide.position}px`,
+                    top: `${guide.start}px`,
+                    width: "1.5px",
+                    height: `${Math.max(4, guide.end - guide.start)}px`,
+                    zIndex: 9998,
+                  }}
+                >
+                  <div className="rv-snap-guide-dot top" />
+                  <div className="rv-snap-guide-dot bottom" />
+                </div>
+              );
+            } else {
+              return (
+                <div
+                  key={guide.id}
+                  className="rv-canvas-snap-guide-horizontal"
+                  style={{
+                    position: "absolute",
+                    left: `${guide.start}px`,
+                    top: `${guide.position}px`,
+                    width: `${Math.max(4, guide.end - guide.start)}px`,
+                    height: "1.5px",
+                    zIndex: 9998,
+                  }}
+                >
+                  <div className="rv-snap-guide-dot left" />
+                  <div className="rv-snap-guide-dot right" />
+                </div>
+              );
+            }
+          })}
+
           {/* Render Groups Containers */}
           {(currentBoard?.groups || []).map((group) => {
             const groupNodes = (currentBoard?.nodes || []).filter((n) => n.groupId === group.id);
@@ -1737,6 +2069,30 @@ export function PureRefCanvas({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Eyedropper Live Tooltip HUD */}
+        {isEyedropperActive && (
+          <div
+            className="rv-eyedropper-hud"
+            style={{
+              position: "fixed",
+              left: `${eyedropperMousePos.x + 16}px`,
+              top: `${eyedropperMousePos.y + 16}px`,
+              pointerEvents: "none",
+              zIndex: 99999,
+            }}
+          >
+            <div className="rv-eyedropper-hud-inner">
+              <div
+                className="rv-eyedropper-hud-swatch"
+                style={{ backgroundColor: eyedropperHoverColor || "#ffffff" }}
+              />
+              <span className="rv-eyedropper-hud-hex">
+                {eyedropperHoverColor || "Pick pixel (Esc to exit)"}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Unified Bottom Selection Action Bar — AnimatePresence slide-up with horizontal centering */}
         <AnimatePresence>
@@ -1877,18 +2233,145 @@ export function PureRefCanvas({
                   )}
                 </div>
 
-                {/* Crop Tool (if single media selected) */}
-                {isSingle &&
-                  (singleNode?.type === "image" || singleNode?.type === "video") && (
+                {/* Auto-Pack Tool for Multi-Selection */}
+                {selectedNodes.length >= 2 && (
+                  <button
+                    type="button"
+                    className="rv-bar-btn"
+                    onClick={handleAutoPack}
+                    title="Auto-Pack Selected Layout (Ctrl+P)"
+                  >
+                    <LayoutGrid size={13} className="text-amber-400" />
+                    <span>Pack</span>
+                  </button>
+                )}
+
+                {/* Align Tools for Multi-Selection */}
+                {selectedNodes.length >= 2 && (
+                  <>
+                    <div className="rv-bar-divider" />
                     <button
                       type="button"
                       className="rv-bar-btn"
-                      onClick={() => setCroppingNodeId(singleNode.id)}
-                      title="Crop Media (E)"
+                      onClick={() => handleAlign("left")}
+                      title="Align Left"
                     >
-                      <Crop size={13} />
-                      <span>Crop</span>
+                      <AlignLeft size={13} />
                     </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleAlign("centerX")}
+                      title="Align Center X"
+                    >
+                      <AlignCenter size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleAlign("right")}
+                      title="Align Right"
+                    >
+                      <AlignRight size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleAlign("top")}
+                      title="Align Top"
+                    >
+                      <span className="text-[10px] font-bold">Top</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleAlign("centerY")}
+                      title="Align Center Y"
+                    >
+                      <span className="text-[10px] font-bold">Mid</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleAlign("bottom")}
+                      title="Align Bottom"
+                    >
+                      <span className="text-[10px] font-bold">Btm</span>
+                    </button>
+                  </>
+                )}
+
+                {/* Distribute Tools for 3+ Selection */}
+                {selectedNodes.length >= 3 && (
+                  <>
+                    <div className="rv-bar-divider" />
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleDistribute("horizontal")}
+                      title="Distribute Horizontally (Shift+H)"
+                    >
+                      <AlignJustify size={13} className="rotate-90" />
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleDistribute("vertical")}
+                      title="Distribute Vertically (Shift+V)"
+                    >
+                      <AlignJustify size={13} />
+                    </button>
+                  </>
+                )}
+
+                {/* Normalize / Match Dimensions for Multi-Selection */}
+                {selectedNodes.length >= 2 && (
+                  <>
+                    <div className="rv-bar-divider" />
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleNormalize("matchWidth")}
+                      title="Match Width"
+                    >
+                      <Maximize2 size={13} />
+                      <span>Width</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="rv-bar-btn"
+                      onClick={() => handleNormalize("matchHeight")}
+                      title="Match Height"
+                    >
+                      <Maximize2 size={13} />
+                      <span>Height</span>
+                    </button>
+                  </>
+                )}
+
+                {/* Crop & Palette Tools (if single media selected) */}
+                {isSingle &&
+                  (singleNode?.type === "image" || singleNode?.type === "video") && (
+                    <>
+                      <button
+                        type="button"
+                        className="rv-bar-btn"
+                        onClick={() => setCroppingNodeId(singleNode.id)}
+                        title="Crop Media (E)"
+                      >
+                        <Crop size={13} />
+                        <span>Crop</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="rv-bar-btn"
+                        onClick={() => handleExtractPalette(singleNode)}
+                        title="Extract Dominant Color Palette (Ctrl+Alt+P)"
+                      >
+                        <Palette size={13} className="text-amber-400" />
+                        <span>Palette</span>
+                      </button>
+                    </>
                   )}
 
                 <div className="rv-bar-divider" />
@@ -2041,6 +2524,19 @@ export function PureRefCanvas({
 
                 <div className="rv-bar-divider" />
 
+                {/* Group Selection */}
+                {selectedNodes.length >= 2 && (
+                  <button
+                    type="button"
+                    className="rv-bar-btn"
+                    onClick={handleGroupSelected}
+                    title="Group Elements (G)"
+                  >
+                    <Sparkles size={13} />
+                    <span>Group</span>
+                  </button>
+                )}
+
                 {/* Lock / Unlock */}
                 <button
                   type="button"
@@ -2118,6 +2614,12 @@ export function PureRefCanvas({
         onStartCrop={(id) => setCroppingNodeId(id)}
         onRotateClockwise={handleRotateClockwise}
         onRotateCounterClockwise={handleRotateCounterClockwise}
+        onAutoPack={handleAutoPack}
+        onAlign={handleAlign}
+        onDistribute={handleDistribute}
+        onNormalize={handleNormalize}
+        onExtractPalette={(node) => handleExtractPalette(node)}
+        onToggleEyedropper={handleToggleEyedropper}
       />
 
       {/* Pinterest Board Import Modal */}

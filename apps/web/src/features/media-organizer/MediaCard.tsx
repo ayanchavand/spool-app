@@ -158,10 +158,12 @@ export const MediaCard = memo(function MediaCard({
           <Maximize2 size={12} />
         </button>
 
-        {/* Media type tag pill */}
-        <div className="absolute bottom-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-sm font-mono text-[9px] text-white/90">
+        {/* Media type tag pill (icon-only) */}
+        <div
+          className="absolute bottom-2 left-2 flex items-center justify-center p-1 rounded-md bg-black/60 backdrop-blur-sm text-white/90"
+          title={`Type: ${item.type}`}
+        >
           {typeIcon}
-          <span className="uppercase">{item.type}</span>
         </div>
       </div>
 

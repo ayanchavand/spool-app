@@ -132,8 +132,6 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	rand.Seed(time.Now().UnixNano())
-
 	targetSeek := "00:00:02"
 	dur, err := GetVideoDuration(videoPath)
 	if err == nil && dur > 2.0 {

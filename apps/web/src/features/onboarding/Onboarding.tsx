@@ -63,8 +63,8 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     },
     {
       icon: Tag,
-      title: "Tags, notes & metadata",
-      desc: "Rate clips, leave notes, and build custom metadata schemas.",
+      title: "Tags, notes & details",
+      desc: "Rate clips, leave notes, and organize references with custom categories.",
       accent: "var(--accent-violet)",
     },
     {

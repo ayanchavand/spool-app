@@ -94,77 +94,85 @@ export function ProjectSettingsTab({
         </div>
       </div>
 
-      <form onSubmit={handleRenameProjectSubmit} className="space-y-4 max-w-xl">
-        <div className="space-y-2">
-          <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
-            Project Name
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <Input
-              value={projectNameInput}
-              onChange={(e) => setProjectNameInput(e.target.value)}
-              placeholder="Enter new project name..."
-              disabled={isRenamingProject || !videoLibraryPath}
-              className="bg-black/30 border-white/15 focus:border-amber-400 font-medium"
-            />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Project Name Card */}
+        <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col justify-between space-y-4">
+          <form onSubmit={handleRenameProjectSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                Project Name
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <Input
+                  value={projectNameInput}
+                  onChange={(e) => setProjectNameInput(e.target.value)}
+                  placeholder="Enter new project name..."
+                  disabled={isRenamingProject || !videoLibraryPath}
+                  className="bg-black/30 border-white/15 focus:border-amber-400 font-medium"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    isRenamingProject ||
+                    !videoLibraryPath ||
+                    !projectNameInput.trim() ||
+                    projectNameInput.trim() === (activeProject?.name || "")
+                  }
+                  className="shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10 px-5"
+                >
+                  {isRenamingProject ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-black" />
+                      <span>Renaming...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4 text-black" />
+                      <span>Save Name</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+              <p className="text-[11px] font-mono text-white/40">
+                Renaming updates your project and refreshes your workspace headers.
+              </p>
+            </div>
+          </form>
+        </div>
+
+        {/* Video Thumbnails Card */}
+        <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col justify-between space-y-4">
+          <div className="space-y-1">
+            <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+              Regenerate Video Cover Thumbnails
+            </label>
+            <p className="text-xs text-[var(--text-tertiary)]">
+              Regenerates video cover preview images across your project using randomized frame timestamps.
+            </p>
+          </div>
+          <div>
             <Button
-              type="submit"
-              variant="primary"
-              disabled={
-                isRenamingProject ||
-                !videoLibraryPath ||
-                !projectNameInput.trim() ||
-                projectNameInput.trim() === (activeProject?.name || "")
-              }
-              className="shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10 px-5"
+              type="button"
+              variant="secondary"
+              disabled={isRegeneratingThumbnails || !videoLibraryPath}
+              onClick={handleRegenerateAllThumbnails}
+              className="flex items-center gap-2"
             >
-              {isRenamingProject ? (
+              {isRegeneratingThumbnails ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin text-black" />
-                  <span>Renaming...</span>
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                  <span>Regenerating Thumbnails...</span>
                 </>
               ) : (
                 <>
-                  <Check className="h-4 w-4 text-black" />
-                  <span>Save Name</span>
+                  <RefreshCw className="h-4 w-4 text-amber-400" />
+                  <span>Regenerate All Video Covers</span>
                 </>
               )}
             </Button>
           </div>
-          <p className="text-[11px] font-mono text-white/40">
-            Renaming updates your project and refreshes your workspace.
-          </p>
         </div>
-      </form>
-
-      <div className="border-t border-white/10 pt-5 space-y-3">
-        <div className="space-y-1">
-          <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
-            Regenerate Video Cover Thumbnails
-          </label>
-          <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Regenerates video cover preview images across your project using randomized frame timestamps.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={isRegeneratingThumbnails || !videoLibraryPath}
-          onClick={handleRegenerateAllThumbnails}
-          className="flex items-center gap-2"
-        >
-          {isRegeneratingThumbnails ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-              <span>Regenerating Thumbnails...</span>
-            </>
-          ) : (
-            <>
-              <RefreshCw className="h-4 w-4 text-amber-400" />
-              <span>Regenerate All Video Covers</span>
-            </>
-          )}
-        </Button>
       </div>
     </div>
   );

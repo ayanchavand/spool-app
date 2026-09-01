@@ -536,7 +536,7 @@ function AppContent() {
                   overflow: activeRoute.view === "ORGANIZE_MEDIA" ? undefined : "hidden",
                 }}
               >
-                {activeRootPath && <MediaOrganizer rootPath={activeRootPath} />}
+                {activeRootPath && <MediaOrganizer rootPath={activeRootPath} libraryConfig={libraryConfig} />}
               </div>
 
               {activeRoute.view === "CANVAS" && activeRootPath && (

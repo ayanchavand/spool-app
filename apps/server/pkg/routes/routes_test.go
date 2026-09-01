@@ -810,7 +810,7 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 		t.Errorf("Expected empty description initially, got %q", getResp.Metadata.Description)
 	}
 
-	// 3. POST update metadata with description & sources
+	// 3. POST update metadata with description, sources, and custom attributes
 	updateBody, _ := json.Marshal(models.UpdateFolderMetaRequest{
 		RootPath:    tempDir,
 		FolderPath:  "cyberpunk_refs",
@@ -818,6 +818,10 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 		Sources: []models.FolderSource{
 			{ID: "src-1", Title: "ArtStation Project", URL: "https://artstation.com/example"},
 			{ID: "src-2", Title: "Pinterest Board", URL: "https://pinterest.com/example"},
+		},
+		Attributes: map[string]interface{}{
+			"Body Type": []string{"Athletic"},
+			"Pose Type": "Dynamic Action",
 		},
 	})
 	updateReq := httptest.NewRequest("POST", "/api/media/folder/meta", bytes.NewBuffer(updateBody))
@@ -843,8 +847,11 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 	if len(getResp2.Metadata.Sources) != 2 {
 		t.Errorf("Expected 2 sources, got %d", len(getResp2.Metadata.Sources))
 	}
+	if getResp2.Metadata.Attributes["Pose Type"] != "Dynamic Action" {
+		t.Errorf("Expected Pose Type 'Dynamic Action', got %v", getResp2.Metadata.Attributes["Pose Type"])
+	}
 
-	// 5. Verify GET /api/media/folders tree includes hasMetadata = true
+	// 5. Verify GET /api/media/folders tree includes hasMetadata = true, isLeaf = true, and attributes
 	treeReq := httptest.NewRequest("GET", "/api/media/folders?rootPath="+tempDir, nil)
 	treeW := httptest.NewRecorder()
 	r.ServeHTTP(treeW, treeReq)
@@ -858,8 +865,14 @@ func TestFolderMetadataEndpoints(t *testing.T) {
 			if !rootNode.HasMetadata {
 				t.Errorf("Expected HasMetadata=true on cyberpunk_refs node")
 			}
+			if !rootNode.IsLeaf {
+				t.Errorf("Expected IsLeaf=true on cyberpunk_refs node")
+			}
 			if rootNode.SourcesCount != 2 {
 				t.Errorf("Expected SourcesCount=2 on cyberpunk_refs node, got %d", rootNode.SourcesCount)
+			}
+			if rootNode.Attributes["Pose Type"] != "Dynamic Action" {
+				t.Errorf("Expected Pose Type attribute on node, got %v", rootNode.Attributes["Pose Type"])
 			}
 		}
 	}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FileText,
@@ -7,13 +7,47 @@ import {
   Edit3,
   Plus,
   ChevronDown,
+  Tag,
+  User,
+  Trees,
+  Sword,
+  Camera,
+  Box,
+  Shield,
+  Flame,
+  FolderTree,
+  Sliders,
+  Sparkles,
+  Package,
 } from "lucide-react";
-import type { FolderMetadata } from "@reference-vault/shared";
+import type { FolderMetadata, LibraryConfig } from "@reference-vault/shared";
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
+  User: User,
+  Trees: Trees,
+  Sword: Sword,
+  Camera: Camera,
+  Box: Box,
+  Shield: Shield,
+  Flame: Flame,
+  Tag: Tag,
+  FolderTree: FolderTree,
+  Sliders: Sliders,
+  Sparkles: Sparkles,
+};
+
+function getGroupIcon(iconName?: string) {
+  if (iconName && ICON_MAP[iconName]) {
+    return ICON_MAP[iconName];
+  }
+  return Package;
+}
 
 interface FolderInfoBannerProps {
   folderPath: string;
   folderName: string;
   metadata?: FolderMetadata | null;
+  libraryConfig?: LibraryConfig;
   onEdit: () => void;
 }
 
@@ -21,14 +55,93 @@ export function FolderInfoBanner({
   folderPath,
   folderName,
   metadata,
+  libraryConfig,
   onEdit,
 }: FolderInfoBannerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
+  const groups = useMemo(() => libraryConfig?.groups || [], [libraryConfig?.groups]);
+  const fields = useMemo(() => libraryConfig?.fields || [], [libraryConfig?.fields]);
+
   const hasDescription = !!metadata?.description?.trim();
   const sources = metadata?.sources || [];
   const hasSources = sources.length > 0;
-  const hasContent = hasDescription || hasSources;
+
+  const attributes = metadata?.attributes || {};
+  const attributeEntries = useMemo(() => {
+    return Object.entries(attributes).filter(([_, val]) => {
+      if (Array.isArray(val)) return val.length > 0;
+      return typeof val === "string" && val.trim().length > 0;
+    });
+  }, [attributes]);
+  const hasAttributes = attributeEntries.length > 0;
+
+  const groupedShowcases = useMemo(() => {
+    if (!hasAttributes) return [];
+
+    interface GroupShowcase {
+      id: string;
+      title: string;
+      icon?: string;
+      isLeafScope?: boolean;
+      entries: Array<{ key: string; label: string; values: string[] }>;
+    }
+
+    const groupMap = new Map<string, GroupShowcase>();
+    const ungroupedEntries: Array<{ key: string; label: string; values: string[] }> = [];
+
+    for (const [attrKey, attrVal] of attributeEntries) {
+      const values = Array.isArray(attrVal)
+        ? attrVal.filter(Boolean)
+        : typeof attrVal === "string" && attrVal.trim()
+        ? [attrVal.trim()]
+        : [];
+      if (values.length === 0) continue;
+
+      const matchingField = fields.find((f) => f.name.toLowerCase() === attrKey.toLowerCase());
+      const matchingGroup = matchingField?.group
+        ? groups.find(
+            (g) =>
+              g.id === matchingField.group ||
+              g.name.toLowerCase() === matchingField.group?.toLowerCase()
+          )
+        : undefined;
+
+      if (matchingGroup) {
+        let showcase = groupMap.get(matchingGroup.id);
+        if (!showcase) {
+          showcase = {
+            id: matchingGroup.id,
+            title: matchingGroup.name,
+            icon: matchingGroup.icon,
+            isLeafScope: matchingGroup.targetType === "folder" || matchingField?.leafOnly,
+            entries: [],
+          };
+          groupMap.set(matchingGroup.id, showcase);
+        }
+        showcase.entries.push({ key: attrKey, label: matchingField?.name || attrKey, values });
+      } else {
+        ungroupedEntries.push({
+          key: attrKey,
+          label: matchingField?.name || attrKey,
+          values,
+        });
+      }
+    }
+
+    const list: GroupShowcase[] = Array.from(groupMap.values());
+    if (ungroupedEntries.length > 0) {
+      list.push({
+        id: "__general__",
+        title: "General Details",
+        icon: "Tag",
+        entries: ungroupedEntries,
+      });
+    }
+    return list;
+  }, [attributeEntries, fields, groups, hasAttributes]);
+
+  const hasContent = hasDescription || hasSources || hasAttributes;
 
   if (!hasContent) {
     return (
@@ -40,15 +153,15 @@ export function FolderInfoBanner({
       >
         <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
           <FileText size={13} className="text-[var(--accent)] opacity-70" />
-          <span>No folder description or source links added yet.</span>
+          <span>No folder details, notes, or source links added yet.</span>
         </div>
         <button
           type="button"
           onClick={onEdit}
-          className="rv-btn rv-btn-secondary rv-btn-xs flex items-center gap-1.5 text-xs font-medium"
+          className="rv-btn rv-btn-secondary rv-btn-xs flex items-center gap-1.5 text-xs font-medium cursor-pointer"
         >
-          <Plus size={12} className="text-[var(--accent)]" />
-          <span>Add notes & sources</span>
+          <Plus size={12} className="text-emerald-400" />
+          <span>Add details & notes</span>
         </button>
       </motion.div>
     );
@@ -62,21 +175,21 @@ export function FolderInfoBanner({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: "easeOut" }}
-      className="mb-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3 text-xs shadow-xs transition-all space-y-2.5"
+      className="mb-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3.5 text-xs shadow-xs transition-all space-y-3"
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-semibold">
           <FileText size={13} className="text-[var(--accent)] shrink-0" />
-          <span>Folder Notes & Sources</span>
+          <span>Folder Details & Properties</span>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={onEdit}
-            className="rv-btn rv-btn-ghost rv-btn-xs text-[11px] flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            title="Edit folder description & sources"
+            className="rv-btn rv-btn-ghost rv-btn-xs text-[11px] flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            title="Edit folder attributes, description & sources"
           >
             <Edit3 size={11} className="text-[var(--accent)]" />
             <span>Edit</span>
@@ -101,9 +214,70 @@ export function FolderInfoBanner({
         </div>
       </div>
 
+      {/* Cohesive Attribute Group Table Showcases */}
+      {hasAttributes && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-0.5">
+          {groupedShowcases.map((showcase) => {
+            const GroupIcon = getGroupIcon(showcase.icon);
+            return (
+              <div
+                key={showcase.id}
+                className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)]/80 backdrop-blur-sm overflow-hidden shadow-xs flex flex-col"
+              >
+                {/* Dossier / Spec Header */}
+                <div className="flex items-center justify-between px-3 py-2 bg-[var(--surface-2)]/80 border-b border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                      <GroupIcon size={12} />
+                    </div>
+                    <span className="font-semibold text-xs text-white tracking-wide">
+                      {showcase.title}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-tertiary)]">
+                    {showcase.isLeafScope && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-medium">
+                        🌿 Leaf Specs
+                      </span>
+                    )}
+                    <span className="text-[var(--text-ghost)]">
+                      {showcase.entries.length} {showcase.entries.length === 1 ? "field" : "fields"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Spec Table Rows */}
+                <div className="divide-y divide-[var(--border-subtle)] flex-1 text-xs">
+                  {showcase.entries.map((entry) => (
+                    <div
+                      key={entry.key}
+                      className="grid grid-cols-[130px_1fr] items-center hover:bg-white/[0.02] transition-colors min-h-[34px]"
+                    >
+                      <div className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] font-medium border-r border-[var(--border-subtle)] bg-[var(--surface-2)]/25 truncate">
+                        {entry.label}
+                      </div>
+                      <div className="px-3 py-1.5 flex flex-wrap items-center gap-1.5">
+                        {entry.values.map((v, vIdx) => (
+                          <span
+                            key={vIdx}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 text-xs font-medium"
+                          >
+                            {v}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Description Text */}
       {hasDescription && (
-        <div className="text-[var(--text-primary)] text-xs leading-relaxed whitespace-pre-line font-sans">
+        <div className="text-[var(--text-primary)] text-xs leading-relaxed whitespace-pre-line font-sans pt-0.5">
           <AnimatePresence mode="wait" initial={false}>
             {isExpanded || !isLongDescription ? (
               <motion.div

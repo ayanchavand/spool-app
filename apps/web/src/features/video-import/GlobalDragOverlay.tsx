@@ -357,7 +357,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                   </span>
                   <h3 data-drop-zone="media" className="text-2xl font-bold text-white">Save to Media Library</h3>
                   <p data-drop-zone="media" className="text-xs sm:text-sm text-white/70 font-mono leading-relaxed">
-                    Downloads high-res image locally into your vault, extracts dimensions, generates sidecar tags, and syncs your library.
+                    Downloads high-res image locally into your vault, organizes details and tags, and syncs your library.
                   </p>
                 </div>
                 <div

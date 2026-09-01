@@ -199,15 +199,28 @@ type CaptureFrameResponse struct {
 	SavedPath string `json:"savedPath"`
 }
 
+type AttributeGroup struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	TargetType  string `json:"targetType,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+}
+
 type LibraryConfigField struct {
-	Name    string   `json:"name"`
-	Type    string   `json:"type"`
-	IsMulti bool     `json:"isMulti"`
-	Values  []string `json:"values"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"`
+	IsMulti  bool     `json:"isMulti"`
+	Values   []string `json:"values"`
+	LeafOnly *bool    `json:"leafOnly,omitempty"`
+	Group    string   `json:"group,omitempty"`
+	Enabled  *bool    `json:"enabled,omitempty"`
 }
 
 type LibraryConfig struct {
 	Fields []LibraryConfigField `json:"fields"`
+	Groups []AttributeGroup     `json:"groups,omitempty"`
 }
 
 type GetLibraryConfigRequest struct {
@@ -337,9 +350,10 @@ type CanvasGroup struct {
 
 type CanvasNode struct {
 	ID           string   `json:"id"`
-	Type         string   `json:"type"` // "image", "video", "text"
+	Type         string   `json:"type"` // "image", "video", "text", "palette"
 	RelativePath *string  `json:"relativePath,omitempty"`
 	Text         *string  `json:"text,omitempty"`
+	Colors       []string `json:"colors,omitempty"`
 	X            float64  `json:"x"`
 	Y            float64  `json:"y"`
 	Width        float64  `json:"width"`
@@ -641,21 +655,26 @@ type FolderSource struct {
 }
 
 type FolderMetadata struct {
-	Description string         `json:"description"`
-	Sources     []FolderSource `json:"sources"`
-	UpdatedAtMs int64          `json:"updatedAtMs,omitempty"`
+	Description   string                 `json:"description"`
+	Sources       []FolderSource         `json:"sources"`
+	Attributes    map[string]interface{} `json:"attributes,omitempty"`
+	EnabledGroups []string               `json:"enabledGroups,omitempty"`
+	UpdatedAtMs   int64                  `json:"updatedAtMs,omitempty"`
 }
 
 type MediaFolderNode struct {
-	Name           string            `json:"name"`
-	Path           string            `json:"path"`
-	MediaType      string            `json:"mediaType,omitempty"`
-	FileCount      int               `json:"fileCount"`
-	TotalSizeBytes int64             `json:"totalSizeBytes"`
-	Subfolders     []MediaFolderNode `json:"subfolders"`
-	HasMetadata    bool              `json:"hasMetadata,omitempty"`
-	Description    string            `json:"description,omitempty"`
-	SourcesCount   int               `json:"sourcesCount,omitempty"`
+	Name           string                 `json:"name"`
+	Path           string                 `json:"path"`
+	MediaType      string                 `json:"mediaType,omitempty"`
+	FileCount      int                    `json:"fileCount"`
+	TotalSizeBytes int64                  `json:"totalSizeBytes"`
+	Subfolders     []MediaFolderNode      `json:"subfolders"`
+	HasMetadata    bool                   `json:"hasMetadata,omitempty"`
+	Description    string                 `json:"description,omitempty"`
+	SourcesCount   int                    `json:"sourcesCount,omitempty"`
+	Attributes     map[string]interface{} `json:"attributes,omitempty"`
+	EnabledGroups  []string               `json:"enabledGroups,omitempty"`
+	IsLeaf         bool                   `json:"isLeaf"`
 }
 
 type GetMediaFoldersRequest struct {
@@ -681,10 +700,12 @@ type GetFolderMetaResponse struct {
 }
 
 type UpdateFolderMetaRequest struct {
-	RootPath    string         `json:"rootPath"`
-	FolderPath  string         `json:"folderPath"`
-	Description string         `json:"description"`
-	Sources     []FolderSource `json:"sources"`
+	RootPath      string                 `json:"rootPath"`
+	FolderPath    string                 `json:"folderPath"`
+	Description   string                 `json:"description"`
+	Sources       []FolderSource         `json:"sources"`
+	Attributes    map[string]interface{} `json:"attributes,omitempty"`
+	EnabledGroups []string               `json:"enabledGroups,omitempty"`
 }
 
 type UpdateFolderMetaResponse struct {

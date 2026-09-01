@@ -59,7 +59,7 @@ export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
       {/* Blender Bridge Status */}
       <div
         className="rv-statusbar-item flex items-center gap-1.5"
-        title={blenderConnected ? "Blender Addon Connected & Ready" : "Blender Bridge Hub Active (Addon Idle)"}
+        title={blenderConnected ? "Blender Addon Connected & Ready" : "Blender Bridge Active (Waiting for Addon)"}
       >
         <BlenderIcon size={11} className={blenderConnected ? "text-amber-400" : "text-[var(--text-ghost)]"} />
         <span className={blenderConnected ? "text-amber-400 font-medium" : "text-[var(--text-ghost)]"}>

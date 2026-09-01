@@ -65,38 +65,35 @@ func isContained(root, target string) bool {
 }
 
 func getUniqueDestPath(destDir, filename, srcPath string) string {
-	destPath := filepath.Join(destDir, filename)
-	if srcPath != "" && destPath == srcPath {
-		return destPath
+	return services.GetUniqueDestPath(destDir, filename, srcPath)
+}
+
+type resolvedRootCacheEntry struct {
+	canonical  string
+	resolvedAt time.Time
+}
+
+var (
+	rootCacheMu sync.RWMutex
+	rootCache   = make(map[string]resolvedRootCacheEntry)
+)
+
+func getCachedResolvedRoot(path string) (string, bool) {
+	rootCacheMu.RLock()
+	defer rootCacheMu.RUnlock()
+	entry, ok := rootCache[path]
+	if ok && time.Since(entry.resolvedAt) < 60*time.Second {
+		return entry.canonical, true
 	}
-	if _, err := os.Stat(destPath); os.IsNotExist(err) {
-		return destPath
-	}
+	return "", false
+}
 
-	ext := filepath.Ext(filename)
-	base := strings.TrimSuffix(filename, ext)
-
-	prefix := base
-	startNum := 1
-
-	re := regexp.MustCompile(`^(.*)_(\d+)$`)
-	matches := re.FindStringSubmatch(base)
-	if len(matches) == 3 {
-		prefix = matches[1]
-		if num, err := strconv.Atoi(matches[2]); err == nil {
-			startNum = num + 1
-		}
-	}
-
-	for i := startNum; ; i++ {
-		candidateName := fmt.Sprintf("%s_%d%s", prefix, i, ext)
-		candidatePath := filepath.Join(destDir, candidateName)
-		if srcPath != "" && candidatePath == srcPath {
-			return candidatePath
-		}
-		if _, err := os.Stat(candidatePath); os.IsNotExist(err) {
-			return candidatePath
-		}
+func setCachedResolvedRoot(path, canonical string) {
+	rootCacheMu.Lock()
+	defer rootCacheMu.Unlock()
+	rootCache[path] = resolvedRootCacheEntry{
+		canonical:  canonical,
+		resolvedAt: time.Now(),
 	}
 }
 
@@ -107,6 +104,10 @@ func resolveAndValidateLibraryRoot(rootPath string) (string, *models.ApiErrorRes
 	}
 	if pathToValidate == "" {
 		return "", &models.ApiErrorResponse{Error: "INVALID_LIBRARY_ROOT", Message: "rootPath must not be empty."}, http.StatusBadRequest
+	}
+
+	if cached, ok := getCachedResolvedRoot(pathToValidate); ok {
+		return cached, nil, http.StatusOK
 	}
 
 	realPath, err := filepath.EvalSymlinks(pathToValidate)
@@ -123,7 +124,9 @@ func resolveAndValidateLibraryRoot(rootPath string) (string, *models.ApiErrorRes
 			fbPath, fbErr := filepath.EvalSymlinks(os.Getenv("DEFAULT_LIBRARY_PATH"))
 			if fbErr == nil {
 				if fbInfo, fbStatErr := os.Stat(fbPath); fbStatErr == nil && fbInfo.IsDir() {
-					return filepath.ToSlash(fbPath), nil, http.StatusOK
+					res := filepath.ToSlash(fbPath)
+					setCachedResolvedRoot(pathToValidate, res)
+					return res, nil, http.StatusOK
 				}
 			}
 		}
@@ -145,7 +148,9 @@ func resolveAndValidateLibraryRoot(rootPath string) (string, *models.ApiErrorRes
 		}
 	}
 
-	return filepath.ToSlash(cleanReal), nil, http.StatusOK
+	result := filepath.ToSlash(cleanReal)
+	setCachedResolvedRoot(pathToValidate, result)
+	return result, nil, http.StatusOK
 }
 
 func getContentType(filePath string) string {
@@ -766,7 +771,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				info, err := os.Stat(fullPath)
+				f, err := os.Open(fullPath)
+				if err != nil {
+					sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "File not found", mediaPath)
+					return
+				}
+				defer f.Close()
+
+				info, err := f.Stat()
 				if err != nil || info.IsDir() {
 					sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "File not found", mediaPath)
 					return
@@ -785,7 +797,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				w.Header().Set("Accept-Ranges", "bytes")
 				w.Header().Set("Content-Type", cType)
 
-				http.ServeFile(w, r, fullPath)
+				http.ServeContent(w, r, filepath.Base(fullPath), info.ModTime(), f)
 			})
 
 			// GET /api/media/thumbnail
@@ -828,7 +840,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 						if err := services.GenerateImageThumbnail(mediaFullPath, thumbPath, 400); err != nil {
 							// Graceful fallback: serve the original image directly
 							// (happens for webp, avif, tga, exr, hdr — formats Go can't decode)
-							info, statErr := os.Stat(mediaFullPath)
+							origFile, origErr := os.Open(mediaFullPath)
+							if origErr != nil {
+								sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Media file not found", mediaPath)
+								return
+							}
+							defer origFile.Close()
+
+							info, statErr := origFile.Stat()
 							if statErr != nil {
 								sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Media file not found", mediaPath)
 								return
@@ -838,15 +857,29 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 							w.Header().Set("Content-Type", cType)
 							w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 							w.Header().Set("ETag", etag)
-							http.ServeFile(w, r, mediaFullPath)
+							http.ServeContent(w, r, filepath.Base(mediaFullPath), info.ModTime(), origFile)
 							return
 						}
 					}
 
-					info, err := os.Stat(thumbPath)
+					thumbFile, err := os.Open(thumbPath)
 					if err != nil {
 						// Thumb file wasn't created (edge case) — serve original
-						http.ServeFile(w, r, mediaFullPath)
+						origFile, origErr := os.Open(mediaFullPath)
+						if origErr != nil {
+							sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Media file not found", mediaPath)
+							return
+						}
+						defer origFile.Close()
+						info, _ := origFile.Stat()
+						http.ServeContent(w, r, filepath.Base(mediaFullPath), info.ModTime(), origFile)
+						return
+					}
+					defer thumbFile.Close()
+
+					info, err := thumbFile.Stat()
+					if err != nil {
+						sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Media file not found", mediaPath)
 						return
 					}
 
@@ -854,7 +887,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					w.Header().Set("Content-Type", "image/jpeg")
 					w.Header().Set("Cache-Control", "public, max-age=604800, stale-while-revalidate=2592000")
 					w.Header().Set("ETag", etag)
-					http.ServeFile(w, r, thumbPath)
+					http.ServeContent(w, r, filepath.Base(thumbPath), info.ModTime(), thumbFile)
 					return
 				}
 
@@ -880,7 +913,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					}
 				}
 
-				info, err := os.Stat(thumbPath)
+				thumbFile, err := os.Open(thumbPath)
+				if err != nil {
+					sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Thumbnail not found", mediaPath)
+					return
+				}
+				defer thumbFile.Close()
+
+				info, err := thumbFile.Stat()
 				if err != nil {
 					sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "Thumbnail not found", mediaPath)
 					return
@@ -891,7 +931,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 				w.Header().Set("ETag", etag)
 
-				http.ServeFile(w, r, thumbPath)
+				http.ServeContent(w, r, filepath.Base(thumbPath), info.ModTime(), thumbFile)
 			})
 
 			// POST /api/media/upload
@@ -1365,8 +1405,10 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				updatedMeta, err := services.WriteFolderMeta(canonicalRoot, req.FolderPath, models.FolderMetadata{
-					Description: req.Description,
-					Sources:     req.Sources,
+					Description:   req.Description,
+					Sources:       req.Sources,
+					Attributes:    req.Attributes,
+					EnabledGroups: req.EnabledGroups,
 				})
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "FOLDER_META_WRITE_FAILED", err.Error(), req.FolderPath)
@@ -2628,6 +2670,11 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 		})
 	})
 
+	var spaFileServer http.Handler
+	if webDistPath != "" {
+		spaFileServer = http.FileServer(http.Dir(webDistPath))
+	}
+
 	// Catch-all handler for API 404 and Web SPA static serving
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api") {
@@ -2645,7 +2692,11 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				} else if ext == ".png" || ext == ".jpg" || ext == ".svg" || ext == ".ico" {
 					w.Header().Set("Cache-Control", "public, max-age=604800")
 				}
-				http.FileServer(http.Dir(webDistPath)).ServeHTTP(w, r)
+				if spaFileServer != nil {
+					spaFileServer.ServeHTTP(w, r)
+				} else {
+					http.FileServer(http.Dir(webDistPath)).ServeHTTP(w, r)
+				}
 				return
 			}
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")

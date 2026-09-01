@@ -14,6 +14,7 @@ import {
   Inbox,
   Layers,
   FileText,
+  Tag,
 } from "lucide-react";
 import type { MediaFolderNode } from "@reference-vault/shared";
 import type { MediaTypeFilter, SmartBucketFilter } from "./types";
@@ -289,7 +290,18 @@ function FolderTreeNodeItem({
 
           <span className="truncate text-xs tracking-tight capitalize">{node.name}</span>
 
-          {node.hasMetadata && (
+          {node.attributes && Object.keys(node.attributes).length > 0 ? (
+            <span
+              title={`Custom Attributes: ${Object.entries(node.attributes)
+                .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+                .join(" | ")}`}
+              className={`ml-1 flex items-center shrink-0 ${
+                isActive ? "text-[var(--accent-text)] opacity-90" : "text-emerald-400"
+              }`}
+            >
+              <Tag size={11} />
+            </span>
+          ) : node.hasMetadata ? (
             <span
               title={node.description ? `${node.description}` : "Has folder notes & sources"}
               className={`ml-1 flex items-center shrink-0 ${
@@ -298,7 +310,7 @@ function FolderTreeNodeItem({
             >
               <FileText size={11} />
             </span>
-          )}
+          ) : null}
         </div>
 
         {/* Count badge & Action Buttons */}

@@ -106,7 +106,7 @@ export function MoveToProjectModal({
     >
       <div className="flex flex-col space-y-4 py-2">
         <p className="text-xs text-[var(--text-secondary)]">
-          Select a destination project to transfer the selected media files and their sidecar metadata.
+          Select a destination project to transfer the selected media files along with their tags, ratings, and notes.
         </p>
 
         {/* Search filter */}
@@ -115,7 +115,7 @@ export function MoveToProjectModal({
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search projects by name or directory…"
+            placeholder="Search projects by name…"
             className="pl-9 text-xs"
           />
         </div>

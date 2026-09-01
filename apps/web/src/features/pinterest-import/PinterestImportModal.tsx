@@ -20,6 +20,19 @@ import {
 import { Dialog, Button, Input, TagInput, Badge, Card, useToast } from "../../components/ui";
 import { useVaultNavigate } from "../../lib/router";
 import { usePinterestImport } from "./usePinterestImport";
+import { getMediaFolders } from "../../lib/api";
+import type { MediaFolderNode } from "@reference-vault/shared";
+
+function flattenFolders(nodes: MediaFolderNode[]): string[] {
+  const result: string[] = [];
+  for (const node of nodes) {
+    if (node.path) result.push(node.path);
+    if (node.subfolders && node.subfolders.length > 0) {
+      result.push(...flattenFolders(node.subfolders));
+    }
+  }
+  return result;
+}
 
 export interface PinterestImportModalProps {
   open: boolean;
@@ -38,6 +51,16 @@ export function PinterestImportModal({
 }: PinterestImportModalProps) {
   const navigate = useVaultNavigate();
   const { showToast } = useToast();
+  const [existingFolders, setExistingFolders] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!rootPath) return;
+    getMediaFolders(rootPath)
+      .then((res) => {
+        setExistingFolders(flattenFolders(res.folders || []));
+      })
+      .catch(() => {});
+  }, [rootPath]);
 
   const {
     url,
@@ -452,15 +475,21 @@ export function PinterestImportModal({
               {/* Destination Folder */}
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
                 <label style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                  Destination Folder Name (in refvault_media/images/)
+                  Destination Folder Name
                 </label>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
                   <FolderPlus size={18} style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
                   <Input
                     value={targetFolder}
                     onChange={(e) => setTargetFolder(e.target.value)}
-                    placeholder="e.g. concept-art-props"
+                    placeholder="e.g. concept-art-props (or select existing folder)"
+                    list="pinterest-modal-folder-list"
                   />
+                  <datalist id="pinterest-modal-folder-list">
+                    {existingFolders.map((f) => (
+                      <option key={f} value={f} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
 
@@ -480,7 +509,7 @@ export function PinterestImportModal({
                   <LayoutGrid size={18} style={{ color: "var(--accent)" }} />
                   <div>
                     <div style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                      Create PureRef Canvas Moodboard
+                      Create Canvas Moodboard
                     </div>
                     <div style={{ fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
                       Auto-arrange all imported pins onto an infinite moodboard canvas
@@ -626,7 +655,7 @@ export function PinterestImportModal({
                   {progress?.status === "fetching_pins"
                     ? "Fetching board pins from Pinterest..."
                     : progress?.status === "creating_board"
-                    ? "Generating PureRef Canvas Moodboard..."
+                    ? "Creating Canvas Moodboard..."
                     : `Downloading pins (${progress?.downloadedCount || 0} of ${progress?.totalPins || preview?.pinCount || 0})`}
                 </span>
                 <span style={{ fontSize: "var(--text-label)", fontFamily: "var(--font-mono)", color: "var(--accent)" }}>
@@ -794,8 +823,7 @@ export function PinterestImportModal({
                 Import Completed!
               </h3>
               <p style={{ fontSize: "var(--text-body-sm)", color: "var(--text-secondary)", margin: 0 }}>
-                Saved <strong>{progress?.downloadedCount}</strong> images and metadata sidecars into folder{" "}
-                <code>refvault_media/images/{progress?.targetFolder}</code>
+                Saved <strong>{progress?.downloadedCount}</strong> images and reference tags into <strong>{progress?.targetFolder}</strong>
               </p>
             </div>
 

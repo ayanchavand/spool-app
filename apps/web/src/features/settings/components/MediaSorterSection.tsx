@@ -156,7 +156,7 @@ export function MediaSorterSection({ videoLibraryPath }: MediaSorterSectionProps
       {/* Aspect Preset Selection Grid */}
       <div className="space-y-2.5">
         <span className="font-mono text-[11px] uppercase tracking-wider text-white/60 font-semibold block">
-          1. Select Anatomy / Nudity Aspect Rule
+          1. Select Content Filter Rule
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
           {SORT_PRESET_OPTIONS.map((preset) => {
@@ -203,13 +203,13 @@ export function MediaSorterSection({ videoLibraryPath }: MediaSorterSectionProps
         <div className="p-4 rounded-2xl border border-white/10 bg-black/40 space-y-4 animate-[rv-fade-in_0.2s_ease-out]">
           <div className="flex items-center gap-2">
             <Filter className="h-4 w-4 text-purple-400" />
-            <span className="text-xs font-bold text-white">Custom Anatomy Rule Builder</span>
+            <span className="text-xs font-bold text-white">Custom Content Filter Builder</span>
           </div>
 
           {/* Required Classes Selection */}
           <div className="space-y-2">
             <span className="font-mono text-[10px] uppercase text-white/60 block">
-              Required Classes (Must be detected)
+              Required Content (Must be present)
             </span>
             <div className="flex flex-wrap gap-2">
               {["nipple", "vagina", "penis", "anus", "make_love"].map((cls) => {
@@ -235,7 +235,7 @@ export function MediaSorterSection({ videoLibraryPath }: MediaSorterSectionProps
           {/* Excluded Classes Selection */}
           <div className="space-y-2">
             <span className="font-mono text-[10px] uppercase text-white/60 block">
-              Excluded Classes (Must NOT be detected)
+              Excluded Content (Must not be present)
             </span>
             <div className="flex flex-wrap gap-2">
               {["nipple", "vagina", "penis", "anus", "make_love"].map((cls) => {
@@ -321,7 +321,7 @@ export function MediaSorterSection({ videoLibraryPath }: MediaSorterSectionProps
               {
                 id: "specific_subfolder" as const,
                 label: "Specific Subfolder",
-                desc: "Target one specific directory",
+                desc: "Target one specific folder",
                 icon: "📂",
               },
             ].map((mode) => {

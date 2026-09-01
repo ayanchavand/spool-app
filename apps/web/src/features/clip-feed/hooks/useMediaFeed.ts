@@ -1,8 +1,134 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { scanMedia, scanLibrary, ApiError } from "../../../lib/api";
+import { scanMedia, scanLibrary, getMediaFolders, getLibraryConfig, ApiError } from "../../../lib/api";
 import { useFeature } from "../../../lib/featuresContext";
 import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
+import type { LibraryConfig, MediaFolderNode } from "@reference-vault/shared";
 import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache, extractFolderCategories } from "../utils";
+
+function normalizeFolderPath(p: string): string {
+  if (!p) return "";
+  let clean = p.replace(/\\/g, "/").trim();
+  // Strip leading refvault_media/, refvault_videos/, media/
+  clean = clean.replace(/^[/\\]*(refvault_media|refvault_videos|media)[/\\]*/i, "");
+  // Strip leading images/, videos/, gifs/ if followed by subfolder
+  clean = clean.replace(/^(images|videos|gifs)[/\\]+/i, "");
+  // Strip trailing slashes
+  clean = clean.replace(/\/+$/, "");
+  return clean.toLowerCase();
+}
+
+function flattenFolderAttributes(
+  nodes: MediaFolderNode[],
+  map: Map<string, Record<string, string | string[]>>
+) {
+  for (const node of nodes) {
+    if (node.attributes && Object.keys(node.attributes).length > 0) {
+      const rawPath = node.path.replace(/\\/g, "/").toLowerCase();
+      const normPath = normalizeFolderPath(node.path);
+
+      if (rawPath) map.set(rawPath, node.attributes);
+      if (normPath) map.set(normPath, node.attributes);
+      if (rawPath.startsWith("images/")) map.set(rawPath.slice(7), node.attributes);
+      if (rawPath.startsWith("videos/")) map.set(rawPath.slice(7), node.attributes);
+    }
+    if (node.subfolders && node.subfolders.length > 0) {
+      flattenFolderAttributes(node.subfolders, map);
+    }
+  }
+}
+
+function getItemAttributes(
+  mediaPath: string,
+  folderAttrMap: Map<string, Record<string, string | string[]>>,
+  directAttributes?: Record<string, string | string[]>
+): Record<string, string | string[]> | undefined {
+  const merged: Record<string, string | string[]> = {};
+  let foundAny = false;
+
+  // 1. Hierarchical folder categories (from root ancestor to leaf folder)
+  const categories = extractFolderCategories(mediaPath);
+  for (const cat of categories) {
+    const norm = normalizeFolderPath(cat);
+    const attrs = folderAttrMap.get(norm) || folderAttrMap.get(cat.toLowerCase());
+    if (attrs) {
+      Object.assign(merged, attrs);
+      foundAny = true;
+    }
+  }
+
+  // 2. Normalized directory of the media file
+  const normalized = normalizeFolderPath(mediaPath);
+  const lastSlash = normalized.lastIndexOf("/");
+  if (lastSlash !== -1) {
+    const dir = normalized.substring(0, lastSlash);
+    const attrs = folderAttrMap.get(dir);
+    if (attrs) {
+      Object.assign(merged, attrs);
+      foundAny = true;
+    }
+  }
+
+  // 3. Raw mediaPath directory lookup
+  const rawNormalized = mediaPath.replace(/\\/g, "/");
+  const rawLastSlash = rawNormalized.lastIndexOf("/");
+  if (rawLastSlash !== -1) {
+    const rawDir = rawNormalized.substring(0, rawLastSlash).toLowerCase();
+    const attrs = folderAttrMap.get(rawDir);
+    if (attrs) {
+      Object.assign(merged, attrs);
+      foundAny = true;
+    }
+  }
+
+  // 4. Merge any explicit direct attributes (e.g. from companion metadata)
+  if (directAttributes && Object.keys(directAttributes).length > 0) {
+    Object.assign(merged, directAttributes);
+    foundAny = true;
+  }
+
+  return foundAny ? merged : undefined;
+}
+
+export function findAttributeValue(
+  attrs: Record<string, string | string[]> | undefined,
+  targetKey: string
+): string | string[] | undefined {
+  if (!attrs) return undefined;
+  if (attrs[targetKey] !== undefined) return attrs[targetKey];
+
+  const targetClean = targetKey.toLowerCase().replace(/[-_\s]+/g, "");
+  for (const [k, v] of Object.entries(attrs)) {
+    const kClean = k.toLowerCase().replace(/[-_\s]+/g, "");
+    if (kClean === targetClean) {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+export function attributeValuesMatch(
+  itemVal: string | string[],
+  selectedVals: string[]
+): boolean {
+  const itemValList: string[] = Array.isArray(itemVal)
+    ? itemVal
+    : typeof itemVal === "string"
+    ? [itemVal]
+    : [];
+
+  return selectedVals.some((selected) => {
+    const selClean = selected.trim().toLowerCase();
+    return itemValList.some((iv) => {
+      if (typeof iv !== "string") return false;
+      const ivClean = iv.trim().toLowerCase();
+      return (
+        ivClean === selClean ||
+        ivClean.includes(selClean) ||
+        selClean.includes(ivClean)
+      );
+    });
+  });
+}
 
 export const INITIAL_BATCH_SIZE = 60;
 export const BATCH_INCREMENT = 36;
@@ -27,6 +153,7 @@ interface UseMediaFeedOptions {
 
 export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   const [items, setItems] = useState<FeedMediaItem[]>([]);
+  const [libraryConfig, setLibraryConfig] = useState<LibraryConfig | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,6 +170,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   const [filterType, setFilterType] = useState<"all" | FeedMediaType>("all");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [selectedAttributes, setSelectedAttributes] = useState<Record<string, string[]>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [gridDensity, setGridDensity] = useState<GridDensity>("balanced");
@@ -75,6 +203,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     setFilterType('all');
     setOnlyFavorites(false);
     setSelectedTag(null);
+    setSelectedAttributes({});
     setSearchQuery('');
     setDebouncedSearchQuery('');
     setVisibleLimit(INITIAL_BATCH_SIZE);
@@ -141,7 +270,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       let mediaFailed = false;
       let libraryFailed = false;
 
-      const [mediaRes, libraryRes] = await Promise.all([
+      const [mediaRes, libraryRes, foldersRes, configRes] = await Promise.all([
         scanMedia(rootPath, { force, signal: controller.signal }).catch((err) => {
           if (err?.name === 'AbortError') throw err;
           console.warn('[ClipFeed] scanMedia failed:', err);
@@ -152,6 +281,14 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
           if (err?.name === 'AbortError') throw err;
           console.warn('[ClipFeed] scanLibrary failed:', err);
           libraryFailed = true;
+          return null;
+        }),
+        getMediaFolders(rootPath).catch((err) => {
+          console.warn('[ClipFeed] getMediaFolders failed:', err);
+          return null;
+        }),
+        getLibraryConfig({ rootPath }).catch((err) => {
+          console.warn('[ClipFeed] getLibraryConfig failed:', err);
           return null;
         }),
       ]);
@@ -168,7 +305,16 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       console.log('scanMedia items:', mediaRes?.items?.length ?? 'null (failed)');
       console.log('scanLibrary videos:', libraryRes?.videos?.length ?? 'null (failed)');
 
-      // If BOTH calls failed, show an error instead of silent empty state
+      if (configRes?.config) {
+        setLibraryConfig(configRes.config);
+      }
+
+      const folderAttrMap = new Map<string, Record<string, string | string[]>>();
+      if (foldersRes?.folders) {
+        flattenFolderAttributes(foldersRes.folders, folderAttrMap);
+      }
+
+      // If BOTH scan calls failed, show an error instead of silent empty state
       if (mediaFailed && libraryFailed) {
         setError("Failed to load media feed — both scan endpoints returned errors.");
         setItems([]);
@@ -192,11 +338,18 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
           const initialAspect =
             item.aspectRatio || getInitialAspectRatio({ mediaPath: item.relativePath, mediaType: type });
 
+          const folderPath = item.relativePath.includes("/")
+            ? item.relativePath.slice(0, item.relativePath.lastIndexOf("/"))
+            : "";
+          const resolvedAttrs = getItemAttributes(item.relativePath, folderAttrMap);
+
           mediaItems.push({
             id: `media-${item.relativePath}`,
             title: cleanTitle,
             mediaType: type,
             mediaPath: item.relativePath,
+            folderPath: folderPath || undefined,
+            attributes: resolvedAttrs,
             mediaUrl: buildMediaUrl(rootPath, item.relativePath),
             thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
             aspectRatio: initialAspect,
@@ -208,6 +361,15 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
 
       if (libraryRes?.videos) {
         libraryRes.videos.forEach((vid, vIdx) => {
+          const vidFolderPath = vid.relativePath.includes("/")
+            ? vid.relativePath.slice(0, vid.relativePath.lastIndexOf("/"))
+            : "";
+          const vidFolderAttrs = getItemAttributes(
+            vid.relativePath,
+            folderAttrMap,
+            (vid.metadata?.attributes as Record<string, string | string[]>) || undefined
+          );
+
           vid.clips.forEach((clip, cIdx) => {
             const clipName = clip.mediaPath.split("/").pop() || `Clip ${cIdx + 1}`;
             const cleanTitle = clipName.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
@@ -219,12 +381,15 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
             }
 
             const initialClipAspect = getInitialAspectRatio({ mediaPath: clip.mediaPath, mediaType: "clip" });
+            const clipAttrs = getItemAttributes(clip.mediaPath, folderAttrMap, vidFolderAttrs);
 
             mediaItems.push({
               id: `clip-${clip.mediaPath}`,
               title: `${vid.relativePath.split("/").pop() || "Video"} • ${cleanTitle}`,
               mediaType: "clip",
               mediaPath: clip.mediaPath,
+              folderPath: vidFolderPath || undefined,
+              attributes: clipAttrs,
               mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
               thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
               aspectRatio: initialClipAspect,
@@ -236,7 +401,10 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
         });
       }
 
-      console.log('Total feed items assembled:', mediaItems.length);
+      const itemsWithAttrs = mediaItems.filter(
+        (i) => i.attributes && Object.keys(i.attributes).length > 0
+      ).length;
+      console.log(`[ClipFeed] Total feed items assembled: ${mediaItems.length} (${itemsWithAttrs} with folder/companion attributes)`);
       console.groupEnd();
 
       setItems(shuffleArray(mediaItems));
@@ -327,6 +495,19 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
           if (!matchesFolder && !matchesCustomTag) return false;
         }
       }
+      // Custom Attribute Filter criteria
+      const activeAttrFilters = Object.entries(selectedAttributes).filter(
+        ([_, vals]) => Array.isArray(vals) && vals.length > 0
+      );
+      if (activeAttrFilters.length > 0) {
+        for (const [attrKey, selectedVals] of activeAttrFilters) {
+          const itemVal = findAttributeValue(item.attributes, attrKey);
+          if (!itemVal) return false;
+          const hasMatch = attributeValuesMatch(itemVal, selectedVals);
+          if (!hasMatch) return false;
+        }
+      }
+
       if (debouncedSearchQuery.trim()) {
         const q = debouncedSearchQuery.toLowerCase();
         const matchesTitle = item.title.toLowerCase().includes(q);
@@ -344,12 +525,47 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     else if (sortOption === "aspect-tall") result = [...result].sort((a, b) => a.aspectRatio - b.aspectRatio);
 
     return result;
-  }, [items, effectiveOnlyCensored, filterType, selectedTag, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
+  }, [items, effectiveOnlyCensored, filterType, selectedTag, selectedAttributes, debouncedSearchQuery, onlyFavorites, favorites, sortOption]);
 
   const visibleItems = useMemo(() => filteredItems.slice(0, visibleLimit), [filteredItems, visibleLimit]);
 
+  const hasActiveAttributeFilters = Object.values(selectedAttributes).some((v) => v.length > 0);
+
   const hasActiveFilters =
-    filterType !== "all" || onlyFavorites || selectedTag !== null || debouncedSearchQuery.trim() !== "";
+    filterType !== "all" ||
+    onlyFavorites ||
+    selectedTag !== null ||
+    hasActiveAttributeFilters ||
+    debouncedSearchQuery.trim() !== "";
+
+  const handleToggleAttributeFilter = useCallback((attrKey: string, val: string) => {
+    setSelectedAttributes((prev) => {
+      const current = prev[attrKey] || [];
+      const exists = current.includes(val);
+      const updated = exists ? current.filter((v) => v !== val) : [...current, val];
+      const next = { ...prev };
+      if (updated.length === 0) {
+        delete next[attrKey];
+      } else {
+        next[attrKey] = updated;
+      }
+      return next;
+    });
+    setVisibleLimit(INITIAL_BATCH_SIZE);
+  }, []);
+
+  const handleClearAttributeFilter = useCallback((attrKey?: string) => {
+    if (attrKey) {
+      setSelectedAttributes((prev) => {
+        const next = { ...prev };
+        delete next[attrKey];
+        return next;
+      });
+    } else {
+      setSelectedAttributes({});
+    }
+    setVisibleLimit(INITIAL_BATCH_SIZE);
+  }, []);
 
   const handleShuffle = useCallback(() => {
     setSortOption("shuffle");
@@ -361,6 +577,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     setFilterType("all");
     setOnlyFavorites(false);
     setSelectedTag(null);
+    setSelectedAttributes({});
     setSearchQuery("");
     setVisibleLimit(INITIAL_BATCH_SIZE);
   }, []);
@@ -379,6 +596,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     setItems,
     filteredItems,
     visibleItems,
+    libraryConfig,
     allTags,
     counts,
     censoredCount,
@@ -394,6 +612,10 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     setOnlyFavorites,
     selectedTag,
     setSelectedTag,
+    selectedAttributes,
+    setSelectedAttributes,
+    handleToggleAttributeFilter,
+    handleClearAttributeFilter,
     searchQuery,
     setSearchQuery,
     gridDensity,

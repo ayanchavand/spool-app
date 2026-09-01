@@ -52,8 +52,11 @@ func PurgeCensoredSidecar(mediaPath string) {
 	base := filepath.Base(mediaPath)
 	_ = os.Remove(filepath.Join(dir, "."+base+".json"))
 	_ = os.Remove(filepath.Join(dir, base+".json"))
-	_ = os.Remove(filepath.Join(dir, "."+strings.ToLower(base)+".json"))
-	_ = os.Remove(filepath.Join(dir, strings.ToLower(base)+".json"))
+	baseLower := strings.ToLower(base)
+	if baseLower != base {
+		_ = os.Remove(filepath.Join(dir, "."+baseLower+".json"))
+		_ = os.Remove(filepath.Join(dir, baseLower+".json"))
+	}
 }
 
 // GetSidecarPath returns the hidden dotfile sidecar path for a given media file.
@@ -94,10 +97,6 @@ func IsSidecarFile(path string) bool {
 // ReadSidecar reads and parses the sidecar JSON file for a given media file.
 // If mediaPath is a censored copy, it reads metadata from the original parent's sidecar.
 func ReadSidecar(mediaPath string) (*SidecarMetadata, error) {
-	if IsCensoredFile(mediaPath) {
-		PurgeCensoredSidecar(mediaPath)
-	}
-
 	canonicalMedia := GetOriginalMediaPath(mediaPath)
 	primaryPath := GetSidecarPath(canonicalMedia)
 	data, err := os.ReadFile(primaryPath)

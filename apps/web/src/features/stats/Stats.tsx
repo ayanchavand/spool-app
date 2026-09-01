@@ -217,7 +217,7 @@ export function Stats({ rootPath }: StatsProps) {
               {formatNumber(stats.totalTagCount)}
             </div>
             <div className="text-xs text-[var(--text-ghost)] mt-1">
-              Across directory & metadata tags
+              Across folder tags and item tags
             </div>
           </div>
         </div>
@@ -235,7 +235,7 @@ export function Stats({ rootPath }: StatsProps) {
               {formatNumber(stats.totalFileCount)}
             </div>
             <div className="text-xs text-[var(--text-ghost)] mt-1">
-              All disk files in vault
+              All files in your project library
             </div>
           </div>
         </div>
@@ -393,7 +393,7 @@ export function Stats({ rootPath }: StatsProps) {
             <div className="flex items-center gap-2">
               <Film size={18} className="text-[var(--accent-amber)]" />
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Largest Video Folders by Disk Size
+                Largest Video Folders by File Size
               </h3>
             </div>
             <span className="text-xs text-[var(--text-ghost)]">Top {stats.largestVideos.length}</span>

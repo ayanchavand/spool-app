@@ -1,6 +1,8 @@
 import type {
   LibraryConfig,
   LibraryConfigField,
+  LibraryConfigFieldType,
+  AttributeGroup,
   ProjectInfo,
   SortMediaAspectPreset,
 } from "@reference-vault/shared";
@@ -17,10 +19,22 @@ export interface SettingsProps {
 
 export interface PresetSchema {
   name: string;
-  type: "video" | "clip";
+  type: LibraryConfigFieldType;
   isMulti: boolean;
   values: string[];
   description: string;
+  leafOnly?: boolean;
+  group?: string;
+}
+
+export interface PresetGroupPack {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  targetType: LibraryConfigFieldType | "all";
+  group: AttributeGroup;
+  fields: PresetSchema[];
 }
 
 export interface SortPresetOption {

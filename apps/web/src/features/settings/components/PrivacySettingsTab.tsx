@@ -420,7 +420,7 @@ export function PrivacySettingsTab({ videoLibraryPath }: PrivacySettingsTabProps
                   {censorStatus?.status === "online"
                     ? `Ready (${censorStatus.cudaAvailable ? censorStatus.gpuName || "GPU Accelerated" : "CPU"})`
                     : censorStatus?.status === "ready_via_cli"
-                    ? "CLI Ready"
+                    ? "Terminal Helper Ready"
                     : censorStatus?.status === "missing_dependencies"
                     ? "Setup Required"
                     : "Offline"}
@@ -441,12 +441,12 @@ export function PrivacySettingsTab({ videoLibraryPath }: PrivacySettingsTabProps
               <span>AI Censor Engine Setup</span>
             </div>
             <p className="text-white/80 leading-relaxed">
-              To enable automatic AI censoring in Spool, start the resident Python sidecar on your host machine:
+              To enable automatic AI privacy protection in Spool, start the local AI helper on your computer:
             </p>
             <div className="rounded-lg bg-black/50 p-2.5 font-mono text-[11px] text-amber-300 space-y-1 select-all border border-white/5">
-              <p className="text-white/40"># 1. Install dependencies (with CUDA acceleration)</p>
+              <p className="text-white/40"># 1. Install dependencies (with CUDA GPU acceleration)</p>
               <p>pip install -r erax-censor-cli/requirements.txt</p>
-              <p className="text-white/40 pt-1"># 2. Start the resident API daemon</p>
+              <p className="text-white/40 pt-1"># 2. Start the local AI background service</p>
               <p>python erax-censor-cli/api_server.py --port 4315</p>
             </div>
           </div>

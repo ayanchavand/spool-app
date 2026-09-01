@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { deleteMedia, deleteClip, deleteVideo, updateMediaTags, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { TagInput, getTagColorClass } from "../../components/ui/TagInput";
@@ -6,6 +7,7 @@ import { Dialog } from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { PaletteViewerModal } from "./PaletteViewerModal";
 import { Film, Loader2, ArrowUp, Shield } from "lucide-react";
+import { motionPhysics, mediaCardVariants } from "../../lib/motionTokens";
 
 // ── Decomposed components ──────────────────────────────────────────────
 import { FeedToolbar } from "./FeedToolbar";
@@ -333,6 +335,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         onShuffle={feed.handleShuffle}
         onRefresh={feed.handleRefresh}
         isLoading={feed.isLoading}
+        libraryConfig={feed.libraryConfig}
       />
 
       {/* Active Privacy Shield Banner (Configured in Settings) */}
@@ -355,6 +358,10 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         setOnlyFavorites={feed.setOnlyFavorites}
         selectedTag={feed.selectedTag}
         setSelectedTag={feed.setSelectedTag}
+        selectedAttributes={feed.selectedAttributes}
+        onToggleAttributeFilter={feed.handleToggleAttributeFilter}
+        onClearAttributeFilter={feed.handleClearAttributeFilter}
+        libraryConfig={feed.libraryConfig}
         searchQuery={feed.searchQuery}
         counts={feed.counts}
         allTags={feed.allTags}
@@ -424,35 +431,54 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               onDeleteRequest={handleInstantDelete}
             />
           ) : (
-            <div className={densityClasses[feed.gridDensity]}>
-              {feed.visibleItems.map((item) => (
-                <FeedCard
-                  key={item.id}
-                  item={item}
-                  globalMuted={globalMuted}
-                  isFavorite={feed.favorites.has(item.id)}
-                  onToggleFavorite={feed.handleToggleFavorite}
-                  onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
-                  onClickCard={() => setActiveModalItem(item)}
-                  onClickPalette={() => setPaletteModalItem(item)}
-                  onClickCensor={censoringEnabled ? (item) => setCensorModalItem(item) : undefined}
-                  onSelectTag={(tag) => {
-                    feed.setSelectedTag(tag);
-                    feed.setVisibleLimit(INITIAL_BATCH_SIZE);
-                  }}
-                  onCopyPath={handleCopyPath}
-                  onOpenTagEditor={handleOpenTagEditor}
-                  onSendToBlender={(item) =>
-                    sendToBlenderWorkspace({
-                      rootPath,
-                      mediaPath: item.mediaPath,
-                      title: item.title,
-                      mediaType: item.mediaType,
-                    })
-                  }
-                />
-              ))}
-            </div>
+            <motion.div
+              layout
+              transition={motionPhysics.layout}
+              className={densityClasses[feed.gridDensity]}
+            >
+              <AnimatePresence mode="popLayout">
+                {feed.visibleItems.map((item, index) => (
+                  <motion.div
+                    key={item.id}
+                    layout
+                    variants={mediaCardVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    transition={{
+                      ...motionPhysics.fluid,
+                      delay: Math.min(index * 0.015, 0.25),
+                    }}
+                    className="break-inside-avoid"
+                  >
+                    <FeedCard
+                      item={item}
+                      globalMuted={globalMuted}
+                      isFavorite={feed.favorites.has(item.id)}
+                      onToggleFavorite={feed.handleToggleFavorite}
+                      onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
+                      onClickCard={() => setActiveModalItem(item)}
+                      onClickPalette={() => setPaletteModalItem(item)}
+                      onClickCensor={censoringEnabled ? (item) => setCensorModalItem(item) : undefined}
+                      onSelectTag={(tag) => {
+                        feed.setSelectedTag(tag);
+                        feed.setVisibleLimit(INITIAL_BATCH_SIZE);
+                      }}
+                      onCopyPath={handleCopyPath}
+                      onOpenTagEditor={handleOpenTagEditor}
+                      onSendToBlender={(item) =>
+                        sendToBlenderWorkspace({
+                          rootPath,
+                          mediaPath: item.mediaPath,
+                          title: item.title,
+                          mediaType: item.mediaType,
+                        })
+                      }
+                    />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </motion.div>
           )}
 
           {/* Infinite scroll trigger */}

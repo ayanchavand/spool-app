@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -33,10 +34,12 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 	}
 
 	var (
-		mediaData []byte
-		mimeType  string
-		finalExt  string
-		origName  string
+		tempFilePath string
+		dataURIBuffer []byte
+		isDataURI    bool
+		mimeType     string
+		finalExt     string
+		origName     string
 	)
 
 	// Case 1: Data URI (e.g. data:image/png;base64,...)
@@ -45,28 +48,33 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse data URI: %w", err)
 		}
-		mediaData = data
+		dataURIBuffer = data
 		mimeType = mime
 		finalExt = ext
 		origName = fmt.Sprintf("web_clip_%s", RandomShortUUID())
+		isDataURI = true
 	} else {
 		// Case 2: Web URL (HTTP / HTTPS)
 		if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 			rawURL = "https://" + rawURL
 		}
 
-		data, mime, ext, detectedName, err := downloadWebMedia(ctx, rawURL)
+		tmpPath, mime, ext, detectedName, err := downloadWebMedia(ctx, rawURL)
 		if err != nil {
 			return nil, err
 		}
-		mediaData = data
+		tempFilePath = tmpPath
 		mimeType = mime
 		finalExt = ext
 		origName = detectedName
 	}
 
-	if len(mediaData) == 0 {
-		return nil, errors.New("downloaded media data is empty")
+	if tempFilePath != "" {
+		defer func() {
+			if tempFilePath != "" {
+				_ = os.Remove(tempFilePath)
+			}
+		}()
 	}
 
 	// Classify media type
@@ -77,9 +85,6 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 	} else if extLower == ".mp4" || extLower == ".webm" || extLower == ".mov" || extLower == ".mkv" || extLower == ".avi" || extLower == ".m4v" {
 		mediaType = "video"
 	}
-
-	// Extract Dimensions
-	width, height, aspect := extractImageDimensions(mediaData, finalExt)
 
 	// Determine Library refvault_media path
 	mBase := filepath.Join(rootPath, "refvault_media")
@@ -135,10 +140,27 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 		destPath = filepath.Join(targetDir, baseFileName)
 	}
 
-	// Write file to disk
-	if err := os.WriteFile(destPath, mediaData, 0644); err != nil {
-		return nil, fmt.Errorf("failed to write media file: %w", err)
+	// Write or Move file to disk
+	if isDataURI {
+		if len(dataURIBuffer) == 0 {
+			return nil, errors.New("data URI payload is empty")
+		}
+		if err := os.WriteFile(destPath, dataURIBuffer, 0644); err != nil {
+			return nil, fmt.Errorf("failed to write media file: %w", err)
+		}
+	} else {
+		if err := os.Rename(tempFilePath, destPath); err != nil {
+			// Cross-device fallback
+			if err := CopyFile(tempFilePath, destPath); err != nil {
+				return nil, fmt.Errorf("failed to move media file: %w", err)
+			}
+			_ = os.Remove(tempFilePath)
+		}
+		tempFilePath = "" // successfully transferred
 	}
+
+	// Extract Dimensions directly from the saved file
+	width, height, aspect := extractImageDimensionsFromFile(destPath, finalExt)
 
 	// Create Sidecar Metadata
 	tags := []string{"web-import"}
@@ -236,7 +258,7 @@ func parseDataURI(dataURI string) (data []byte, mimeType string, ext string, err
 	return data, mimeType, ext, nil
 }
 
-func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType string, ext string, name string, err error) {
+func downloadWebMedia(ctx context.Context, rawURL string) (tempFilePath string, mimeType string, ext string, name string, err error) {
 	client := &http.Client{
 		Timeout: 35 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -251,7 +273,7 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 
 	parsedURL, pErr := url.Parse(rawURL)
 	if pErr != nil {
-		return nil, "", "", "", fmt.Errorf("invalid URL format: %w", pErr)
+		return "", "", "", "", fmt.Errorf("invalid URL format: %w", pErr)
 	}
 
 	// Check if it's Pinterest and needs resolution
@@ -268,7 +290,7 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 
 	req, rErr := http.NewRequestWithContext(ctx, "GET", targetURL, nil)
 	if rErr != nil {
-		return nil, "", "", "", fmt.Errorf("failed to create request: %w", rErr)
+		return "", "", "", "", fmt.Errorf("failed to create request: %w", rErr)
 	}
 
 	req.Header.Set("User-Agent", defaultUserAgent)
@@ -280,12 +302,12 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 
 	resp, respErr := client.Do(req)
 	if respErr != nil {
-		return nil, "", "", "", fmt.Errorf("failed to fetch URL: %w", respErr)
+		return "", "", "", "", fmt.Errorf("failed to fetch URL: %w", respErr)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", "", "", fmt.Errorf("server responded with status %d %s", resp.StatusCode, resp.Status)
+		return "", "", "", "", fmt.Errorf("server responded with status %d %s", resp.StatusCode, resp.Status)
 	}
 
 	respContentType := resp.Header.Get("Content-Type")
@@ -294,22 +316,40 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 	if strings.Contains(respContentType, "text/html") {
 		htmlBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
 		if readErr != nil {
-			return nil, "", "", "", fmt.Errorf("failed to read webpage HTML: %w", readErr)
+			return "", "", "", "", fmt.Errorf("failed to read webpage HTML: %w", readErr)
 		}
 
 		imgURL := extractImageFromHTML(string(htmlBody), targetURL)
 		if imgURL == "" {
-			return nil, "", "", "", errors.New("no image found on the target webpage")
+			return "", "", "", "", errors.New("no image found on the target webpage")
 		}
 
 		// Re-fetch the extracted image
 		return downloadWebMedia(ctx, imgURL)
 	}
 
-	// Read media bytes (up to 200MB)
-	bodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 200*1024*1024))
-	if readErr != nil {
-		return nil, "", "", "", fmt.Errorf("failed to read media response: %w", readErr)
+	// Stream media bytes directly to a temporary file (bounds RAM consumption to 32KB buffer)
+	tmpFile, err := os.CreateTemp("", "refvault_dl_*")
+	if err != nil {
+		return "", "", "", "", fmt.Errorf("failed to create temp file for download: %w", err)
+	}
+
+	bufWriter := bufio.NewWriterSize(tmpFile, 64*1024)
+	written, copyErr := io.Copy(bufWriter, io.LimitReader(resp.Body, 500*1024*1024))
+	if copyErr != nil {
+		tmpFile.Close()
+		_ = os.Remove(tmpFile.Name())
+		return "", "", "", "", fmt.Errorf("failed to write media stream: %w", copyErr)
+	}
+	if flushErr := bufWriter.Flush(); flushErr != nil {
+		tmpFile.Close()
+		_ = os.Remove(tmpFile.Name())
+		return "", "", "", "", fmt.Errorf("failed to flush media stream: %w", flushErr)
+	}
+	if written == 0 {
+		tmpFile.Close()
+		_ = os.Remove(tmpFile.Name())
+		return "", "", "", "", errors.New("downloaded media data is empty")
 	}
 
 	detectedMime := respContentType
@@ -317,11 +357,16 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 		detectedMime = strings.TrimSpace(detectedMime[:semicolon])
 	}
 	if detectedMime == "" || detectedMime == "application/octet-stream" {
-		detectedMime = http.DetectContentType(bodyBytes)
-		if semicolon := strings.Index(detectedMime, ";"); semicolon != -1 {
-			detectedMime = strings.TrimSpace(detectedMime[:semicolon])
+		var sniffBuf [512]byte
+		if _, seekErr := tmpFile.Seek(0, io.SeekStart); seekErr == nil {
+			n, _ := tmpFile.Read(sniffBuf[:])
+			detectedMime = http.DetectContentType(sniffBuf[:n])
+			if semicolon := strings.Index(detectedMime, ";"); semicolon != -1 {
+				detectedMime = strings.TrimSpace(detectedMime[:semicolon])
+			}
 		}
 	}
+	_ = tmpFile.Close()
 
 	finalExtension := mimeToExtension(detectedMime)
 
@@ -358,7 +403,7 @@ func downloadWebMedia(ctx context.Context, rawURL string) (data []byte, mimeType
 		}
 	}
 
-	return bodyBytes, detectedMime, finalExtension, extractedName, nil
+	return tmpFile.Name(), detectedMime, finalExtension, extractedName, nil
 }
 
 func extractImageFromHTML(htmlContent, baseURL string) string {
@@ -464,6 +509,42 @@ func isValidMediaExtension(ext string) bool {
 	return e == ".jpg" || e == ".jpeg" || e == ".png" || e == ".gif" || e == ".webp" ||
 		e == ".avif" || e == ".svg" || e == ".bmp" || e == ".tif" || e == ".tiff" ||
 		e == ".mp4" || e == ".webm" || e == ".mov" || e == ".mkv" || e == ".avi"
+}
+
+func extractImageDimensionsFromFile(filePath, ext string) (width int, height int, aspectRatio float64) {
+	file, err := os.Open(filePath)
+	if err == nil {
+		cfg, _, err := image.DecodeConfig(file)
+		file.Close()
+		if err == nil && cfg.Width > 0 && cfg.Height > 0 {
+			aspect := float64(cfg.Width) / float64(cfg.Height)
+			return cfg.Width, cfg.Height, aspect
+		}
+	}
+
+	// Fallback for WebP or SVG: read up to first 4KB header
+	headerBuf := make([]byte, 4096)
+	if f, err := os.Open(filePath); err == nil {
+		n, _ := io.ReadFull(f, headerBuf)
+		f.Close()
+		headerBuf = headerBuf[:n]
+
+		if strings.EqualFold(ext, ".webp") && len(headerBuf) >= 30 {
+			w, h := parseWebPDimensions(headerBuf)
+			if w > 0 && h > 0 {
+				return w, h, float64(w) / float64(h)
+			}
+		}
+
+		if strings.EqualFold(ext, ".svg") {
+			w, h := parseSVGDimensions(string(headerBuf))
+			if w > 0 && h > 0 {
+				return w, h, float64(w) / float64(h)
+			}
+		}
+	}
+
+	return 0, 0, 1.0
 }
 
 func extractImageDimensions(data []byte, ext string) (width int, height int, aspectRatio float64) {

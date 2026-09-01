@@ -614,7 +614,8 @@ func probeImageDimensions(fullPath string) (int, int) {
 	}
 	defer file.Close()
 
-	cfg, _, err := image.DecodeConfig(file)
+	reader := bufio.NewReaderSize(file, 4096)
+	cfg, _, err := image.DecodeConfig(reader)
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return 0, 0
 	}

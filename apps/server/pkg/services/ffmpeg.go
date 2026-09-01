@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -14,6 +13,7 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,7 +34,24 @@ type ffprobeOutput struct {
 	Streams []ffprobeStream `json:"streams"`
 }
 
-var probeSemaphore = make(chan struct{}, 4)
+var (
+	probeSemaphore      = make(chan struct{}, 4)
+	thumbSemaphore      = make(chan struct{}, 3)
+	imageThumbSemaphore = make(chan struct{}, 4)
+)
+
+func parseFraction(s string) (float64, error) {
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("invalid fraction")
+	}
+	n, err1 := strconv.ParseFloat(parts[0], 64)
+	d, err2 := strconv.ParseFloat(parts[1], 64)
+	if err1 != nil || err2 != nil || d == 0 {
+		return 0, fmt.Errorf("invalid numbers")
+	}
+	return n / d, nil
+}
 
 // ProbeVideo runs ffprobe on the target video file to extract width, height, and framerate.
 func ProbeVideo(filePath string) (ProbeResult, error) {
@@ -54,35 +71,24 @@ func ProbeVideo(filePath string) (ProbeResult, error) {
 		filePath,
 	)
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return ProbeResult{}, fmt.Errorf("ffprobe failed: %w", err)
+	}
 
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return ProbeResult{}, fmt.Errorf("ffprobe timed out after 15s")
+	var parsed ffprobeOutput
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return ProbeResult{}, fmt.Errorf("failed parsing ffprobe json: %w", err)
+	}
+
+	res := ProbeResult{}
+	if len(parsed.Streams) > 0 {
+		st := parsed.Streams[0]
+		if st.Width > 0 && st.Height > 0 {
+			res.Width = &st.Width
+			res.Height = &st.Height
 		}
-		return ProbeResult{}, fmt.Errorf("ffprobe failed: %w (stderr: %s)", err, stderr.String())
-	}
-
-	var out ffprobeOutput
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-		return ProbeResult{}, fmt.Errorf("failed to parse ffprobe json: %w", err)
-	}
-
-	if len(out.Streams) == 0 {
-		return ProbeResult{}, nil
-	}
-
-	st := out.Streams[0]
-	res := ProbeResult{
-		Width:  &st.Width,
-		Height: &st.Height,
-	}
-	if st.RFrameRate != "" {
-		var num, den float64
-		if _, err := fmt.Sscanf(st.RFrameRate, "%f/%f", &num, &den); err == nil && den != 0 {
-			fps := num / den
+		if fps, err := parseFraction(st.RFrameRate); err == nil && fps > 0 {
 			formatted := fmt.Sprintf("%g fps", float64(int(fps*100+0.5))/100.0)
 			res.Framerate = &formatted
 		} else {
@@ -92,8 +98,6 @@ func ProbeVideo(filePath string) (ProbeResult, error) {
 
 	return res, nil
 }
-
-var thumbSemaphore = make(chan struct{}, 3)
 
 // GetVideoDuration returns the video duration in seconds using ffprobe with a fast 3s timeout.
 func GetVideoDuration(filePath string) (float64, error) {
@@ -273,6 +277,9 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 // Supports JPEG, PNG, and GIF. Returns an error for unsupported formats (webp, avif, etc.)
 // so the caller can gracefully fall back to serving the original file.
 func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
+	imageThumbSemaphore <- struct{}{}
+	defer func() { <-imageThumbSemaphore }()
+
 	f, err := os.Open(imagePath)
 	if err != nil {
 		return fmt.Errorf("open image: %w", err)
@@ -304,26 +311,76 @@ func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
 
 	// Nearest-neighbour downsample into an RGBA canvas (fast, no deps)
 	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-	draw.Draw(dst, dst.Bounds(), &image.Uniform{}, image.Point{}, draw.Src)
 
-	xScale := float64(srcW) / float64(dstW)
-	yScale := float64(srcH) / float64(dstH)
-	for y := 0; y < dstH; y++ {
-		for x := 0; x < dstW; x++ {
-			srcX := int(math.Floor(float64(x)*xScale + 0.5))
+	// Fast path for *image.RGBA or *image.NRGBA to avoid interface calls on every pixel
+	switch s := src.(type) {
+	case *image.RGBA:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
 			srcY := int(math.Floor(float64(y)*yScale + 0.5))
-			if srcX >= srcW {
-				srcX = srcW - 1
-			}
 			if srcY >= srcH {
 				srcY = srcH - 1
 			}
-			dst.Set(x, y, src.At(srcBounds.Min.X+srcX, srcBounds.Min.Y+srcY))
+			dstRow := dst.Pix[y*dst.Stride : (y+1)*dst.Stride]
+			srcRow := s.Pix[srcY*s.Stride:]
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dOff := x * 4
+				sOff := srcX * 4
+				dstRow[dOff] = srcRow[sOff]
+				dstRow[dOff+1] = srcRow[sOff+1]
+				dstRow[dOff+2] = srcRow[sOff+2]
+				dstRow[dOff+3] = srcRow[sOff+3]
+			}
+		}
+	case *image.NRGBA:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			dstRow := dst.Pix[y*dst.Stride : (y+1)*dst.Stride]
+			srcRow := s.Pix[srcY*s.Stride:]
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dOff := x * 4
+				sOff := srcX * 4
+				dstRow[dOff] = srcRow[sOff]
+				dstRow[dOff+1] = srcRow[sOff+1]
+				dstRow[dOff+2] = srcRow[sOff+2]
+				dstRow[dOff+3] = srcRow[sOff+3]
+			}
+		}
+	default:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dst.Set(x, y, src.At(srcBounds.Min.X+srcX, srcBounds.Min.Y+srcY))
+			}
 		}
 	}
 
 	// Ensure output directory exists
-	if err := os.MkdirAll(strings.TrimSuffix(outputPath, "/"+lastPathSegment(outputPath)), 0755); err != nil {
+	dir := strings.TrimSuffix(outputPath, "/"+lastPathSegment(outputPath))
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("mkdir for thumb: %w", err)
 	}
 

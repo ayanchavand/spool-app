@@ -980,3 +980,66 @@ func TestMoveMediaFolderEndpoint(t *testing.T) {
 		t.Errorf("Expected 400 when moving folder into descendant, got %d", badMoveW.Code)
 	}
 }
+
+func TestThumbnailSingleFlightConcurrent(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// Create test image
+	mediaDir := filepath.Join(tempDir, "refvault_media")
+	_ = os.MkdirAll(mediaDir, 0755)
+	imgFile := filepath.Join(mediaDir, "test_flight.png")
+
+	img := image.NewRGBA(image.Rect(0, 0, 800, 600))
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	_ = os.WriteFile(imgFile, buf.Bytes(), 0644)
+
+	// Run 10 concurrent requests for the uncached thumbnail
+	done := make(chan bool, 10)
+	for i := 0; i < 10; i++ {
+		go func() {
+			req := httptest.NewRequest("GET", fmt.Sprintf("/api/media/thumbnail?rootPath=%s&mediaPath=refvault_media/test_flight.png", tempDir), nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Errorf("Expected 200 for thumbnail, got %d", w.Code)
+			}
+			done <- true
+		}()
+	}
+
+	for i := 0; i < 10; i++ {
+		<-done
+	}
+}
+
+func TestGetLibraryStatsEndpoint(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// Create sample image
+	mediaDir := filepath.Join(tempDir, "refvault_media", "chars")
+	_ = os.MkdirAll(mediaDir, 0755)
+	_ = os.WriteFile(filepath.Join(mediaDir, "warrior.jpg"), []byte("dummy image content"), 0644)
+
+	// Sync media cache
+	_ = services.SyncMediaCache(tempDir)
+
+	reqBody, _ := json.Marshal(models.GetLibraryStatsRequest{RootPath: tempDir})
+	req := httptest.NewRequest("POST", "/api/library/stats", bytes.NewBuffer(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for /api/library/stats, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp models.GetLibraryStatsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Failed to parse stats response: %v", err)
+	}
+
+	if resp.TotalMediaCount != 1 {
+		t.Errorf("Expected TotalMediaCount=1, got %d", resp.TotalMediaCount)
+	}
+}

@@ -380,16 +380,13 @@ export function useDynamicThumbnail({
   }, [isVisible, mediaUrl, frames.length]);
 
   // Determine when to extract frames client-side:
-  // Skip client-side decoding if posterUrl exists and user is NOT hovering.
+  // Only extract client-side if no posterUrl is provided by the server.
   useEffect(() => {
-    if (!isVisible || frames.length > 0) {
-      return;
-    }
-    if (posterUrl && !isHovering) {
+    if (!isVisible || frames.length > 0 || posterUrl) {
       return;
     }
     setShouldExtract(true);
-  }, [isVisible, frames.length, posterUrl, isHovering]);
+  }, [isVisible, frames.length, posterUrl]);
 
   // Client-side extraction effect
   useEffect(() => {

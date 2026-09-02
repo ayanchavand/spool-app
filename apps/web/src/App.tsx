@@ -516,28 +516,17 @@ function AppContent() {
                 </div>
               )}
 
-              {/* CLIP_FEED: always mounted when project is active, hidden via CSS to preserve state */}
-              <div
-                style={{
-                  display: activeRoute.view === "CLIP_FEED" ? "block" : "none",
-                  // Ensure hidden views don't affect layout when inactive
-                  height: activeRoute.view === "CLIP_FEED" ? undefined : 0,
-                  overflow: activeRoute.view === "CLIP_FEED" ? undefined : "hidden",
-                }}
-              >
-                {activeRootPath && <ClipFeed rootPath={activeRootPath} />}
-              </div>
+              {activeRoute.view === "CLIP_FEED" && activeRootPath && (
+                <div className="rv-view-enter">
+                  <ClipFeed rootPath={activeRootPath} />
+                </div>
+              )}
 
-              {/* ORGANIZE_MEDIA: always mounted when project is active, hidden via CSS to preserve state */}
-              <div
-                style={{
-                  display: activeRoute.view === "ORGANIZE_MEDIA" ? "block" : "none",
-                  height: activeRoute.view === "ORGANIZE_MEDIA" ? undefined : 0,
-                  overflow: activeRoute.view === "ORGANIZE_MEDIA" ? undefined : "hidden",
-                }}
-              >
-                {activeRootPath && <MediaOrganizer rootPath={activeRootPath} libraryConfig={libraryConfig} />}
-              </div>
+              {activeRoute.view === "ORGANIZE_MEDIA" && activeRootPath && (
+                <div className="rv-view-enter">
+                  <MediaOrganizer rootPath={activeRootPath} libraryConfig={libraryConfig} />
+                </div>
+              )}
 
               {activeRoute.view === "CANVAS" && activeRootPath && (
                 <div className="rv-view-enter" style={{ height: "100%", width: "100%" }}>

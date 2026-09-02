@@ -87,6 +87,58 @@ func GetUniqueDestPath(destDir, filename, srcPath string) string {
 
 var lastSyncTimes sync.Map // map[string]time.Time
 
+var (
+	syncLocksMu sync.Mutex
+	activeSyncs = make(map[string]bool)
+)
+
+// IsSyncing returns true if a background sync is currently running for the given library.
+func IsSyncing(libraryRoot string) bool {
+	syncLocksMu.Lock()
+	defer syncLocksMu.Unlock()
+	return activeSyncs[libraryRoot]
+}
+
+// TriggerBackgroundMediaSync dispatches SyncMediaCache in a non-blocking background goroutine if not already syncing.
+func TriggerBackgroundMediaSync(libraryRoot string) {
+	syncLocksMu.Lock()
+	if activeSyncs[libraryRoot] {
+		syncLocksMu.Unlock()
+		return
+	}
+	activeSyncs[libraryRoot] = true
+	syncLocksMu.Unlock()
+
+	go func() {
+		defer func() {
+			syncLocksMu.Lock()
+			delete(activeSyncs, libraryRoot)
+			syncLocksMu.Unlock()
+		}()
+		_ = SyncMediaCache(libraryRoot)
+	}()
+}
+
+// TriggerBackgroundVaultSync dispatches SyncVaultCache in a non-blocking background goroutine if not already syncing.
+func TriggerBackgroundVaultSync(libraryRoot string) {
+	syncLocksMu.Lock()
+	if activeSyncs[libraryRoot] {
+		syncLocksMu.Unlock()
+		return
+	}
+	activeSyncs[libraryRoot] = true
+	syncLocksMu.Unlock()
+
+	go func() {
+		defer func() {
+			syncLocksMu.Lock()
+			delete(activeSyncs, libraryRoot)
+			syncLocksMu.Unlock()
+		}()
+		_ = SyncVaultCache(libraryRoot)
+	}()
+}
+
 func IsCacheFresh(libraryRoot string, maxAge time.Duration) bool {
 	if t, ok := lastSyncTimes.Load(libraryRoot); ok {
 		return time.Since(t.(time.Time)) < maxAge
@@ -297,7 +349,19 @@ func SyncVaultCache(libraryRoot string) error {
 				}
 			}
 
-			probe, _ := ProbeVideo(filepath.Join(v.dirPath, "main.mp4"))
+			var probe ProbeResult
+			if hasMainMP4 == 1 {
+				var existingW, existingH *int
+				var existingFps *string
+				qErr := tx.QueryRow("SELECT width, height, framerate FROM videos WHERE relative_path = ?", v.videoRelPath).Scan(&existingW, &existingH, &existingFps)
+				if qErr == nil && existingW != nil && existingH != nil {
+					probe.Width = existingW
+					probe.Height = existingH
+					probe.Framerate = existingFps
+				} else {
+					probe, _ = ProbeVideo(filepath.Join(v.dirPath, "main.mp4"))
+				}
+			}
 			now := time.Now().UnixMilli()
 
 			_, err = tx.Exec(`

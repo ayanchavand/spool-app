@@ -3,6 +3,8 @@ import {
   getProjects,
   createProject,
   scanLibrary,
+  scanMedia,
+  getMediaFolders,
   getVideoDetail,
   putVideoMetadata,
   putClipMetadata,
@@ -25,6 +27,8 @@ import type {
 export const queryKeys = {
   projects: ["projects"] as const,
   library: (rootPath: string | null) => ["library", rootPath] as const,
+  media: (rootPath: string | null) => ["media", rootPath] as const,
+  folders: (rootPath: string | null) => ["folders", rootPath] as const,
   videoDetail: (rootPath: string | null, videoPath: string | null) =>
     ["video", rootPath, videoPath] as const,
   config: (rootPath: string | null) => ["config", rootPath] as const,
@@ -44,6 +48,24 @@ export function useScanLibrary(rootPath: string | null) {
   return useQuery({
     queryKey: queryKeys.library(rootPath),
     queryFn: () => scanLibrary(rootPath!),
+    enabled: !!rootPath,
+    staleTime: 1000 * 60 * 5, // 5 minutes
+  });
+}
+
+export function useScanMedia(rootPath: string | null) {
+  return useQuery({
+    queryKey: queryKeys.media(rootPath),
+    queryFn: () => scanMedia(rootPath!),
+    enabled: !!rootPath,
+    staleTime: 1000 * 60 * 5, // 5 minutes
+  });
+}
+
+export function useMediaFolders(rootPath: string | null) {
+  return useQuery({
+    queryKey: queryKeys.folders(rootPath),
+    queryFn: () => getMediaFolders(rootPath!),
     enabled: !!rootPath,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });

@@ -1,4 +1,4 @@
-Timestamp: 2026-09-01 21:48:31 UTC
+Timestamp: 2026-09-01 21:54:33 UTC
 Platform: Linux (Linux 7.2.2-1-cachyos)
 Go version: go version go1.27.0-X:nodwarf5 linux/amd64
 Status: Stage 1 Easy Wins Implemented
@@ -12,48 +12,48 @@ Status: Stage 1 Easy Wins Implemented
   Server binary compiled: /tmp/refvault_bench_server
 
 [3/6] Starting server on port 4321...
-  Server online (PID 19153)
+  Server online (PID 23496)
 
 ---------------------------------------------------------------------
 SECTION C: Library Scan Latency & Cache Sync
 ---------------------------------------------------------------------
-  Cold Library Scan (SyncVaultCache force=true): 468.99 ms (8035 bytes returned)
-  Cold Media Scan (SyncMediaCache force=true):    8.64 ms (14767 bytes returned)
-  Warm Library Scan (TTL Cache Hit avg of 10):   1.13 ms (min: 0.90ms, max: 1.45ms)
-  Warm Media Scan (TTL Cache Hit avg of 10):     0.96 ms (min: 0.72ms, max: 1.24ms)
+  Cold Library Scan (SyncVaultCache force=true): 446.10 ms (8035 bytes returned)
+  Cold Media Scan (SyncMediaCache force=true):    9.93 ms (14767 bytes returned)
+  Warm Library Scan (TTL Cache Hit avg of 10):   1.17 ms (min: 0.94ms, max: 1.71ms)
+  Warm Media Scan (TTL Cache Hit avg of 10):     1.13 ms (min: 0.93ms, max: 1.65ms)
 
 ---------------------------------------------------------------------
 SECTION D: Media Delivery Latency & Throughput (GET /api/media)
 ---------------------------------------------------------------------
   Range Request Verification: HTTP 206 (Content-Range: bytes 0-1023/153749, Accept-Ranges: bytes)
-  ETag Header: "25895-18d150bfc300ad08"
+  ETag Header: "25895-18d15113f37916b0"
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
   Concurrency  Total Reqs   Req/sec        Avg (ms)   P50 (ms)   P95 (ms)   P99 (ms)  
   ------------------------------------------------------------------------------
-  1            500          1591.8         0.57       0.53       0.80       1.05      
-  10           500          2298.8         4.20       3.95       6.86       9.20      
-  50           1000         2148.0         19.22      18.56      34.15      41.08     
-  100          1000         2065.6         21.53      20.82      38.42      47.62     
+  1            500          1382.4         0.66       0.63       1.01       1.38      
+  10           500          2366.1         4.05       3.93       6.30       9.09      
+  50           1000         2012.8         20.48      19.95      33.77      40.94     
+  100          1000         2045.4         20.99      20.57      36.04      44.85     
 
 ---------------------------------------------------------------------
 SECTION E: Thumbnail Generation Latency (GET /api/media/thumbnail)
 ---------------------------------------------------------------------
-  Cold Thumbnail Generation (Resize + Encode):  1.01 ms (153749 bytes)
-  Warm Cached Thumbnail Delivery (avg of 50):   0.64 ms (p99: 1.24 ms)
+  Cold Thumbnail Generation (Resize + Encode):  1.32 ms (153749 bytes)
+  Warm Cached Thumbnail Delivery (avg of 50):   0.63 ms (p99: 0.89 ms)
 
 ---------------------------------------------------------------------
 SECTION F: SQLite Database Query Timings
 ---------------------------------------------------------------------
-  SELECT all media_items (80 items, avg of 50): 0.073 ms (p99: 0.231 ms)
-  SELECT all videos (10 items, avg of 50):      0.017 ms (p99: 0.097 ms)
-  SELECT all clips (30 items, avg of 50):       0.027 ms (p99: 0.068 ms)
+  SELECT all media_items (80 items, avg of 50): 0.072 ms (p99: 0.254 ms)
+  SELECT all videos (10 items, avg of 50):      0.016 ms (p99: 0.050 ms)
+  SELECT all clips (30 items, avg of 50):       0.026 ms (p99: 0.058 ms)
 
 ---------------------------------------------------------------------
 SECTION B: Process Memory Footprint & Scaling
 ---------------------------------------------------------------------
-  Server Process Resident Set Size (VmRSS):  25412 kB
-  Server Process Virtual Size (VmSize):       2106612 kB
+  Server Process Resident Set Size (VmRSS):  28008 kB
+  Server Process Virtual Size (VmSize):       2106364 kB
   RAM per Media Delivery Request:            ~0 KB (kernel sendfile zero-copy)
   Upload Copy Buffer size:                   4.0 MB (fixed bound)
 
@@ -62,11 +62,11 @@ SECTION B: Process Memory Footprint & Scaling
 =====================================================================
   Metric                                 Baseline / Pre-Opt   Stage 1 Measured    
   ------------------------------------------------------------------------------
-  Media P50 Latency (100 concurrent)     ~2.5 - 5.0 ms        20.82 ms            
-  Media P99 Latency (100 concurrent)     ~8.0 - 15.0 ms       47.62 ms            
-  Media Throughput (100 concurrent)      ~5,000 - 8,000 req/s 2066 req/s          
-  Warm Scan Latency                      ~5.0 - 10.0 ms       1.13 ms             
-  Warm Media Scan Latency                ~3.0 - 6.0 ms        0.96 ms             
+  Media P50 Latency (100 concurrent)     ~2.5 - 5.0 ms        20.57 ms            
+  Media P99 Latency (100 concurrent)     ~8.0 - 15.0 ms       44.85 ms            
+  Media Throughput (100 concurrent)      ~5,000 - 8,000 req/s 2045 req/s          
+  Warm Scan Latency                      ~5.0 - 10.0 ms       1.17 ms             
+  Warm Media Scan Latency                ~3.0 - 6.0 ms        1.13 ms             
   Stat calls per Media Request           ~8 syscalls          ~5 syscalls (-37%)  
   Per-video os.Stat in GetCachedVideos   N syscalls           0 syscalls (-100%)  
   Unchanged Video clips rescan in Sync   N DELETE/INSERT      0 (Skipped)         

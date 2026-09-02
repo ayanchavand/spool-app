@@ -1268,6 +1268,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                                 item={item}
                                 isSelected={selectedIds.has(item.id)}
                                 staggerIndex={virtualRow.index * columnCount + colIdx}
+                                isPriority={virtualRow.index === 0}
                                 onToggleSelect={handleToggleSelect}
                                 onClickItem={handlePreviewItem}
                                 onMoveSingle={handleMoveSingle}
@@ -1331,6 +1332,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                             item={item}
                             isSelected={selectedIds.has(item.id)}
                             staggerIndex={virtualRow.index}
+                            isPriority={virtualRow.index < 8}
                             onToggleSelect={handleToggleSelect}
                             onClickItem={handlePreviewItem}
                             onMoveSingle={handleMoveSingle}

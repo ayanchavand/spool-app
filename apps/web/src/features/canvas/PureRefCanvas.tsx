@@ -103,7 +103,6 @@ export function PureRefCanvas({
   const [croppingNodeId, setCroppingNodeId] = useState<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState<ContextMenuPosition | null>(null);
   const [targetContextMenuNode, setTargetContextMenuNode] = useState<CanvasNode | null>(null);
-  const [isClipDrawerExpanded, setIsClipDrawerExpanded] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
@@ -378,10 +377,18 @@ export function PureRefCanvas({
   const updateNodes = useCallback(
     (updater: (prevNodes: CanvasNode[]) => CanvasNode[]) => {
       setCurrentBoard((prev) => {
-        if (!prev) return prev;
-        const newNodes = updater(prev.nodes || []);
+        const board = prev || {
+          id: currentBoardIdRef.current || "main_board",
+          name: "Main Board",
+          nodes: [],
+          groups: [],
+          viewport: viewportRef.current,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        const newNodes = updater(board.nodes || []);
         const updatedBoard: CanvasBoard = {
-          ...prev,
+          ...board,
           nodes: newNodes,
           viewport: viewportRef.current,
         };
@@ -1391,25 +1398,53 @@ export function PureRefCanvas({
     }
 
     // Case 2: Dropped clip item from ClipDrawer carousel or internal drag
-    if (extracted.type === "internal" && extracted.internalPayload?.relativePath) {
+    if (
+      extracted.type === "internal" &&
+      (extracted.internalPayload?.relativePath ||
+        (Array.isArray(extracted.internalPayload?.mediaPaths) && extracted.internalPayload.mediaPaths.length > 0))
+    ) {
       const payload = extracted.internalPayload;
-      let createdId = "";
-      updateNodes((prevNodes) => {
-        const newNode = createStandardMediaNode({
-          type: payload.type || "image",
-          relativePath: payload.relativePath,
-          worldPos,
-          width: payload.width,
-          height: payload.height,
-          existingNodes: prevNodes,
-        });
-        createdId = newNode.id;
-        return [...prevNodes, newNode];
-      });
+      const paths: string[] =
+        Array.isArray(payload.mediaPaths) && payload.mediaPaths.length > 0
+          ? payload.mediaPaths
+          : payload.relativePath
+          ? [payload.relativePath]
+          : [];
 
-      if (createdId) setSelectedNodeId(createdId);
-      onToast?.("Added reference clip to canvas!", "success");
-      return;
+      if (paths.length > 0) {
+        let createdId = "";
+        updateNodes((prevNodes) => {
+          let currentNodes = [...prevNodes];
+          paths.forEach((relPath, idx) => {
+            const isVideo =
+              payload.type === "video" ||
+              relPath.endsWith(".mp4") ||
+              relPath.endsWith(".webm") ||
+              relPath.endsWith(".mov");
+            const newNode = createStandardMediaNode({
+              type: isVideo ? "video" : "image",
+              relativePath: relPath,
+              worldPos,
+              width: payload.width,
+              height: payload.height,
+              offsetIndex: idx,
+              existingNodes: currentNodes,
+            });
+            currentNodes.push(newNode);
+            if (idx === paths.length - 1) {
+              createdId = newNode.id;
+            }
+          });
+          return currentNodes;
+        });
+
+        if (createdId) setSelectedNodeId(createdId);
+        onToast?.(
+          paths.length === 1 ? "Added reference clip to canvas!" : `Added ${paths.length} items to canvas!`,
+          "success"
+        );
+        return;
+      }
     }
 
     // Case 3: Dropped image / link from external website
@@ -2565,13 +2600,11 @@ export function PureRefCanvas({
         </AnimatePresence>
       </div>
 
-      {/* Collapsible Clip Drawer Side-Scroller */}
+      {/* Floating Bottom Media Wall Overlay */}
       <ClipDrawer
         libraryRoot={libraryRoot}
         mediaItems={mediaItems}
         videos={videos}
-        isExpanded={isClipDrawerExpanded}
-        onToggleExpand={() => setIsClipDrawerExpanded((prev) => !prev)}
       />
 
       {/* Right-Click Context Menu */}

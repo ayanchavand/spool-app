@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"reference-vault/server/pkg/db"
@@ -21,6 +22,51 @@ type SidecarMetadata struct {
 	Explicit   *bool                  `json:"explicit,omitempty"`
 	CustomData map[string]interface{} `json:"custom_data,omitempty"`
 	UpdatedAt  int64                  `json:"updated_at_ms,omitempty"`
+}
+
+type cachedSidecarEntry struct {
+	meta     *SidecarMetadata
+	cachedAt time.Time
+}
+
+var (
+	sidecarCacheMu sync.RWMutex
+	sidecarCache   = make(map[string]cachedSidecarEntry)
+)
+
+func getCachedSidecar(key string) (*SidecarMetadata, bool) {
+	sidecarCacheMu.RLock()
+	defer sidecarCacheMu.RUnlock()
+	entry, ok := sidecarCache[key]
+	if ok && time.Since(entry.cachedAt) < 30*time.Second {
+		cpy := *entry.meta
+		if entry.meta.Tags != nil {
+			cpy.Tags = append([]string(nil), entry.meta.Tags...)
+		}
+		if entry.meta.CustomData != nil {
+			cpy.CustomData = make(map[string]interface{}, len(entry.meta.CustomData))
+			for k, v := range entry.meta.CustomData {
+				cpy.CustomData[k] = v
+			}
+		}
+		return &cpy, true
+	}
+	return nil, false
+}
+
+func setCachedSidecar(key string, meta *SidecarMetadata) {
+	sidecarCacheMu.Lock()
+	defer sidecarCacheMu.Unlock()
+	sidecarCache[key] = cachedSidecarEntry{
+		meta:     meta,
+		cachedAt: time.Now(),
+	}
+}
+
+func invalidateCachedSidecar(key string) {
+	sidecarCacheMu.Lock()
+	defer sidecarCacheMu.Unlock()
+	delete(sidecarCache, key)
 }
 
 // IsCensoredFile returns true if the media filename ends with "_censored" (case-insensitive) before its extension.
@@ -45,6 +91,9 @@ func GetOriginalMediaPath(mediaPath string) string {
 
 // PurgeCensoredSidecar deletes any separate sidecar JSON that was previously created directly for a censored image.
 func PurgeCensoredSidecar(mediaPath string) {
+	invalidateCachedSidecar(mediaPath)
+	invalidateCachedSidecar(GetOriginalMediaPath(mediaPath))
+
 	if !IsCensoredFile(mediaPath) {
 		return
 	}
@@ -98,6 +147,10 @@ func IsSidecarFile(path string) bool {
 // If mediaPath is a censored copy, it reads metadata from the original parent's sidecar.
 func ReadSidecar(mediaPath string) (*SidecarMetadata, error) {
 	canonicalMedia := GetOriginalMediaPath(mediaPath)
+	if cached, ok := getCachedSidecar(canonicalMedia); ok {
+		return cached, nil
+	}
+
 	primaryPath := GetSidecarPath(canonicalMedia)
 	data, err := os.ReadFile(primaryPath)
 
@@ -120,6 +173,7 @@ func ReadSidecar(mediaPath string) (*SidecarMetadata, error) {
 		meta.Tags = []string{}
 	}
 
+	setCachedSidecar(canonicalMedia, &meta)
 	return &meta, nil
 }
 
@@ -151,6 +205,7 @@ func WriteSidecar(mediaPath string, meta *SidecarMetadata) error {
 		return err
 	}
 
+	setCachedSidecar(canonicalMedia, meta)
 	return os.WriteFile(primaryPath, data, 0644)
 }
 
@@ -179,6 +234,9 @@ func MarkExplicitStatus(mediaPath string, isExplicit bool) error {
 // RemoveSidecar deletes the sidecar file associated with mediaPath, if it exists.
 // If mediaPath is a censored copy, it only cleans up legacy censored sidecars, leaving the parent intact.
 func RemoveSidecar(mediaPath string) error {
+	invalidateCachedSidecar(mediaPath)
+	invalidateCachedSidecar(GetOriginalMediaPath(mediaPath))
+
 	if IsCensoredFile(mediaPath) {
 		PurgeCensoredSidecar(mediaPath)
 		return nil
@@ -196,6 +254,11 @@ func RemoveSidecar(mediaPath string) error {
 func RenameSidecar(oldMediaPath, newMediaPath string) error {
 	origOld := GetOriginalMediaPath(oldMediaPath)
 	origNew := GetOriginalMediaPath(newMediaPath)
+
+	invalidateCachedSidecar(origOld)
+	invalidateCachedSidecar(origNew)
+	invalidateCachedSidecar(oldMediaPath)
+	invalidateCachedSidecar(newMediaPath)
 
 	oldSidecar := GetSidecarPath(origOld)
 	newSidecar := GetSidecarPath(origNew)

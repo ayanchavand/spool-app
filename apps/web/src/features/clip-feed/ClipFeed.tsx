@@ -131,11 +131,41 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     addToast(`Copied path: ${path.split("/").pop() || path}`, "success");
   }, [addToast]);
 
-  const handleOpenTagEditor = (item: FeedMediaItem) => {
+  const handleOpenTagEditor = useCallback((item: FeedMediaItem) => {
     setActiveTagItem(item);
     setEditingTags(item.tags || []);
     setShowTagModal(true);
-  };
+  }, []);
+
+  const handleClickCard = useCallback((item: FeedMediaItem) => {
+    setActiveModalItem(item);
+  }, []);
+
+  const handleClickPalette = useCallback((item: FeedMediaItem) => {
+    setPaletteModalItem(item);
+  }, []);
+
+  const handleClickCensor = useCallback((item: FeedMediaItem) => {
+    setCensorModalItem(item);
+  }, []);
+
+  const handleCardSelectTag = useCallback((tag: string) => {
+    feed.setSelectedTag(tag);
+    feed.setVisibleLimit(INITIAL_BATCH_SIZE);
+  }, [feed]);
+
+  const handleSendCardToBlender = useCallback((item: FeedMediaItem) => {
+    sendToBlenderWorkspace({
+      rootPath,
+      mediaPath: item.mediaPath,
+      title: item.title,
+      mediaType: item.mediaType,
+    });
+  }, [sendToBlenderWorkspace, rootPath]);
+
+  const handleToggleGlobalMute = useCallback(() => {
+    setGlobalMuted((m) => !m);
+  }, []);
 
   const handleSaveTags = async () => {
     if (!activeTagItem) return;
@@ -419,28 +449,20 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               favorites={feed.favorites}
               globalMuted={globalMuted}
               onToggleFavorite={feed.handleToggleFavorite}
-              onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
+              onToggleGlobalMute={handleToggleGlobalMute}
               onOpenTagEditor={handleOpenTagEditor}
-              onOpenPalette={(item) => setPaletteModalItem(item)}
-              onOpenLightbox={(item) => setActiveModalItem(item)}
+              onOpenPalette={handleClickPalette}
+              onOpenLightbox={handleClickCard}
               onCopyPath={handleCopyPath}
-              onSelectTag={(tag) => {
-                feed.setSelectedTag(tag);
-                feed.setVisibleLimit(INITIAL_BATCH_SIZE);
-              }}
+              onSelectTag={handleCardSelectTag}
               onDeleteRequest={handleInstantDelete}
             />
           ) : (
-            <motion.div
-              layout
-              transition={motionPhysics.layout}
-              className={densityClasses[feed.gridDensity]}
-            >
-              <AnimatePresence mode="popLayout">
+            <div className={densityClasses[feed.gridDensity]}>
+              <AnimatePresence>
                 {feed.visibleItems.map((item, index) => (
                   <motion.div
                     key={item.id}
-                    layout
                     variants={mediaCardVariants}
                     initial="hidden"
                     animate="visible"
@@ -456,29 +478,19 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                       globalMuted={globalMuted}
                       isFavorite={feed.favorites.has(item.id)}
                       onToggleFavorite={feed.handleToggleFavorite}
-                      onToggleGlobalMute={() => setGlobalMuted((m) => !m)}
-                      onClickCard={() => setActiveModalItem(item)}
-                      onClickPalette={() => setPaletteModalItem(item)}
-                      onClickCensor={censoringEnabled ? (item) => setCensorModalItem(item) : undefined}
-                      onSelectTag={(tag) => {
-                        feed.setSelectedTag(tag);
-                        feed.setVisibleLimit(INITIAL_BATCH_SIZE);
-                      }}
+                      onToggleGlobalMute={handleToggleGlobalMute}
+                      onClickCard={handleClickCard}
+                      onClickPalette={handleClickPalette}
+                      onClickCensor={censoringEnabled ? handleClickCensor : undefined}
+                      onSelectTag={handleCardSelectTag}
                       onCopyPath={handleCopyPath}
                       onOpenTagEditor={handleOpenTagEditor}
-                      onSendToBlender={(item) =>
-                        sendToBlenderWorkspace({
-                          rootPath,
-                          mediaPath: item.mediaPath,
-                          title: item.title,
-                          mediaType: item.mediaType,
-                        })
-                      }
+                      onSendToBlender={handleSendCardToBlender}
                     />
                   </motion.div>
                 ))}
               </AnimatePresence>
-            </motion.div>
+            </div>
           )}
 
           {/* Infinite scroll trigger */}

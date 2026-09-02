@@ -105,21 +105,32 @@ export function VirtualGrid({
       parent = parent.parentElement;
     }
 
+    let rafId: number | null = null;
     const handleScroll = () => {
-      const currentWrapper = wrapperRef.current;
-      if (!currentWrapper) return;
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        const currentWrapper = wrapperRef.current;
+        if (!currentWrapper) return;
 
-      if (scrollParent === window) {
-        const rect = currentWrapper.getBoundingClientRect();
-        const top = Math.max(0, -rect.top);
-        setScrollTop(top);
-      } else {
-        const el = scrollParent as HTMLElement;
-        const wrapperRect = currentWrapper.getBoundingClientRect();
-        const parentRect = el.getBoundingClientRect();
-        const top = Math.max(0, parentRect.top - wrapperRect.top);
-        setScrollTop(top);
-      }
+        let top = 0;
+        if (scrollParent === window) {
+          const rect = currentWrapper.getBoundingClientRect();
+          top = Math.max(0, -rect.top);
+        } else {
+          const el = scrollParent as HTMLElement;
+          const wrapperRect = currentWrapper.getBoundingClientRect();
+          const parentRect = el.getBoundingClientRect();
+          top = Math.max(0, parentRect.top - wrapperRect.top);
+        }
+
+        setScrollTop((prev) => {
+          if (Math.abs(prev - top) >= 4) {
+            return top;
+          }
+          return prev;
+        });
+      });
     };
 
     const handleResize = () => {
@@ -142,6 +153,7 @@ export function VirtualGrid({
     }
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       scrollParent.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", handleResize);
       resizeObserver.disconnect();

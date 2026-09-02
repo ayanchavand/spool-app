@@ -14,6 +14,7 @@ import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaRowProps {
   staggerIndex?: number;
+  isPriority?: boolean;
   item: OrganizerMediaItem;
   isSelected: boolean;
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
@@ -35,6 +36,7 @@ function formatBytes(bytes: number): string {
 
 export const MediaRow = memo(function MediaRow({
   staggerIndex,
+  isPriority = false,
   item,
   isSelected,
   onToggleSelect,
@@ -114,9 +116,13 @@ export const MediaRow = memo(function MediaRow({
         >
           {item.type === "image" || item.type === "gif" ? (
             <img
-              src={item.thumbnailUrl || item.mediaUrl}
+              src={item.thumbnailUrl ? `${item.thumbnailUrl}&size=80` : item.mediaUrl}
               alt={item.title}
-              loading="lazy"
+              width={36}
+              height={36}
+              loading={isPriority ? "eager" : "lazy"}
+              fetchPriority={isPriority ? "high" : "auto"}
+              decoding="async"
               draggable={false}
               onError={(e) => {
                 const target = e.currentTarget;
@@ -126,9 +132,13 @@ export const MediaRow = memo(function MediaRow({
             />
           ) : item.thumbnailUrl ? (
             <img
-              src={item.thumbnailUrl}
+              src={`${item.thumbnailUrl}&size=80`}
               alt={item.title}
-              loading="lazy"
+              width={36}
+              height={36}
+              loading={isPriority ? "eager" : "lazy"}
+              fetchPriority={isPriority ? "high" : "auto"}
+              decoding="async"
               draggable={false}
               className="w-full h-full object-cover pointer-events-none select-none"
             />

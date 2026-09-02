@@ -15,6 +15,7 @@ import { BlenderIcon } from "../../components/ui/BlenderIcon";
 
 interface MediaCardProps {
   staggerIndex?: number;
+  isPriority?: boolean;
   item: OrganizerMediaItem;
   isSelected: boolean;
   onToggleSelect: (item: OrganizerMediaItem, e: React.MouseEvent) => void;
@@ -36,6 +37,7 @@ function formatBytes(bytes: number): string {
 
 export const MediaCard = memo(function MediaCard({
   staggerIndex,
+  isPriority = false,
   item,
   isSelected,
   onToggleSelect,
@@ -98,9 +100,11 @@ export const MediaCard = memo(function MediaCard({
       <div className="relative aspect-square w-full bg-[var(--surface-4)] overflow-hidden flex items-center justify-center">
         {item.type === "image" || item.type === "gif" ? (
           <img
-            src={item.thumbnailUrl || item.mediaUrl}
+            src={item.thumbnailUrl ? `${item.thumbnailUrl}&size=300` : item.mediaUrl}
             alt={item.title}
-            loading="lazy"
+            loading={isPriority ? "eager" : "lazy"}
+            fetchPriority={isPriority ? "high" : "auto"}
+            decoding="async"
             draggable={false}
             onError={(e) => {
               // If thumbnailUrl fails (e.g. unsupported format served as original), fall back to mediaUrl
@@ -115,9 +119,11 @@ export const MediaCard = memo(function MediaCard({
           <div className="relative w-full h-full flex items-center justify-center">
             {item.thumbnailUrl ? (
               <img
-                src={item.thumbnailUrl}
+                src={`${item.thumbnailUrl}&size=300`}
                 alt={item.title}
-                loading="lazy"
+                loading={isPriority ? "eager" : "lazy"}
+                fetchPriority={isPriority ? "high" : "auto"}
+                decoding="async"
                 draggable={false}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
               />

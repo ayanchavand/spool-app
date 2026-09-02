@@ -390,7 +390,7 @@ func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
 	}
 	defer out.Close()
 
-	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 80})
+	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 75})
 }
 
 func lastPathSegment(p string) string {

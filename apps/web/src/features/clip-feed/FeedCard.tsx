@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, memo } from "react";
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
 import {
   Video,
@@ -33,8 +33,8 @@ interface FeedCardProps {
   isFavorite: boolean;
   onToggleFavorite: (id: string) => void;
   onToggleGlobalMute: () => void;
-  onClickCard: () => void;
-  onClickPalette: () => void;
+  onClickCard: (item: FeedMediaItem) => void;
+  onClickPalette: (item: FeedMediaItem) => void;
   onClickCensor?: (item: FeedMediaItem) => void;
   onSelectTag: (tag: string) => void;
   onCopyPath: (path: string) => void;
@@ -53,7 +53,7 @@ function getHoverDelayMs(): number {
   return DEFAULT_HOVER_DELAY_MS;
 }
 
-export function FeedCard({
+export const FeedCard = memo(function FeedCard({
   item,
   globalMuted,
   isFavorite,
@@ -98,8 +98,7 @@ export function FeedCard({
   const glareX = useTransform(smoothMouseX, [-0.5, 0.5], ["0%", "100%"]);
   const glareY = useTransform(smoothMouseY, [-0.5, 0.5], ["0%", "100%"]);
 
-  const displayImageSrc =
-    item.mediaType === "image" || item.mediaType === "gif" ? item.mediaUrl : item.thumbnailUrl;
+  const displayImageSrc = item.thumbnailUrl || item.mediaUrl;
 
   const { folderBreadcrumbs, customTags } = useMemo(
     () => splitFolderAndCustomTags(item.mediaPath, item.tags),
@@ -203,7 +202,7 @@ export function FeedCard({
       onMouseEnter={handleMouseEnter}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      onClick={onClickCard}
+      onClick={() => onClickCard(item)}
       style={{
         rotateX,
         rotateY,
@@ -218,7 +217,7 @@ export function FeedCard({
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onClickCard();
+          onClickCard(item);
         }
       }}
       className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[var(--surface-2)] shadow-lg transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)] ${
@@ -284,7 +283,14 @@ export function FeedCard({
                       setDetectedRatio(ratio);
                     }
                   }}
-                  onError={() => setImgError(true)}
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== item.mediaUrl) {
+                      target.src = item.mediaUrl;
+                    } else {
+                      setImgError(true);
+                    }
+                  }}
                   className="h-full w-full object-cover"
                 />
               )}
@@ -449,7 +455,7 @@ export function FeedCard({
                     whileTap={{ scale: 0.9 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onClickPalette();
+                      onClickPalette(item);
                     }}
                     title="Extract color palette"
                     aria-label="Extract color palette"
@@ -602,5 +608,25 @@ export function FeedCard({
       </div>
     </motion.div>
   );
-}
+}, (prev, next) => {
+  return (
+    prev.item.id === next.item.id &&
+    prev.item.mediaPath === next.item.mediaPath &&
+    prev.item.title === next.item.title &&
+    prev.item.aspectRatio === next.item.aspectRatio &&
+    prev.item.thumbnailUrl === next.item.thumbnailUrl &&
+    prev.item.mediaUrl === next.item.mediaUrl &&
+    prev.isFavorite === next.isFavorite &&
+    prev.globalMuted === next.globalMuted &&
+    prev.onClickCard === next.onClickCard &&
+    prev.onClickPalette === next.onClickPalette &&
+    prev.onClickCensor === next.onClickCensor &&
+    prev.onToggleFavorite === next.onToggleFavorite &&
+    prev.onToggleGlobalMute === next.onToggleGlobalMute &&
+    prev.onSelectTag === next.onSelectTag &&
+    prev.onCopyPath === next.onCopyPath &&
+    prev.onOpenTagEditor === next.onOpenTagEditor &&
+    prev.onSendToBlender === next.onSendToBlender
+  );
+});
 

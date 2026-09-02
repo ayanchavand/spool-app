@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, memo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Lock, RotateCw, Palette, Copy, Check } from "lucide-react";
 import type { CanvasNode, CanvasCrop } from "@reference-vault/shared";
@@ -23,7 +23,7 @@ export interface CanvasNodeComponentProps {
 
 type CropHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw" | "pan" | null;
 
-export function CanvasNodeComponent({
+export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   node,
   libraryRoot,
   zoom,
@@ -939,4 +939,42 @@ export function CanvasNodeComponent({
       )}
     </motion.div>
   );
-}
+}, (prev, next) => {
+  return (
+    prev.node.id === next.node.id &&
+    prev.node.x === next.node.x &&
+    prev.node.y === next.node.y &&
+    prev.node.width === next.node.width &&
+    prev.node.height === next.node.height &&
+    prev.node.rotation === next.node.rotation &&
+    prev.node.opacity === next.node.opacity &&
+    prev.node.locked === next.node.locked &&
+    prev.node.zIndex === next.node.zIndex &&
+    prev.node.text === next.node.text &&
+    prev.node.fontSize === next.node.fontSize &&
+    prev.node.color === next.node.color &&
+    prev.node.bold === next.node.bold &&
+    prev.node.italic === next.node.italic &&
+    prev.node.grayscale === next.node.grayscale &&
+    prev.node.contrast === next.node.contrast &&
+    prev.node.invert === next.node.invert &&
+    prev.node.flipH === next.node.flipH &&
+    prev.node.flipV === next.node.flipV &&
+    prev.node.crop === next.node.crop &&
+    prev.node.colors === next.node.colors &&
+    prev.node.relativePath === next.node.relativePath &&
+    prev.node.loading === next.node.loading &&
+    prev.isSelected === next.isSelected &&
+    prev.isCropping === next.isCropping &&
+    prev.zoom === next.zoom &&
+    prev.libraryRoot === next.libraryRoot &&
+    prev.onSelect === next.onSelect &&
+    prev.onUpdate === next.onUpdate &&
+    prev.onDelete === next.onDelete &&
+    prev.onContextMenu === next.onContextMenu &&
+    prev.onDragDelta === next.onDragDelta &&
+    prev.onDragEnd === next.onDragEnd &&
+    prev.onDoubleClickNode === next.onDoubleClickNode &&
+    prev.onToggleCrop === next.onToggleCrop
+  );
+});

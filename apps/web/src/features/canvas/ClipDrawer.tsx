@@ -647,10 +647,13 @@ export function ClipDrawer({
         onMouseLeave={handleMouseLeave}
       >
         <div className="pointer-events-auto flex flex-col items-center w-full max-w-6xl">
-          {!isHovered ? (
-            /* Collapsed Dock Pill */
-            <div
-              className="rv-drawer-dock-pill flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-all"
+          {!isHovered && !isFullGridOpen ? (
+            /* Collapsed Dock Pill with Apple Spring Morph */
+            <motion.div
+              key="dock-pill"
+              layoutId="rv-media-wall-panel"
+              transition={appleSpring}
+              className="rv-drawer-dock-pill flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors origin-bottom"
               onClick={() => setIsHovered(true)}
             >
               <Sparkles size={13} className="text-[var(--accent)] animate-pulse" />
@@ -658,8 +661,8 @@ export function ClipDrawer({
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--surface-4)] text-[var(--text-tertiary)] font-mono border border-[var(--border-subtle)]">
                 {filteredItems.length}
               </span>
-            </div>
-          ) : (
+            </motion.div>
+          ) : !isFullGridOpen ? (
             /* Hover-Expanded Drawer Strip with Shared Layout Morph */
             <motion.div
               layoutId="rv-media-wall-panel"
@@ -792,7 +795,7 @@ export function ClipDrawer({
                 )}
               </div>
             </motion.div>
-          )}
+          ) : null}
         </div>
       </div>
 

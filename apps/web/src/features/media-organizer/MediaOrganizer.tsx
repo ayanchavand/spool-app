@@ -397,12 +397,16 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     return () => ro.disconnect();
   }, []);
 
-  // Grid virtualizer: each virtual row = columnCount items
+  // Grid virtualizer: each virtual row = columnCount items (square media-only cards)
   const gridRowCount = Math.ceil(filteredItems.length / columnCount);
   const gridVirtualizer = useVirtualizer({
     count: gridRowCount,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => CARD_MIN_WIDTH + 80, // card height ≈ square thumbnail + footer
+    estimateSize: () => {
+      const containerWidth = scrollContainerRef.current?.clientWidth || 1000;
+      const colWidth = (containerWidth - (columnCount - 1) * 12 - 32) / columnCount;
+      return Math.max(120, colWidth + 12);
+    },
     overscan: 4,
   });
 

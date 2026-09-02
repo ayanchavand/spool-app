@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo } from "react";
 import {
   Image as ImageIcon,
   Video,
@@ -47,21 +47,6 @@ export const MediaRow = memo(function MediaRow({
   onSendToBlender,
   onDragStart,
 }: MediaRowProps) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  const prevSelected = useRef(isSelected);
-
-  useEffect(() => {
-    if (isSelected && !prevSelected.current && rowRef.current) {
-      rowRef.current.classList.add('rv-select-ping');
-      const timer = setTimeout(() => {
-        rowRef.current?.classList.remove('rv-select-ping');
-      }, 400);
-      prevSelected.current = isSelected;
-      return () => clearTimeout(timer);
-    }
-    prevSelected.current = isSelected;
-  }, [isSelected]);
-
   const isVideo = item.type === "video";
   const isGif = item.type === "gif";
 
@@ -79,7 +64,6 @@ export const MediaRow = memo(function MediaRow({
 
   return (
     <div
-      ref={rowRef}
       style={{ '--stagger-index': Math.min(staggerIndex ?? 0, 20) } as React.CSSProperties}
       draggable
       onDragStart={handleDragStart}

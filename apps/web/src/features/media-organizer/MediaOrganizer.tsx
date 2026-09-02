@@ -480,6 +480,34 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     setLastSelectedIdx(null);
   }, []);
 
+  // Global Escape key listener to clear active selection
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        selectedIds.size > 0 &&
+        !showMoveModal &&
+        !showMoveToProjectModal &&
+        !showDeleteFolderDialog &&
+        !showCreateFolderModal &&
+        !showRenameModal
+      ) {
+        e.preventDefault();
+        handleDeselectAll();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    selectedIds.size,
+    showMoveModal,
+    showMoveToProjectModal,
+    showDeleteFolderDialog,
+    showCreateFolderModal,
+    showRenameModal,
+    handleDeselectAll,
+  ]);
+
   // ─── Folder Navigation Handlers ────────────────────────────────────────────
   const handleSelectFolder = (path: string) => {
     setActiveFolderPath(path);

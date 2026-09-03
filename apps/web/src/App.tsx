@@ -1,8 +1,11 @@
 import { useState, useEffect, lazy, Suspense, useMemo, useCallback } from "react";
+import { motion } from "framer-motion";
+import { motionPhysics } from "./lib/motionTokens";
 
 import type {
   ScanLibraryResponse,
   ScannedVideo,
+  ScannedClip,
   VideoDetail as VideoDetailType,
   LibraryConfig,
   JsonObject,
@@ -10,18 +13,19 @@ import type {
 } from "@reference-vault/shared";
 
 import {
-  Library,
+  Film,
   Tag,
   Upload,
   Image,
+  LayoutGrid,
   Settings as SettingsIcon,
   Sparkles,
   Search,
   PieChart,
+  FolderTree,
 } from "lucide-react";
 
 // Layout components (Wave 1)
-import { Toolbar } from "./components/layout/Toolbar";
 import { Sidebar } from "./components/layout/Sidebar";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Breadcrumb } from "./components/layout/Breadcrumb";
@@ -31,7 +35,10 @@ import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
 import { LoadingBar } from "./components/ui/LoadingBar";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
-import { ToastProvider } from "./components/ui/ToastProvider";
+import { ToastProvider, useToast } from "./components/ui/ToastProvider";
+import { ThemeProvider } from "./lib/themeContext";
+import { FeaturesProvider } from "./lib/featuresContext";
+import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
 
 // Command palette (Wave 1)
 import { CommandPalette } from "./components/CommandPalette";
@@ -40,6 +47,7 @@ import { CommandPalette } from "./components/CommandPalette";
 const Settings = lazy(() =>
   import("./features/settings/Settings").then((m) => ({ default: m.Settings }))
 );
+const focusBlurEnabledKey = "reference-vault.focus-blur-enabled";
 const TagBrowser = lazy(() =>
   import("./features/tag-browser/TagBrowser").then((m) => ({ default: m.TagBrowser }))
 );
@@ -51,6 +59,17 @@ const VideoDetail = lazy(() =>
 );
 const ClipFeed = lazy(() =>
   import("./features/clip-feed/ClipFeed").then((m) => ({ default: m.ClipFeed }))
+);
+const MediaOrganizer = lazy(() =>
+  import("./features/media-organizer/MediaOrganizer").then((m) => ({ default: m.MediaOrganizer }))
+);
+const PureRefCanvas = lazy(() =>
+  import("./features/canvas/PureRefCanvas").then((m) => ({ default: m.PureRefCanvas }))
+);
+const GestureDrawingView = lazy(() =>
+  import("./features/gesture-drawing/GestureDrawingView").then((m) => ({
+    default: m.GestureDrawingView,
+  }))
 );
 const VideoImport = lazy(() =>
   import("./features/video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
@@ -93,17 +112,19 @@ function extractTags(metadata?: JsonObject): string[] {
 
 interface MobileTabItem {
   label: string;
-  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
-  icon: typeof Library;
+  view: "BROWSE_LIBRARY" | "CLIP_FEED" | "ORGANIZE_MEDIA" | "CANVAS" | "BROWSE_TAGS" | "IMPORT_VIDEO" | "STATS" | "SETTINGS";
+  icon: typeof Film;
   requiresProject: boolean;
 }
 
 const mobileTabItems: MobileTabItem[] = [
-  { label: "Library",  view: "BROWSE_LIBRARY", icon: Library,      requiresProject: true },
-  { label: "Feed",     view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
-  { label: "Import",   view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
-  { label: "Tags",     view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
-  { label: "Settings", view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
+  { label: "Videos",     view: "BROWSE_LIBRARY", icon: Film,         requiresProject: true },
+  { label: "Media Wall", view: "CLIP_FEED",      icon: Sparkles,     requiresProject: true },
+  { label: "Organize",   view: "ORGANIZE_MEDIA", icon: FolderTree,   requiresProject: true },
+  { label: "Canvas",     view: "CANVAS",         icon: LayoutGrid,   requiresProject: true },
+  { label: "Tags",       view: "BROWSE_TAGS",    icon: Tag,          requiresProject: true },
+  { label: "Import",     view: "IMPORT_VIDEO",   icon: Upload,       requiresProject: true },
+  { label: "Settings",   view: "SETTINGS",       icon: SettingsIcon, requiresProject: false },
 ];
 
 function isMobileTabActive(activeView: string, itemView: string): boolean {
@@ -116,6 +137,7 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
 // ─── Main App Content Component ──────────────────────────────────────────────
 
 function AppContent() {
+  const { showToast } = useToast();
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
@@ -139,22 +161,62 @@ function AppContent() {
 
   const deleteVideoMutation = useDeleteVideo(activeRootPath);
 
-  // Sidebar + Command Palette state
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Command Palette state
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Global Focus Blur Mode
+  const [focusBlurEnabled, setFocusBlurEnabled] = useState(
+    () => localStorage.getItem(focusBlurEnabledKey) === "true"
+  );
+
+  useEffect(() => {
+    function updateFocusBlur() {
+      const enabled = localStorage.getItem(focusBlurEnabledKey) === "true";
+      setFocusBlurEnabled(enabled);
+      if (enabled) {
+        document.documentElement.classList.add("rv-focus-blur-enabled");
+      } else {
+        document.documentElement.classList.remove("rv-focus-blur-enabled");
+      }
+    }
+
+    updateFocusBlur();
+    window.addEventListener("storage", updateFocusBlur);
+    window.addEventListener("focus-blur-changed", updateFocusBlur);
+    return () => {
+      window.removeEventListener("storage", updateFocusBlur);
+      window.removeEventListener("focus-blur-changed", updateFocusBlur);
+    };
+  }, []);
 
   const globalTags = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return [];
     const set = new Set<string>();
-    scanResult.videos.forEach((v) => {
+    scanResult.videos.forEach((v: ScannedVideo) => {
       extractTags(v.metadata).forEach((t) => set.add(t));
       if (Array.isArray(v.clips)) {
-        v.clips.forEach((c) => {
+        v.clips.forEach((c: ScannedClip) => {
           extractTags(c.metadata).forEach((t) => set.add(t));
         });
       }
     });
     return Array.from(set).sort();
+  }, [scanResult?.videos]);
+
+  const globalArtists = useMemo(() => {
+    if (!scanResult || !Array.isArray(scanResult.videos)) return [];
+    const set = new Set<string>();
+    scanResult.videos.forEach((v: ScannedVideo) => {
+      const a = v.metadata?.artist;
+      if (typeof a === "string" && a.trim()) set.add(a.trim());
+      if (Array.isArray(v.clips)) {
+        v.clips.forEach((c: ScannedClip) => {
+          const ca = c.metadata?.artist;
+          if (typeof ca === "string" && ca.trim()) set.add(ca.trim());
+        });
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [scanResult?.videos]);
 
   // ─── Cmd+K & Global Shortcuts (Input-Guarded) ─────────────────────────────
@@ -174,17 +236,41 @@ function AppContent() {
           e.preventDefault();
           setCommandPaletteOpen((prev) => !prev);
         }
+        return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
-        if (!isInputFocused) {
+
+      // Fast Navigation Shortcuts (⌘1..⌘7, ⌘,)
+      if ((e.metaKey || e.ctrlKey) && !isInputFocused) {
+        if (e.key === "1") {
           e.preventDefault();
-          setSidebarCollapsed((prev) => !prev);
+          navigate({ view: "BROWSE_LIBRARY" });
+        } else if (e.key === "2") {
+          e.preventDefault();
+          navigate({ view: "CLIP_FEED" });
+        } else if (e.key === "3") {
+          e.preventDefault();
+          navigate({ view: "ORGANIZE_MEDIA" });
+        } else if (e.key === "4") {
+          e.preventDefault();
+          navigate({ view: "CANVAS" });
+        } else if (e.key === "5") {
+          e.preventDefault();
+          navigate({ view: "BROWSE_TAGS" });
+        } else if (e.key === "6") {
+          e.preventDefault();
+          navigate({ view: "IMPORT_VIDEO" });
+        } else if (e.key === "7") {
+          e.preventDefault();
+          navigate({ view: "STATS" });
+        } else if (e.key === ",") {
+          e.preventDefault();
+          navigate({ view: "SETTINGS" });
         }
       }
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [commandPaletteOpen]);
+  }, [commandPaletteOpen, navigate]);
 
   // ─── Project Selection ────────────────────────────────────────────────────
 
@@ -194,7 +280,7 @@ function AppContent() {
         navigate({ view: "SELECT_LIBRARY" });
       } else {
         const savedPath = window.localStorage.getItem(activeProjectStorageKey);
-        const matched = projects.find((p) => p.path === savedPath) || projects[0]!;
+        const matched = projects.find((p: ProjectInfo) => p.path === savedPath) || projects[0]!;
         setActiveProject(matched);
         window.localStorage.setItem(activeProjectStorageKey, matched.path);
       }
@@ -217,9 +303,47 @@ function AppContent() {
     [handleSelectProject]
   );
 
-  const handleRescanLibrary = useCallback(() => {
-    scanQuery.refetch();
-  }, [scanQuery]);
+  const handleProjectRenamed = useCallback(
+    (newProj: ProjectInfo) => {
+      setActiveProject(newProj);
+      window.localStorage.setItem(activeProjectStorageKey, newProj.path);
+      projectsQuery.refetch();
+    },
+    [projectsQuery]
+  );
+
+  const handleRescanLibrary = useCallback(async () => {
+    try {
+      const result = await scanQuery.refetch();
+      if (result.data) {
+        const videoCount = result.data.videos?.length ?? 0;
+        const totalClips = (result.data.videos || []).reduce(
+          (sum: number, v: ScannedVideo) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
+          0
+        );
+        showToast({
+          type: "success",
+          title: "Library Rescanned",
+          message: `Found ${videoCount} video${videoCount === 1 ? "" : "s"} and ${totalClips} clip${totalClips === 1 ? "" : "s"}.`,
+          duration: 4000,
+        });
+      } else if (result.error) {
+        showToast({
+          type: "error",
+          title: "Scan Failed",
+          message: result.error instanceof Error ? result.error.message : "Failed to scan library directory.",
+          duration: 5000,
+        });
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Scan Failed",
+        message: err instanceof Error ? err.message : "An unexpected error occurred during library scan.",
+        duration: 5000,
+      });
+    }
+  }, [scanQuery, showToast]);
 
   const handleSelectVideo = useCallback(
     (video: ScannedVideo): void => {
@@ -240,7 +364,7 @@ function AppContent() {
   const totalClips = useMemo(() => {
     if (!scanResult || !Array.isArray(scanResult.videos)) return 0;
     return scanResult.videos.reduce(
-      (sum, v) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
+      (sum: number, v: ScannedVideo) => sum + (Array.isArray(v.clips) ? v.clips.length : 0),
       0
     );
   }, [scanResult?.videos]);
@@ -254,42 +378,63 @@ function AppContent() {
         : "Loading…";
 
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: videoName },
+      ];
+    }
+
+    if (activeRoute.view === "CANVAS") {
+      return [
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Moodboard Canvas" },
+      ];
+    }
+
+    if (activeRoute.view === "GESTURE_DRAWING") {
+      return [
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Gesture Practice Studio" },
       ];
     }
 
     if (activeRoute.view === "CLIP_FEED") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
-        { label: "Clip Feed" },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Media Wall" },
+      ];
+    }
+
+    if (activeRoute.view === "ORGANIZE_MEDIA") {
+      return [
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Media Organizer" },
       ];
     }
 
     if (activeRoute.view === "BROWSE_TAGS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Tag Browser" },
       ];
     }
 
     if (activeRoute.view === "IMPORT_VIDEO") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Import Video" },
       ];
     }
 
     if (activeRoute.view === "STATS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Storage Stats" },
       ];
     }
 
     if (activeRoute.view === "SETTINGS") {
       return [
-        { label: "Library", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
         { label: "Settings" },
       ];
     }
@@ -312,43 +457,47 @@ function AppContent() {
   // ─── Render: Main App Shell ───────────────────────────────────────────────
 
   return (
-    <div className="rv-app-shell">
+    <div
+      className={focusBlurEnabled ? "rv-focus-blur-enabled" : ""}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        height: "100vh",
+        width: "100vw",
+        overflow: "hidden",
+        background: "var(--surface-0)",
+        color: "var(--text-primary)",
+        fontFamily: "var(--font-sans)",
+      }}
+    >
       {/* Global loading bar */}
       <LoadingBar visible={isBusy} />
 
-      {/* Toolbar (top bar) */}
-      <Toolbar
-        isBusy={isBusy}
-        projects={projects}
-        activeProject={activeProject}
-        onSelectProject={handleSelectProject}
-        onProjectCreated={handleProjectCreated}
-        breadcrumb={breadcrumbItems.length > 0 ? <Breadcrumb items={breadcrumbItems} /> : undefined}
-        actions={
-          <button
-            type="button"
-            className="rv-cmdk-trigger hidden sm:flex"
-            onClick={() => setCommandPaletteOpen(true)}
-          >
-            <Search style={{ width: "var(--icon-sm)", height: "var(--icon-sm)" }} />
-            <span>Search…</span>
-            <kbd>⌘K</kbd>
-          </button>
-        }
-      />
-
-      {/* Body: Sidebar + Main Content */}
-      <div className="rv-app-body">
-        {/* Sidebar (desktop only — hidden on mobile via CSS class) */}
+      {/* Body: Sidebar + Main */}
+      <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+        {/* Sidebar */}
         <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           activeRoute={activeRoute}
           hasActiveProject={!!activeRootPath}
+          projects={projects}
+          activeProject={activeProject}
+          onSelectProject={handleSelectProject}
+          onProjectCreated={handleProjectCreated}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          isBusy={isBusy}
         />
 
-        {/* Main content area wrapped with Error Boundary */}
-        <main className="rv-app-main">
+        {/* Main content */}
+        <main
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflowY: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? "hidden" : "auto",
+            overflowX: "hidden",
+            padding: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
+            background: "var(--surface-0)",
+          }}
+        >
           <ErrorBoundary fallbackTitle="Error loading view">
             <Suspense fallback={<ViewSkeleton view={activeRoute.view} />}>
 
@@ -359,18 +508,54 @@ function AppContent() {
                     videos={scanResult.videos || []}
                     totalVideos={(scanResult.videos || []).length}
                     onSelectVideo={handleSelectVideo}
-                    isLoading={scanQuery.isLoading}
+                    isLoading={scanQuery.isLoading || scanQuery.isFetching}
                     openingVideoPath={videoDetailQuery.isFetching ? activeVideoPath : null}
                     error={scanQuery.error ? (scanQuery.error as Error).message : null}
                     libraryConfig={libraryConfig}
                     onRescan={handleRescanLibrary}
+                    onRefresh={() => scanQuery.refetch()}
                   />
                 </div>
               )}
 
-              {activeRoute.view === "CLIP_FEED" && (
+              {activeRoute.view === "CLIP_FEED" && activeRootPath && (
                 <div className="rv-view-enter">
-                  <ClipFeed rootPath={activeRootPath!} />
+                  <ClipFeed rootPath={activeRootPath} />
+                </div>
+              )}
+
+              {activeRoute.view === "ORGANIZE_MEDIA" && activeRootPath && (
+                <div className="rv-view-enter">
+                  <MediaOrganizer rootPath={activeRootPath} libraryConfig={libraryConfig} />
+                </div>
+              )}
+
+              {activeRoute.view === "CANVAS" && activeRootPath && (
+                <div className="rv-view-enter" style={{ height: "100%", width: "100%" }}>
+                  <PureRefCanvas
+                    libraryRoot={activeRootPath}
+                    videos={scanResult?.videos || []}
+                    boardIdParam={activeRoute.boardId}
+                  />
+                </div>
+              )}
+
+              {activeRoute.view === "GESTURE_DRAWING" && activeRootPath && (
+                <div className="rv-view-enter" style={{ height: "100%", width: "100%" }}>
+                  <GestureDrawingView
+                    rootPath={activeRootPath}
+                    initialTag={activeRoute.tag}
+                    initialBoardId={activeRoute.boardId}
+                    initialMode={activeRoute.mode}
+                    onToast={(msg, type) => {
+                      showToast({
+                        title: type === "error" ? "Error" : "Practice Studio",
+                        message: msg,
+                        type: type || "info",
+                        duration: 3500,
+                      });
+                    }}
+                  />
                 </div>
               )}
 
@@ -407,6 +592,7 @@ function AppContent() {
                     rootPath={activeRootPath!}
                     video={videoDetail}
                     globalTags={globalTags}
+                    globalArtists={globalArtists}
                     onUpdateVideoDetail={() => {
                       videoDetailQuery.refetch();
                       scanQuery.refetch();
@@ -435,10 +621,12 @@ function AppContent() {
                 <div className="rv-view-enter">
                   <Settings
                     videoLibraryPath={activeRootPath ?? ""}
+                    activeProject={activeProject}
                     libraryConfig={libraryConfig}
                     onUpdateLibraryConfig={() => {
                       configQuery.refetch();
                     }}
+                    onProjectRenamed={handleProjectRenamed}
                   />
                 </div>
               )}
@@ -447,29 +635,51 @@ function AppContent() {
         </main>
       </div>
 
-      {/* Status Bar (desktop only — hidden on mobile via CSS class) */}
+      {/* Status Bar */}
       <StatusBar
         videoCount={scanResult?.videos?.length ?? 0}
         clipCount={totalClips}
       />
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="rv-mobile-tabbar sm:hidden">
+      <nav className="rv-mobile-tabbar sm:hidden" aria-label="Main navigation">
         {mobileTabItems.map((item) => {
           const isDisabled = item.requiresProject && !activeRootPath;
           const active = isMobileTabActive(activeRoute.view, item.view);
 
           return (
-            <button
+            <motion.button
               key={item.label}
               type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={motionPhysics.snappy}
               disabled={isDisabled}
               onClick={() => navigate({ view: item.view })}
               className={`rv-mobile-tab ${active ? "rv-mobile-tab-active" : ""}`}
+              aria-current={active ? "page" : undefined}
             >
-              <item.icon className="rv-mobile-tab-icon" />
-              <span>{item.label}</span>
-            </button>
+              {/* Active indicator line with shared layout glide */}
+              {active && (
+                <motion.span
+                  layoutId="mobileActiveTabIndicator"
+                  transition={motionPhysics.snappy}
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: "25%",
+                    right: "25%",
+                    height: "2px",
+                    borderRadius: "0 0 var(--radius-full) var(--radius-full)",
+                    background: "var(--accent)",
+                  }}
+                />
+              )}
+              <item.icon className="rv-mobile-tab-icon" aria-hidden="true" />
+              <span style={{ fontSize: "10px", fontWeight: active ? 600 : 400 }}>
+                {item.label}
+              </span>
+            </motion.button>
           );
         })}
       </nav>
@@ -479,6 +689,25 @@ function AppContent() {
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
       />
+
+      {/* Global Drag & Drop Overlay (disabled on Infinite Canvas so canvas drag-and-drop handles drops directly) */}
+      {activeRootPath && (
+        <GlobalDragOverlay
+          rootPath={activeRootPath}
+          libraryConfig={libraryConfig}
+          disabled={activeRoute.view === "CANVAS"}
+          onImportSuccess={async () => {
+            await scanQuery.refetch();
+            configQuery.refetch();
+            showToast({
+              type: "success",
+              title: "🎉 Item Added to Library!",
+              message: "Your dragged media file has been successfully added and updated in your vault.",
+              duration: 5000,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -488,9 +717,14 @@ function AppContent() {
 export function App() {
   return (
     <ErrorBoundary fallbackTitle="Application Error">
-      <ToastProvider>
-        <AppContent />
-      </ToastProvider>
+      <ThemeProvider>
+        <FeaturesProvider>
+          <ToastProvider>
+            <div className="rv-ambient-mesh" aria-hidden="true" />
+            <AppContent />
+          </ToastProvider>
+        </FeaturesProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

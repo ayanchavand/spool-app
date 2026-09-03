@@ -2,70 +2,23 @@ import { useState } from "react";
 import {
   Film,
   Folder,
-  Sparkles,
   Scissors,
   Tag,
   Zap,
   ArrowRight,
   Loader2,
   HardDrive,
-  CheckCircle2,
 } from "lucide-react";
 import { createProject, ApiError } from "../../lib/api";
 import type { ProjectInfo } from "@reference-vault/shared";
+import { SpoolIcon } from "../../components/ui/SpoolIcon";
 
 interface OnboardingProps {
   onComplete(project: ProjectInfo): void;
 }
 
-// ─── Animated Background Grid ──────────────────────────────────────────────────
-function GridBackground() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-    >
-      {/* Dot grid */}
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage:
-            "radial-gradient(circle, rgba(251,191,36,0.12) 1px, transparent 1px)",
-          backgroundSize: "32px 32px",
-          maskImage:
-            "radial-gradient(ellipse 80% 80% at 50% 50%, black 20%, transparent 100%)",
-        }}
-      />
-      {/* Glow orbs */}
-      <div
-        style={{
-          position: "absolute",
-          top: "-10%",
-          left: "-5%",
-          width: "50%",
-          height: "60%",
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle, rgba(251,191,36,0.07) 0%, transparent 70%)",
-          filter: "blur(60px)",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          bottom: "-10%",
-          right: "-5%",
-          width: "55%",
-          height: "60%",
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle, rgba(139,92,246,0.06) 0%, transparent 70%)",
-          filter: "blur(80px)",
-        }}
-      />
-    </div>
-  );
+function slugify(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, "-") || "name";
 }
 
 export function Onboarding({ onComplete }: OnboardingProps) {
@@ -76,10 +29,9 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!projectName.trim()) {
-      setError("Please enter a project name.");
+      setError("Enter a project name to continue.");
       return;
     }
-
     setIsCreating(true);
     setError(null);
     try {
@@ -87,7 +39,9 @@ export function Onboarding({ onComplete }: OnboardingProps) {
       onComplete(res.project);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Could not create project. Please try again."
+        err instanceof ApiError
+          ? err.message
+          : "Could not create project. Please try again."
       );
     } finally {
       setIsCreating(false);
@@ -97,138 +51,306 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   const features = [
     {
       icon: Film,
-      title: "Organize Video Reference",
-      desc: "Give your motion ref, gameplay, and clips a searchable home in plain project folders.",
-      color: "text-amber-400",
-      bg: "bg-amber-400/10 border-amber-400/20",
+      title: "Video reference library",
+      desc: "Searchable, organized home for motion ref, gameplay, and clips.",
+      accent: "var(--accent)",
     },
     {
       icon: Scissors,
-      title: "Cut Clips & Frame Captures",
-      desc: "Trim clips and grab frame captures mid-scrub directly without extra editing software.",
-      color: "text-sky-400",
-      bg: "bg-sky-400/10 border-sky-400/20",
+      title: "Clips & frame captures",
+      desc: "Trim clips and grab frames mid-scrub without extra software.",
+      accent: "var(--accent-cyan)",
     },
     {
       icon: Tag,
-      title: "Tags, Notes & Metadata",
-      desc: "Tag reference, rate clips, leave notes, and customize your reference metadata.",
-      color: "text-purple-400",
-      bg: "bg-purple-400/10 border-purple-400/20",
+      title: "Tags, notes & details",
+      desc: "Rate clips, leave notes, and organize references with custom categories.",
+      accent: "var(--accent-violet)",
     },
     {
       icon: Zap,
-      title: "Images, GIFs & Moodboards",
-      desc: "Store concept art, screenshots, and animated loops in a visual inspiration feed.",
-      color: "text-emerald-400",
-      bg: "bg-emerald-400/10 border-emerald-400/20",
+      title: "Images, GIFs & moodboards",
+      desc: "Store concept art, screenshots, and loops in a visual media wall.",
+      accent: "var(--accent-mint)",
     },
   ];
 
   return (
-    <div className="relative min-h-screen bg-[#0A0B0D] text-white flex flex-col items-center justify-center p-4 sm:p-6 overflow-hidden">
-      <GridBackground />
+    <div
+      className="rv-app-onboarding"
+      style={{
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "var(--space-6)",
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      {/* Subtle ambient glow */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          background:
+            "radial-gradient(ellipse 60% 50% at 50% 30%, rgba(245,166,35,0.06) 0%, transparent 70%)",
+        }}
+      />
+      {/* Dot grid */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundImage:
+            "radial-gradient(circle, rgba(245,166,35,0.10) 1px, transparent 1px)",
+          backgroundSize: "28px 28px",
+          maskImage:
+            "radial-gradient(ellipse 70% 70% at 50% 40%, black 10%, transparent 100%)",
+          pointerEvents: "none",
+        }}
+      />
 
-      <div className="relative z-10 w-full max-w-2xl space-y-8 animate-[rv-fade-up_0.5s_ease-out_both]">
-        {/* Header Branding */}
-        <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 font-mono text-xl font-extrabold text-[#0A0B0D] shadow-[0_0_35px_rgba(251,191,36,0.5)]">
-            RV
-          </span>
+      <div
+        className="rv-view-enter"
+        style={{
+          position: "relative",
+          zIndex: 1,
+          width: "100%",
+          maxWidth: "560px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "var(--space-6)",
+        }}
+      >
+        {/* Header */}
+        <div
+          style={{ display: "flex", alignItems: "center", gap: "var(--space-4)" }}
+        >
+          <SpoolIcon size={44} glow />
           <div>
-            <p className="font-mono text-[0.65rem] uppercase tracking-[0.3em] text-amber-400 font-bold">
-              Reference Vault
+            <p
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "9px",
+                textTransform: "uppercase",
+                letterSpacing: "0.18em",
+                color: "var(--accent)",
+                fontWeight: "600",
+                marginBottom: "4px",
+              }}
+            >
+              Spool
             </p>
-            <h1 className="text-2xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 sm:text-3xl">
-              Create Your Studio Workspace
+            <h1
+              style={{
+                fontSize: "var(--text-display)",
+                fontWeight: "var(--weight-bold)",
+                color: "var(--text-primary)",
+                letterSpacing: "var(--tracking-tight)",
+                lineHeight: "var(--leading-tight)",
+              }}
+            >
+              Create your workspace
             </h1>
           </div>
         </div>
 
-        {/* Card Panel */}
+        {/* Main card */}
         <div
-          className="rounded-3xl border border-white/[0.1] bg-[#0E1012]/80 p-6 sm:p-8 shadow-[0_32px_80px_rgba(0,0,0,0.8)] space-y-6 backdrop-blur-2xl"
+          style={{
+            background: "var(--surface-2)",
+            border: "1px solid var(--border-default)",
+            borderRadius: "var(--radius-2xl)",
+            padding: "var(--space-6)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-5)",
+            boxShadow: "var(--shadow-xl)",
+          }}
         >
-          <p className="text-sm text-white/60 leading-relaxed">
-            Welcome! Reference Vault organizes your reference material into projects inside your <code className="text-amber-300 font-mono text-xs">/library</code> folder.
-            To get started, simply type a name for your project below.
+          <p
+            style={{
+              fontSize: "var(--text-body)",
+              color: "var(--text-secondary)",
+              lineHeight: "var(--leading-relaxed)",
+            }}
+          >
+            Spool organizes your reference material into projects within your library storage location. Name your first project to begin.
           </p>
 
-          {/* Project Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
+          {/* Project name form */}
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}
+          >
+            <div>
               <label
                 htmlFor="project-name"
-                className="block font-mono text-[0.65rem] uppercase tracking-wider text-white/50"
+                className="rv-label"
+                style={{ marginBottom: "var(--space-2)" }}
               >
-                Project Name
+                Project name
               </label>
-
-              <div className="flex items-center gap-3 rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-3 focus-within:border-amber-400/70 transition-all duration-200">
-                <Folder className="h-5 w-5 shrink-0 text-amber-400" />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "var(--space-2-5)",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border-default)",
+                  borderRadius: "var(--radius-md)",
+                  padding: "0 var(--space-3)",
+                  height: "42px",
+                  transition: "border-color var(--duration-fast)",
+                }}
+                onFocusCapture={(e) => {
+                  (e.currentTarget as HTMLDivElement).style.borderColor =
+                    "var(--accent-border)";
+                }}
+                onBlurCapture={(e) => {
+                  (e.currentTarget as HTMLDivElement).style.borderColor =
+                    "var(--border-default)";
+                }}
+              >
+                <Folder
+                  size={16}
+                  style={{ color: "var(--accent)", flexShrink: 0 }}
+                  aria-hidden="true"
+                />
                 <input
                   id="project-name"
                   type="text"
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
-                  placeholder="e.g. Default, Combat Animation, Moodboards..."
-                  className="flex-1 bg-transparent text-base text-white placeholder:text-white/25 focus:outline-none"
+                  placeholder="e.g. Default, Combat Animation, Moodboards…"
+                  style={{
+                    flex: 1,
+                    background: "transparent",
+                    border: "none",
+                    outline: "none",
+                    fontSize: "var(--text-body)",
+                    color: "var(--text-primary)",
+                  }}
                   autoFocus
                   spellCheck={false}
+                  aria-describedby={error ? "onboarding-error" : "onboarding-hint"}
                 />
               </div>
-
-              <p className="text-xs text-white/40 leading-relaxed pl-1">
-                This will automatically set up <code className="text-amber-300/80 font-mono text-[0.7rem]">refvault_videos</code> and <code className="text-amber-300/80 font-mono text-[0.7rem]">refvault_media</code> subfolders under <code className="text-white/60 font-mono text-[0.7rem]">/library/{projectName.trim() ? projectName.trim().toLowerCase().replace(/\s+/g, '-') : "name"}</code>.
+              <p
+                id="onboarding-hint"
+                style={{
+                  marginTop: "var(--space-1-5)",
+                  fontSize: "var(--text-caption)",
+                  color: "var(--text-ghost)",
+                  fontFamily: "var(--font-mono)",
+                  paddingLeft: "2px",
+                }}
+              >
+                Creates your project workspace with dedicated video and media folders ready for references.
               </p>
             </div>
 
             {error && (
-              <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+              <div
+                id="onboarding-error"
+                className="rv-error-banner"
+                role="alert"
+                style={{ fontSize: "var(--text-caption)" }}
+              >
                 {error}
-              </p>
+              </div>
             )}
 
             <button
               type="submit"
               disabled={isCreating || !projectName.trim()}
-              className="group inline-flex items-center justify-center gap-2 w-full rounded-xl bg-amber-400 px-6 py-3.5 text-sm font-semibold text-[#0A0B0D] transition-all duration-200 hover:bg-amber-300 hover:shadow-[0_8px_28px_rgba(251,191,36,0.45)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
+              className="rv-btn rv-btn-primary rv-btn-lg"
+              style={{ width: "100%", justifyContent: "center" }}
             >
               {isCreating ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Creating Project...
+                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  Creating project…
                 </>
               ) : (
                 <>
-                  Create Project & Start
-                  <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+                  Create project &amp; start
+                  <ArrowRight size={16} aria-hidden="true" style={{ marginLeft: "var(--space-1)" }} />
                 </>
               )}
             </button>
           </form>
 
-          {/* Feature Highlights Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-white/[0.06]">
+          {/* Feature highlights */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: "var(--space-2-5)",
+              paddingTop: "var(--space-3)",
+              borderTop: "1px solid var(--border-subtle)",
+            }}
+          >
             {features.map((f) => (
               <div
                 key={f.title}
-                className={`flex gap-3 rounded-xl border ${f.bg} p-3`}
+                style={{
+                  display: "flex",
+                  gap: "var(--space-2-5)",
+                  padding: "var(--space-2-5)",
+                  borderRadius: "var(--radius-md)",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border-subtle)",
+                }}
               >
-                <f.icon className={`h-4 w-4 shrink-0 mt-0.5 ${f.color}`} />
+                <f.icon
+                  size={14}
+                  style={{ color: f.accent, flexShrink: 0, marginTop: "1px" }}
+                  aria-hidden="true"
+                />
                 <div>
-                  <p className={`text-xs font-semibold ${f.color}`}>{f.title}</p>
-                  <p className="text-[0.7rem] text-white/50 mt-0.5">{f.desc}</p>
+                  <p
+                    style={{
+                      fontSize: "var(--text-caption)",
+                      fontWeight: "var(--weight-semibold)",
+                      color: "var(--text-secondary)",
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    {f.title}
+                  </p>
+                  <p
+                    style={{
+                      fontSize: "var(--text-micro)",
+                      color: "var(--text-ghost)",
+                      marginTop: "2px",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {f.desc}
+                  </p>
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Footer Note */}
-        <div className="flex items-center justify-center gap-2 text-center text-xs text-white/30 font-mono">
-          <HardDrive className="h-3.5 w-3.5 text-amber-400/50" />
-          Local-first · Plain Folders & JSON · Switch Projects Anytime
+        {/* Footer */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "var(--space-2)",
+            fontFamily: "var(--font-mono)",
+            fontSize: "var(--text-caption)",
+            color: "var(--text-ghost)",
+          }}
+        >
+          <HardDrive size={11} style={{ color: "var(--accent)", opacity: 0.6 }} aria-hidden="true" />
+          Local-first · Your files stay on your device · Switch projects anytime
         </div>
       </div>
     </div>

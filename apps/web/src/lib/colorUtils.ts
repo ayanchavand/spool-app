@@ -267,7 +267,7 @@ export async function extractRepresentativePalette(
       try {
         const thiefPalette = getPaletteSync(img, { colorCount: 18 });
         if (thiefPalette && thiefPalette.length > 0) {
-          rawRgbPalette = thiefPalette.map((c) => {
+          rawRgbPalette = thiefPalette.map((c: any) => {
             const { r, g, b } = c.rgb();
             return [r, g, b] as [number, number, number];
           });

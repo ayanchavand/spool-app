@@ -8,6 +8,27 @@ export function buildThumbnailUrl(rootPath: string, relativePath: string): strin
   return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
 }
 
+export function calculateStandardizedDimensions(
+  originalWidth?: number,
+  originalHeight?: number,
+  maxSize: number = 380
+): { width: number; height: number } {
+  if (!originalWidth || !originalHeight || originalWidth <= 0 || originalHeight <= 0) {
+    return { width: maxSize, height: Math.round(maxSize * (9 / 16)) };
+  }
+
+  const aspect = originalWidth / originalHeight;
+  if (aspect >= 1) {
+    const width = Math.min(originalWidth, maxSize);
+    const height = Math.max(60, Math.round(width / aspect));
+    return { width, height };
+  } else {
+    const height = Math.min(originalHeight, maxSize);
+    const width = Math.max(60, Math.round(height * aspect));
+    return { width, height };
+  }
+}
+
 export function shuffleArray<T>(array: T[]): T[] {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
@@ -73,5 +94,116 @@ export function formatAspectRatio(ratio: number): string {
   return ratio > 1 ? `${ratio.toFixed(1)}:1` : `1:${(1 / ratio).toFixed(1)}`;
 }
 
-/** Module-level aspect ratio cache — persists across card renders without triggering re-renders */
-export const feedAspectRatioCache = new Map<string, number>();
+const MAX_ASPECT_RATIO_CACHE_SIZE = 2000;
+
+class BoundedAspectRatioCache extends Map<string, number> {
+  override set(key: string, value: number): this {
+    if (this.size >= MAX_ASPECT_RATIO_CACHE_SIZE && !this.has(key)) {
+      const firstKey = this.keys().next().value;
+      if (firstKey !== undefined) {
+        this.delete(firstKey);
+      }
+    }
+    return super.set(key, value);
+  }
+}
+
+/** Module-level aspect ratio cache — persists across card renders without triggering re-renders (bounded to 2,000 entries) */
+export const feedAspectRatioCache = new BoundedAspectRatioCache();
+
+export function clearFeedAspectRatioCache(): void {
+  feedAspectRatioCache.clear();
+}
+
+export interface FolderBreadcrumb {
+  label: string;
+  path: string;
+}
+
+/**
+ * Extracts structured folder breadcrumb segments from a relative media path.
+ * E.g.: "refvault_media/images/cyberpunk/props/weapons/gun.png"
+ * -> [{ label: "cyberpunk", path: "cyberpunk" }, { label: "props", path: "cyberpunk/props" }, { label: "weapons", path: "cyberpunk/props/weapons" }]
+ */
+export function extractFolderBreadcrumb(mediaPath: string): FolderBreadcrumb[] {
+  if (!mediaPath) return [];
+  const normalized = mediaPath.replace(/\\/g, "/");
+  const lastSlash = normalized.lastIndexOf("/");
+  if (lastSlash === -1) return [];
+
+  const dir = normalized.substring(0, lastSlash);
+  let parts = dir.split("/").filter(Boolean);
+
+  // 1. Strip project media root containers
+  if (parts.length > 0 && parts[0]) {
+    const firstLower = parts[0].toLowerCase();
+    if (
+      firstLower === "refvault_media" ||
+      firstLower === "refvault_videos" ||
+      firstLower === "media"
+    ) {
+      parts = parts.slice(1);
+    }
+  }
+
+  if (parts.length === 0) return [];
+
+  const breadcrumbs: FolderBreadcrumb[] = [];
+  let currentPath = "";
+
+  for (const segment of parts) {
+    if (!segment) continue;
+    currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+    breadcrumbs.push({
+      label: segment,
+      path: currentPath,
+    });
+  }
+
+  return breadcrumbs;
+}
+
+/**
+ * Extracts all folder category paths an item belongs to (for hierarchical filtering).
+ * E.g.: "refvault_media/images/cyberpunk/props/weapons/gun.png"
+ * -> ["cyberpunk", "cyberpunk/props", "cyberpunk/props/weapons"]
+ */
+export function extractFolderCategories(mediaPath: string): string[] {
+  const breadcrumbs = extractFolderBreadcrumb(mediaPath);
+  return breadcrumbs.map((b) => b.path);
+}
+
+/**
+ * Separates path-derived folder hierarchy from genuine user-assigned custom tags.
+ */
+export function splitFolderAndCustomTags(
+  mediaPath: string,
+  rawTags: string[] = []
+): {
+  folderBreadcrumbs: FolderBreadcrumb[];
+  folderPath: string | null;
+  customTags: string[];
+} {
+  const folderBreadcrumbs = extractFolderBreadcrumb(mediaPath);
+  const folderPath =
+    folderBreadcrumbs.length > 0
+      ? folderBreadcrumbs[folderBreadcrumbs.length - 1]?.path ?? null
+      : null;
+
+  // Build a lookup set of all folder paths & segments to filter out from rawTags
+  const folderStrings = new Set<string>();
+  folderBreadcrumbs.forEach((b) => {
+    folderStrings.add(b.path.toLowerCase());
+    folderStrings.add(b.label.toLowerCase());
+  });
+
+  const customTags = (rawTags || []).filter(
+    (tag) => !folderStrings.has(tag.trim().toLowerCase())
+  );
+
+  return {
+    folderBreadcrumbs,
+    folderPath,
+    customTags,
+  };
+}

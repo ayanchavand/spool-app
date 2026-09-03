@@ -96,7 +96,7 @@ export function TagInput({ tags, onChange, suggestions = [], placeholder = 'Add 
                 key={suggestion}
                 role="option"
                 aria-selected="false"
-                className="px-3.5 py-2.5 cursor-pointer hover:bg-[var(--accent-amber-muted)] hover:text-[var(--accent-amber-hover)] text-[var(--text-secondary)] font-medium text-sm transition-colors"
+                className="px-3.5 py-2.5 cursor-pointer hover:bg-[var(--accent-muted)] hover:text-[var(--accent-hover)] text-[var(--text-secondary)] font-medium text-sm transition-colors"
                 onMouseDown={(e) => {
                   e.preventDefault(); // prevent blur
                   addTag(suggestion);

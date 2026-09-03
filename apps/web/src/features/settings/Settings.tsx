@@ -1,578 +1,641 @@
-import { FormEvent, useState } from "react";
-import { Settings as SettingsIcon, AlertCircle, Plus, Trash2, Edit, X, Sliders, Play } from "lucide-react";
-import { ApiError, putLibraryConfig } from "../../lib/api";
-import { Button, Input, Badge, Card, IconButton } from "../../components/ui";
-import type { LibraryConfig, LibraryConfigField } from "@reference-vault/shared";
-import { HOVER_DELAY_STORAGE_KEY, DEFAULT_HOVER_DELAY_MS } from "../clip-feed/types";
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import {
+  Settings as SettingsIcon,
+  AlertCircle,
+  Sliders,
+  Play,
+  Eye,
+  Folder,
+  SlidersHorizontal,
+  Shield,
+  Sparkles,
+  Search,
+  X,
+  ArrowUpRight,
+} from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  showTitleInListKey,
+  showTitleInBoardKey,
+  focusBlurEnabledKey,
+  defaultCensorStyleKey,
+  censorStyleOptionsKey,
+  onlyCensoredKey,
+  featureCensoringKey,
+  PRESET_SCHEMAS,
+  SORT_PRESET_OPTIONS,
+  HOVER_DELAY_OPTIONS,
+} from "./constants";
+import type { TabType, SettingsProps } from "./types";
+import { FeaturesSettingsTab } from "./components/FeaturesSettingsTab";
+import { ProjectSettingsTab } from "./components/ProjectSettingsTab";
+import { CategoriesSettingsTab } from "./components/CategoriesSettingsTab";
+import { DisplaySettingsTab } from "./components/DisplaySettingsTab";
+import { MediaWallSettingsTab } from "./components/MediaWallSettingsTab";
+import { PrivacySettingsTab } from "./components/PrivacySettingsTab";
+import { useFeatures, APP_FEATURES } from "../../lib/featuresContext";
+import { Input } from "../../components/ui";
 
-export const showTitleInListKey = "reference-vault.show-title-in-list";
-export const showTitleInBoardKey = "reference-vault.show-title-in-board";
+// Re-export storage keys and types for backwards compatibility
+export {
+  showTitleInListKey,
+  showTitleInBoardKey,
+  focusBlurEnabledKey,
+  defaultCensorStyleKey,
+  censorStyleOptionsKey,
+  onlyCensoredKey,
+  featureCensoringKey,
+  PRESET_SCHEMAS,
+  SORT_PRESET_OPTIONS,
+  HOVER_DELAY_OPTIONS,
+};
+export type { TabType, SettingsProps };
 
-interface SettingsProps {
-  videoLibraryPath: string;
-  libraryConfig: LibraryConfig;
-  onUpdateLibraryConfig(newConfig: LibraryConfig): void;
+interface SearchResultItem {
+  id: string;
+  tab: TabType;
+  tabLabel: string;
+  title: string;
+  description: string;
+  tags?: string[];
+  icon: typeof SlidersHorizontal;
 }
 
 export function Settings({
   videoLibraryPath,
+  activeProject,
   libraryConfig,
   onUpdateLibraryConfig,
+  onProjectRenamed,
 }: SettingsProps) {
-  const [editingField, setEditingField] = useState<LibraryConfigField | null>(null);
-  const [editingOriginalName, setEditingOriginalName] = useState<string | null>(null);
-  const [newValueInput, setNewValueInput] = useState("");
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [isSavingField, setIsSavingField] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabType>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  function handleStartAdd(): void {
-    setEditingOriginalName(null);
-    setEditingField({ name: "", type: "video", isMulti: false, values: [] });
-    setNewValueInput("");
-    setFieldError(null);
-  }
+  const { isFeatureEnabled, features } = useFeatures();
+  const censoringEnabled = isFeatureEnabled("censoring");
 
-  function handleStartEdit(field: LibraryConfigField): void {
-    setEditingOriginalName(field.name);
-    setEditingField({ ...field, values: [...field.values] });
-    setNewValueInput("");
-    setFieldError(null);
-  }
+  const videoCategoriesCount = useMemo(
+    () => libraryConfig.fields.filter((f) => f.type === "video").length,
+    [libraryConfig.fields]
+  );
+  const clipCategoriesCount = useMemo(
+    () => libraryConfig.fields.filter((f) => f.type === "clip").length,
+    [libraryConfig.fields]
+  );
 
-  function handleAddValue(): void {
-    if (!newValueInput.trim()) return;
-    const val = newValueInput.trim();
-    if (editingField!.values.includes(val)) {
-      setFieldError("Value already exists in this field.");
-      return;
+  const activeDisplayTweaksCount = useMemo(() => {
+    let c = 0;
+    if (localStorage.getItem(showTitleInListKey) !== "false") c++;
+    if (localStorage.getItem(showTitleInBoardKey) !== "false") c++;
+    if (localStorage.getItem(focusBlurEnabledKey) === "true") c++;
+    return c;
+  }, []);
+
+  const activeFeaturesCount = useMemo(() => {
+    return Object.values(features).filter(Boolean).length;
+  }, [features]);
+
+  // If user disables censoring while on the censor tab, reset to features tab
+  const currentTab = !censoringEnabled && activeTab === "censor" ? "features" : activeTab;
+
+  const tabList = useMemo(() => {
+    const items: Array<{
+      id: TabType;
+      label: string;
+      icon: typeof SlidersHorizontal;
+      badge?: number | string;
+      shortcutKey: string;
+    }> = [
+      { id: "all", label: "All Settings", icon: SlidersHorizontal, shortcutKey: "1" },
+      { id: "features", label: "Features", icon: Sparkles, badge: activeFeaturesCount, shortcutKey: "2" },
+      { id: "project", label: "Project & Maintenance", icon: Folder, shortcutKey: "3" },
+      { id: "metadata", label: "Custom Categories", icon: Sliders, badge: libraryConfig.fields.length, shortcutKey: "4" },
+      { id: "display", label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount, shortcutKey: "5" },
+      { id: "media-wall", label: "Media Wall", icon: Play, shortcutKey: "6" },
+    ];
+    if (censoringEnabled) {
+      items.push({ id: "censor", label: "AI Privacy & Sorter", icon: Shield, shortcutKey: "7" });
     }
-    setEditingField({
-      ...editingField!,
-      values: [...editingField!.values, val],
+    return items;
+  }, [activeFeaturesCount, libraryConfig.fields.length, activeDisplayTweaksCount, censoringEnabled]);
+
+  // Comprehensive Search Index across all setting items
+  const allSearchableItems: SearchResultItem[] = useMemo(() => {
+    const items: SearchResultItem[] = [];
+
+    // 1. Features
+    APP_FEATURES.forEach((f) => {
+      items.push({
+        id: `feat-${f.id}`,
+        tab: "features",
+        tabLabel: "Features",
+        title: f.name,
+        description: f.description,
+        tags: [f.category, ...(f.badge ? [f.badge] : [])],
+        icon: Sparkles,
+      });
     });
-    setNewValueInput("");
-    setFieldError(null);
-  }
 
-  function handleRemoveValue(val: string): void {
-    setEditingField({
-      ...editingField!,
-      values: editingField!.values.filter((v) => v !== val),
+    // 2. Project
+    items.push({
+      id: "project-rename",
+      tab: "project",
+      tabLabel: "Project & Maintenance",
+      title: "Rename Project Workspace",
+      description: "Change the active project title and refresh workspace headers.",
+      tags: ["rename", "name", "title", "workspace"],
+      icon: Folder,
     });
-  }
+    items.push({
+      id: "project-thumbnails",
+      tab: "project",
+      tabLabel: "Project & Maintenance",
+      title: "Regenerate Video Cover Thumbnails",
+      description: "Re-extract randomized preview frames for all video reference folders.",
+      tags: ["thumbnails", "covers", "previews", "extract"],
+      icon: Folder,
+    });
 
-  async function handleSaveField(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!editingField) return;
-    const name = editingField.name.trim();
-    if (!name) {
-      setFieldError("Field category name is required.");
-      return;
+    // 3. Custom Categories
+    libraryConfig.fields.forEach((field) => {
+      items.push({
+        id: `field-${field.name}`,
+        tab: "metadata",
+        tabLabel: "Custom Categories",
+        title: `${field.name} (${field.type === "video" ? "For Videos" : field.type === "clip" ? "For Clips" : "For Folders"})`,
+        description: `Options: ${field.values.join(", ")}`,
+        tags: [field.type, field.group || "uncategorized", ...field.values],
+        icon: Sliders,
+      });
+    });
+    items.push({
+      id: "categories-refresh-tags",
+      tab: "metadata",
+      tabLabel: "Custom Categories",
+      title: "Refresh All Tags & Categories",
+      description: "Cleans up outdated or unused tags and updates tags from your folder structure.",
+      tags: ["refresh", "clean", "reset", "rebuild"],
+      icon: Sliders,
+    });
+
+    // 4. Visual & Display
+    items.push({
+      id: "display-theme",
+      tab: "display",
+      tabLabel: "Visual & Display",
+      title: "Visual Theme & Color Presets",
+      description: "Customize studio themes, accent colors, glass layers, and contrast.",
+      tags: ["theme", "color", "accent", "appearance", "dark"],
+      icon: Eye,
+    });
+    items.push({
+      id: "display-list-titles",
+      tab: "display",
+      tabLabel: "Visual & Display",
+      title: "Show Titles in List View",
+      description: "Display folder title directly underneath thumbnail in the list view.",
+      tags: ["list", "titles", "labels"],
+      icon: Eye,
+    });
+    items.push({
+      id: "display-board-titles",
+      tab: "display",
+      tabLabel: "Visual & Display",
+      title: "Show Titles in Board View",
+      description: "Display video folder titles in hover overlay cards on Board grids.",
+      tags: ["board", "kanban", "overlay"],
+      icon: Eye,
+    });
+    items.push({
+      id: "display-focus-blur",
+      tab: "display",
+      tabLabel: "Visual & Display",
+      title: "Focus Mode (Thumbnail Blur)",
+      description: "Applies a soft privacy blur to media thumbnails across library grids.",
+      tags: ["focus", "blur", "privacy", "hide"],
+      icon: Eye,
+    });
+
+    // 5. Media Wall
+    items.push({
+      id: "media-hover-delay",
+      tab: "media-wall",
+      tabLabel: "Media Wall",
+      title: "Video Hover-Preview Delay",
+      description: "Controls hover delay before inline video streams start playing (Instant to 1.5s).",
+      tags: ["hover", "delay", "preview", "playback", "video"],
+      icon: Play,
+    });
+    items.push({
+      id: "media-rescan",
+      tab: "media-wall",
+      tabLabel: "Media Wall",
+      title: "Rescan Media Library",
+      description: "Sync all newly added images, GIFs, and videos from your storage.",
+      tags: ["rescan", "sync", "refresh", "scan"],
+      icon: Play,
+    });
+
+    // 6. Privacy & Sorter
+    if (censoringEnabled) {
+      items.push({
+        id: "censor-engine",
+        tab: "censor",
+        tabLabel: "AI Privacy & Sorter",
+        title: "AI Detection Engine Status",
+        description: "Local AI censor service running on your computer for private frame scanning.",
+        tags: ["ai", "censor", "status", "python", "service"],
+        icon: Shield,
+      });
+      items.push({
+        id: "censor-auto-sorter",
+        tab: "censor",
+        tabLabel: "AI Privacy & Sorter",
+        title: "AI Media Sorter & Filter Rules",
+        description: "Filter and auto-organize reference media based on AI detection rules.",
+        tags: ["sorter", "rules", "filter", "auto-sort", "organize"],
+        icon: Shield,
+      });
     }
-    if (editingField.values.length === 0) {
-      setFieldError("Please add at least one predefined value.");
-      return;
-    }
 
-    const otherFields = libraryConfig.fields.filter(
-      (f) => f.name !== editingOriginalName
-    );
-    if (otherFields.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
-      setFieldError("A field category with this name already exists.");
-      return;
-    }
+    return items;
+  }, [libraryConfig.fields, censoringEnabled]);
 
-    setIsSavingField(true);
-    setFieldError(null);
+  // Filtered search results
+  const searchResults = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.toLowerCase().trim();
+    return allSearchableItems.filter((item) => {
+      const matchTitle = item.title.toLowerCase().includes(q);
+      const matchDesc = item.description.toLowerCase().includes(q);
+      const matchTags = item.tags?.some((t) => t.toLowerCase().includes(q));
+      const matchTab = item.tabLabel.toLowerCase().includes(q);
+      return matchTitle || matchDesc || matchTags || matchTab;
+    });
+  }, [allSearchableItems, searchQuery]);
 
-    const newField: LibraryConfigField = {
-      ...editingField,
-      name,
+  // Keyboard navigation listener for shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isInput =
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable;
+
+      // "/" shortcut to focus search
+      if (e.key === "/" && !isInput && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      // "Escape" to clear search
+      if (e.key === "Escape" && searchQuery) {
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+        return;
+      }
+
+      // Number keys 1-7 to switch tabs when not typing
+      if (!isInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const num = parseInt(e.key, 10);
+        if (!isNaN(num) && num >= 1 && num <= tabList.length) {
+          const targetTab = tabList[num - 1];
+          if (targetTab) {
+            e.preventDefault();
+            setActiveTab(targetTab.id);
+          }
+        }
+      }
     };
 
-    let updatedFields: LibraryConfigField[] = [];
-    if (editingOriginalName === null) {
-      updatedFields = [...libraryConfig.fields, newField];
-    } else {
-      updatedFields = libraryConfig.fields.map((f) =>
-        f.name === editingOriginalName ? newField : f
-      );
-    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [searchQuery, tabList]);
 
-    const updatedConfig: LibraryConfig = { fields: updatedFields };
-
-    try {
-      const res = await putLibraryConfig({ rootPath: videoLibraryPath, config: updatedConfig });
-      onUpdateLibraryConfig(res.config);
-      setEditingField(null);
-      setEditingOriginalName(null);
-    } catch (cause) {
-      setFieldError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Failed to save field configuration."
-      );
-    } finally {
-      setIsSavingField(false);
-    }
-  }
-
-  async function handleDeleteField(fieldName: string): Promise<void> {
-    if (
-      !window.confirm(
-        `Are you sure you want to delete the field category "${fieldName}"? This will hide it from the metadata editors, but values already stored in files will remain intact.`
-      )
-    ) {
-      return;
-    }
-
-    setIsSavingField(true);
-    setFieldError(null);
-
-    const updatedFields = libraryConfig.fields.filter((f) => f.name !== fieldName);
-    const updatedConfig: LibraryConfig = { fields: updatedFields };
-
-    try {
-      const res = await putLibraryConfig({ rootPath: videoLibraryPath, config: updatedConfig });
-      onUpdateLibraryConfig(res.config);
-    } catch (cause) {
-      setFieldError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Failed to delete field category."
-      );
-    } finally {
-      setIsSavingField(false);
-    }
-  }
-
-  const [showTitleInList, setShowTitleInList] = useState(
-    () => localStorage.getItem(showTitleInListKey) !== "false"
-  );
-  const [showTitleInBoard, setShowTitleInBoard] = useState(
-    () => localStorage.getItem(showTitleInBoardKey) !== "false"
-  );
-
-  function handleToggleTitleInList(): void {
-    const next = !showTitleInList;
-    setShowTitleInList(next);
-    localStorage.setItem(showTitleInListKey, String(next));
-  }
-
-  function handleToggleTitleInBoard(): void {
-    const next = !showTitleInBoard;
-    setShowTitleInBoard(next);
-    localStorage.setItem(showTitleInBoardKey, String(next));
-  }
-
-  // ── Hover delay preference ──────────────────────────────────────────
-  const [hoverDelayMs, setHoverDelayMs] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem(HOVER_DELAY_STORAGE_KEY);
-      if (stored) {
-        const parsed = parseInt(stored, 10);
-        if (!isNaN(parsed) && parsed >= 0) return parsed;
-      }
-    } catch {}
-    return DEFAULT_HOVER_DELAY_MS;
-  });
-
-  function handleHoverDelayChange(newMs: number): void {
-    setHoverDelayMs(newMs);
-    try {
-      localStorage.setItem(HOVER_DELAY_STORAGE_KEY, String(newMs));
-    } catch {}
-  }
-
-  const hoverDelayOptions: { label: string; value: number }[] = [
-    { label: "Instant (0s)", value: 0 },
-    { label: "1 second", value: 1000 },
-    { label: "2 seconds", value: 2000 },
-    { label: "3 seconds (default)", value: 3000 },
-    { label: "4 seconds", value: 4000 },
-    { label: "5 seconds", value: 5000 },
-  ];
+  const handleSelectSearchResult = (result: SearchResultItem) => {
+    setActiveTab(result.tab);
+    setSearchQuery("");
+  };
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 animate-[rv-fade-up_0.35s_ease-out_both]">
-      {/* Header */}
-      <div className="flex flex-col gap-2 border-b border-white/10 pb-6">
-        <span className="rv-mono-tag text-amber-400 font-bold block mb-1">
-          Studio Preferences
-        </span>
-        <h2 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-400 flex items-center gap-3 tracking-tight">
-          <SettingsIcon className="h-7 w-7 text-amber-400" />
-          Settings
-        </h2>
-        <p className="max-w-xl text-xs font-mono text-white/50">
-          Configure structured metadata categories and visual preferences for your active project.
-        </p>
+    <div className="mx-auto w-full max-w-7xl space-y-8 px-4 sm:px-6 md:px-8 py-8 animate-[rv-fade-up_0.35s_ease-out_both]">
+      {/* ── Ambient Lumina Hero Header ────────────────────────────────────── */}
+      <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-surface-1 p-6 md:p-8 shadow-2xl backdrop-blur-2xl">
+        <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gradient-to-br from-amber-500/20 via-purple-500/10 to-transparent blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-gradient-to-tr from-cyan-500/10 via-amber-500/10 to-transparent blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.15)] text-amber-400 shrink-0">
+                <SettingsIcon className="h-7 w-7" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-white">Settings & Preferences</h1>
+                </div>
+                <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-lg">
+                  Customize modular features, categories and tags, visual themes, media wall options, and privacy tools.
+                </p>
+              </div>
+            </div>
+
+            {/* Active Project Path Status Card */}
+            {videoLibraryPath ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 backdrop-blur-md">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <Folder className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
+                      Active Project
+                    </span>
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  </div>
+                  <p className="font-mono text-xs text-white truncate max-w-[200px]" title={videoLibraryPath}>
+                    {videoLibraryPath}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-300">
+                <AlertCircle className="h-5 w-5 shrink-0" />
+                <span className="text-xs font-mono">No active project selected.</span>
+              </div>
+            )}
+          </div>
+
+          {/* Quick Stat Interactive Counter Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            {/* 1. Features Jump Card */}
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setActiveTab("features")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
+                currentTab === "features"
+                  ? "border-amber-400/50 bg-amber-400/10 shadow-sm"
+                  : "border-white/[0.06] bg-white/[0.02] hover:border-amber-500/30 hover:bg-white/[0.04]"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-amber-300 transition-colors">
+                  Active Features
+                </span>
+                <ArrowUpRight size={12} className="text-white/30 group-hover:text-amber-400 transition-colors" />
+              </div>
+              <span className="font-mono text-xl font-bold text-white mt-1 block">
+                {activeFeaturesCount} Active
+              </span>
+            </motion.button>
+
+            {/* 2. Video Properties Jump Card */}
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setActiveTab("metadata")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
+                currentTab === "metadata"
+                  ? "border-amber-400/50 bg-amber-400/10 shadow-sm"
+                  : "border-white/[0.06] bg-white/[0.02] hover:border-amber-500/30 hover:bg-white/[0.04]"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[10px] uppercase text-amber-400">Video Properties</span>
+                <ArrowUpRight size={12} className="text-white/30 group-hover:text-amber-400 transition-colors" />
+              </div>
+              <span className="font-mono text-xl font-bold text-amber-300 mt-1 block">
+                {videoCategoriesCount}
+              </span>
+            </motion.button>
+
+            {/* 3. Clip Properties Jump Card */}
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setActiveTab("metadata")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
+                currentTab === "metadata"
+                  ? "border-purple-400/50 bg-purple-400/10 shadow-sm"
+                  : "border-white/[0.06] bg-white/[0.02] hover:border-purple-500/30 hover:bg-white/[0.04]"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[10px] uppercase text-purple-400">Clip Properties</span>
+                <ArrowUpRight size={12} className="text-white/30 group-hover:text-purple-400 transition-colors" />
+              </div>
+              <span className="font-mono text-xl font-bold text-purple-300 mt-1 block">
+                {clipCategoriesCount}
+              </span>
+            </motion.button>
+
+            {/* 4. Display Options Jump Card */}
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setActiveTab("display")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
+                currentTab === "display"
+                  ? "border-cyan-400/50 bg-cyan-400/10 shadow-sm"
+                  : "border-white/[0.06] bg-white/[0.02] hover:border-cyan-500/30 hover:bg-white/[0.04]"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[10px] uppercase text-cyan-400">Display Options</span>
+                <ArrowUpRight size={12} className="text-white/30 group-hover:text-cyan-400 transition-colors" />
+              </div>
+              <span className="font-mono text-xl font-bold text-cyan-300 mt-1 block">
+                {activeDisplayTweaksCount} / 3
+              </span>
+            </motion.button>
+          </div>
+        </div>
       </div>
 
-      {/* Structured Metadata Fields Section */}
-      <div className="rv-glass p-6 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-4">
-          <div className="space-y-1">
-            <h3 className="text-md font-bold text-white flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-amber-400" />
-              Structured Metadata Fields
-            </h3>
-            <p className="text-xs font-mono text-white/40">
-              Define custom dropdown categories for videos and clips (e.g. Lighting, Camera Angle, Motion).
-            </p>
-          </div>
-          {videoLibraryPath && !editingField && (
-            <Button variant="primary" size="sm" onClick={handleStartAdd}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Add Category
-            </Button>
+      {/* ── Search & Filter Bar ───────────────────────────────────────────── */}
+      <div className="relative">
+        <div className="relative flex items-center">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+          <Input
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search all settings, toggles, categories & rules… (Press '/' to focus)"
+            className="pl-10 pr-20 py-2.5 text-xs bg-surface-1/90 border-white/[0.08] focus:border-amber-400 rounded-2xl shadow-sm font-medium backdrop-blur-md"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Clear search (Esc)"
+            >
+              <X size={14} />
+            </button>
+          ) : (
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 font-mono text-[10px] text-white/30 pointer-events-none">
+              <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10">/</kbd>
+            </div>
           )}
         </div>
 
-        {!videoLibraryPath ? (
-          <div className="py-6 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-xl">
-            Please select an active project to manage metadata fields.
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {libraryConfig.fields.length === 0 && !editingField ? (
-              <div className="py-8 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-xl space-y-3">
-                <p>No structured metadata fields defined yet.</p>
-                <Button variant="secondary" size="sm" onClick={handleStartAdd}>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create your first category
-                </Button>
+        {/* Live Search Results Dropdown Overlay */}
+        {searchQuery.trim() && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl border border-white/15 bg-surface-1/95 p-3 shadow-2xl backdrop-blur-2xl max-h-80 overflow-y-auto space-y-1.5"
+          >
+            <div className="flex items-center justify-between px-2 pb-2 border-b border-white/10 text-[11px] font-mono text-white/50">
+              <span>Matching Settings ({searchResults.length})</span>
+              <span>Click to jump directly</span>
+            </div>
+
+            {searchResults.length === 0 ? (
+              <div className="py-6 text-center text-xs text-white/40 space-y-1">
+                <p>No matching settings found for "{searchQuery}".</p>
+                <p className="text-[11px]">Try searching for "theme", "tags", "hover", "blur", or "censor".</p>
               </div>
             ) : (
-              <>
-                {!editingField && (
-                  <div className="grid gap-6 md:grid-cols-2">
-                    {/* Video Level Fields */}
-                    <div className="space-y-3">
-                      <span className="block font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
-                        Video-level Categories
-                      </span>
-                      {libraryConfig.fields.filter(f => f.type === "video").length === 0 ? (
-                        <p className="text-xs text-white/30 italic py-2 font-mono">None defined</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {libraryConfig.fields.filter(f => f.type === "video").map(field => (
-                            <FieldCategoryRow key={field.name} field={field} onEdit={handleStartEdit} onDelete={handleDeleteField} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Clip Level Fields */}
-                    <div className="space-y-3">
-                      <span className="block font-mono text-xs uppercase tracking-wider text-purple-400 font-bold">
-                        Clip-level Categories
-                      </span>
-                      {libraryConfig.fields.filter(f => f.type === "clip").length === 0 ? (
-                        <p className="text-xs text-white/30 italic py-2 font-mono">None defined</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {libraryConfig.fields.filter(f => f.type === "clip").map(field => (
-                            <FieldCategoryRow key={field.name} field={field} onEdit={handleStartEdit} onDelete={handleDeleteField} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {editingField && (
-                  <form onSubmit={handleSaveField} className="rounded-xl border border-white/10 bg-surface-2 p-5 space-y-4">
-                    <h4 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
-                      {editingOriginalName ? `Edit Category: ${editingOriginalName}` : "Add New Field Category"}
-                    </h4>
-
-                    <div className="space-y-4">
-                      {/* Name Input */}
-                      <div className="space-y-1.5">
-                        <label className="font-mono text-xs uppercase tracking-wider text-white/50">
-                          Category Name
-                        </label>
-                        <Input
-                          value={editingField.name}
-                          onChange={(e) => setEditingField({ ...editingField, name: e.target.value })}
-                          placeholder="e.g. Lighting, Camera Angle"
-                          disabled={isSavingField}
-                        />
+              searchResults.map((res) => {
+                const Icon = res.icon;
+                return (
+                  <button
+                    key={res.id}
+                    type="button"
+                    onClick={() => handleSelectSearchResult(res)}
+                    className="w-full text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.08] border border-transparent hover:border-white/10 transition-all flex items-center justify-between gap-3 group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400 group-hover:scale-105 transition-transform shrink-0">
+                        <Icon size={14} />
                       </div>
-
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        {/* Level Selection */}
-                        <div className="space-y-1.5">
-                          <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                            Metadata Level
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-white group-hover:text-amber-300 transition-colors truncate">
+                            {res.title}
                           </span>
-                          <div className="flex gap-2">
-                            {[
-                              { value: "video" as const, label: "Video-level" },
-                              { value: "clip" as const, label: "Clip-level" }
-                            ].map(opt => (
-                              <Button
-                                key={opt.value}
-                                type="button"
-                                variant={editingField.type === opt.value ? "primary" : "secondary"}
-                                size="sm"
-                                disabled={isSavingField}
-                                onClick={() => setEditingField({ ...editingField, type: opt.value })}
-                                className="flex-1 justify-center font-mono text-xs"
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Selection Mode Selection */}
-                        <div className="space-y-1.5">
-                          <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                            Selection Mode
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-white/[0.06] text-white/50 border border-white/10">
+                            {res.tabLabel}
                           </span>
-                          <div className="flex gap-2">
-                            {[
-                              { value: false, label: "Single-select" },
-                              { value: true, label: "Multi-select" }
-                            ].map(opt => (
-                              <Button
-                                key={String(opt.value)}
-                                type="button"
-                                variant={editingField.isMulti === opt.value ? "primary" : "secondary"}
-                                size="sm"
-                                disabled={isSavingField}
-                                onClick={() => setEditingField({ ...editingField, isMulti: opt.value })}
-                                className="flex-1 justify-center font-mono text-xs"
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
                         </div>
-                      </div>
-
-                      {/* Predefined Values */}
-                      <div className="space-y-2">
-                        <span className="font-mono text-xs uppercase tracking-wider text-white/50">
-                          Predefined Values (At least one required)
-                        </span>
-                        <div className="flex gap-2">
-                          <Input
-                            value={newValueInput}
-                            onChange={(e) => setNewValueInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handleAddValue();
-                              }
-                            }}
-                            placeholder="Type a value and press Enter"
-                            disabled={isSavingField}
-                            className="flex-1 font-mono text-xs"
-                          />
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={handleAddValue}
-                            disabled={isSavingField || newValueInput.trim().length === 0}
-                          >
-                            Add Value
-                          </Button>
-                        </div>
-
-                        {/* Display values */}
-                        <div className="flex flex-wrap gap-1.5 min-h-[3rem] p-3 rounded-lg bg-surface-1 border border-white/10">
-                          {editingField.values.length === 0 ? (
-                            <span className="text-xs font-mono text-white/20 italic self-center">No values added yet.</span>
-                          ) : (
-                            editingField.values.map(val => (
-                              <Badge key={val} variant="accent" className="font-mono text-xs flex items-center gap-1.5">
-                                <span>{val}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveValue(val)}
-                                  disabled={isSavingField}
-                                  className="hover:text-red-400 transition"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </Badge>
-                            ))
-                          )}
-                        </div>
+                        <p className="text-[11px] text-[var(--text-tertiary)] truncate mt-0.5">
+                          {res.description}
+                        </p>
                       </div>
                     </div>
-
-                    {fieldError && (
-                      <div className="flex items-center gap-2 rounded-lg bg-red-500/10 p-3 text-xs font-mono text-red-300 border border-red-500/30">
-                        <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
-                        <span>{fieldError}</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-3 border-t border-white/10 pt-4">
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSavingField}
-                      >
-                        {isSavingField ? "Saving..." : "Save Category"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingField(null);
-                          setEditingOriginalName(null);
-                        }}
-                        disabled={isSavingField}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </>
+                    <ArrowUpRight size={14} className="text-white/30 group-hover:text-amber-400 shrink-0 transition-colors" />
+                  </button>
+                );
+              })
             )}
-          </div>
+          </motion.div>
         )}
       </div>
 
-      {/* Library Display Section */}
-      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="border-b border-white/10 pb-4">
-          <h3 className="text-md font-bold text-white flex items-center gap-2">
-            <SettingsIcon className="h-5 w-5 text-amber-400" />
-            Library Display Preferences
-          </h3>
-          <p className="mt-1 text-xs font-mono text-white/40">
-            Control which elements are visible on video library cards.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Show title in List view</p>
-              <p className="text-xs font-mono text-white/40">Display the video folder name beneath the thumbnail in the List layout.</p>
-            </div>
-            <Button
+      {/* ── Sticky Blurred Navigation Tab Bar ─────────────────────────────── */}
+      <div className="sticky top-3 z-30 flex items-center gap-1 rounded-2xl border border-white/[0.08] bg-surface-1/90 p-1.5 shadow-xl backdrop-blur-xl overflow-x-auto scrollbar-none">
+        {tabList.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = currentTab === tab.id;
+          return (
+            <button
+              key={tab.id}
               type="button"
-              variant={showTitleInList ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleToggleTitleInList}
-              className="font-mono text-xs"
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-all shrink-0 cursor-pointer ${
+                isActive
+                  ? "text-[var(--accent-text)] font-semibold shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+              }`}
             >
-              {showTitleInList ? "Enabled" : "Disabled"}
-            </Button>
-          </div>
-
-          <div className="border-t border-white/10" />
-
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Show title in Board view</p>
-              <p className="text-xs font-mono text-white/40">Display the video folder name in the hover overlay of Board cards.</p>
-            </div>
-            <Button
-              type="button"
-              variant={showTitleInBoard ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleToggleTitleInBoard}
-              className="font-mono text-xs"
-            >
-              {showTitleInBoard ? "Enabled" : "Disabled"}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Media Wall Preferences */}
-      <div className="rv-glass p-6 space-y-5 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-        <div className="border-b border-white/10 pb-4">
-          <h3 className="text-md font-bold text-white flex items-center gap-2">
-            <Play className="h-5 w-5 text-amber-400" />
-            Media Wall Preferences
-          </h3>
-          <p className="mt-1 text-xs font-mono text-white/40">
-            Configure behaviour of the Pinterest grid and immersive feed viewer.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">Video hover-preview delay</p>
-              <p className="text-xs font-mono text-white/40">
-                How long to hover over a grid card before the video preview begins streaming.
-                A longer delay reduces bandwidth usage.
-              </p>
-            </div>
-            <div className="shrink-0 flex items-center rounded-xl border border-white/[0.08] bg-white/[0.03] p-1 gap-1 flex-wrap">
-              {hoverDelayOptions.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleHoverDelayChange(opt.value)}
-                  aria-pressed={hoverDelayMs === opt.value}
-                  className={`rounded-lg px-3 py-1.5 font-mono text-[0.7rem] transition-all ${
-                    hoverDelayMs === opt.value
-                      ? "bg-amber-400 text-black font-semibold"
-                      : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+              {isActive && (
+                <motion.div
+                  layoutId="activeSettingsTabPill"
+                  className="absolute inset-0 rounded-xl bg-[var(--accent)]"
+                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                />
+              )}
+              <Icon className="h-4 w-4 relative z-10" />
+              <span className="relative z-10">{tab.label}</span>
+              {tab.badge !== undefined && (
+                <span
+                  className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-mono ${
+                    isActive ? "bg-black/20 text-current" : "bg-[var(--surface-3)] text-[var(--text-tertiary)]"
                   }`}
                 >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+                  {tab.badge}
+                </span>
+              )}
+              <span
+                className={`relative z-10 hidden sm:inline-block font-mono text-[9px] opacity-40 ml-0.5`}
+              >
+                {tab.shortcutKey}
+              </span>
+            </button>
+          );
+        })}
       </div>
-    </div>
-  );
-}
 
-function FieldCategoryRow({
-  field,
-  onEdit,
-  onDelete,
-}: {
-  field: LibraryConfigField;
-  onEdit: (f: LibraryConfigField) => void;
-  onDelete: (name: string) => void;
-}) {
-  return (
-    <Card className="p-4 flex flex-col justify-between gap-3 group border-white/10 bg-surface-2">
-      <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1 min-w-0">
-          <p className="font-bold text-xs text-white truncate">{field.name}</p>
-          <Badge variant={field.isMulti ? "info" : "accent"} className="text-[10px] font-mono">
-            {field.isMulti ? "Multi-select" : "Single-select"}
-          </Badge>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton
-            icon={<Edit size={14} />}
-            label="Edit category"
-            onClick={() => onEdit(field)}
-          />
-          <IconButton
-            icon={<Trash2 size={14} />}
-            label="Delete category"
-            onClick={() => onDelete(field.name)}
-            className="text-red-400 hover:text-red-300"
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {field.values.map(val => (
-          <Badge key={val} variant="default" className="text-[10px] font-mono">
-            {val}
-          </Badge>
-        ))}
-      </div>
-    </Card>
+      {/* ── Animated Tab Content Panels ──────────────────────────────────── */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={currentTab}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
+          className="space-y-8"
+        >
+          {(currentTab === "all" || currentTab === "features") && (
+            <FeaturesSettingsTab
+              onNavigateTab={(targetTab) => setActiveTab(targetTab)}
+            />
+          )}
+
+          {(currentTab === "all" || currentTab === "project") && (
+            <ProjectSettingsTab
+              videoLibraryPath={videoLibraryPath}
+              activeProject={activeProject}
+              onProjectRenamed={onProjectRenamed}
+            />
+          )}
+
+          {(currentTab === "all" || currentTab === "metadata") && (
+            <CategoriesSettingsTab
+              videoLibraryPath={videoLibraryPath}
+              libraryConfig={libraryConfig}
+              onUpdateLibraryConfig={onUpdateLibraryConfig}
+            />
+          )}
+
+          {(currentTab === "all" || currentTab === "display") && (
+            <DisplaySettingsTab />
+          )}
+
+          {(currentTab === "all" || currentTab === "media-wall") && (
+            <MediaWallSettingsTab
+              videoLibraryPath={videoLibraryPath}
+            />
+          )}
+
+          {(currentTab === "all" || currentTab === "censor") && censoringEnabled && (
+            <PrivacySettingsTab
+              videoLibraryPath={videoLibraryPath}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </div>
   );
 }

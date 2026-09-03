@@ -26,15 +26,20 @@ If you ever decide to stop using this, your files are still just... there, organ
 - **Add metadata, notes, and ratings to videos and clips.** Future-you won't remember why a clip was useful six months from now. A quick note or rating means you can actually tell your good reference from your "seemed important at 2am" reference.
 - **Store inspiration images, GIFs, and short videos.** Not everything is a video to clip — sometimes it's just a piece of concept art or a screenshot that stuck with you. This gives that stuff a proper library too, instead of it dying in a Downloads folder.
 - **Grab frame captures straight from a video.** See a pose or a frame mid-scrub that you want to keep on its own? Pull it out on the spot instead of alt-tabbing into some other tool to screenshot it.
+- **PureRef-style infinite canvas moodboards.** Arrange reference images, GIFs, video clips, and sticky notes on an infinite 2D canvas with smooth pan/zoom, right-click tools, seamless desktop file drop, and side-scrolling clip drawers.
 - **Search and filter across your whole library.** Once you've got hundreds of videos and images, browsing alone stops working. Being able to search by tag, note, or rating is what actually makes a big library usable.
 - **Add your own custom metadata fields if the defaults don't fit your workflow.** Everyone tags reference differently — an animator cares about different things than a concept artist. Instead of forcing one schema on everyone, you can shape the fields around how you actually think.
 
 ## How it's organized
 
-Your library is split into two folders:
+Your library is split into three main folders:
 
 ```
 Reference Library/
+│
+├── boards/
+│   ├── main_board.json
+│   └── ...
 │
 ├── videos/
 │   ├── Parkour Jump/
@@ -54,9 +59,11 @@ Reference Library/
     └── videos/
 ```
 
+**boards/** holds plain JSON files for your PureRef-style infinite moodboards.
+
 **videos/** is for long-form reference footage, think motion reference, fight choreography, parkour runs, animal locomotion, camera moves from films, gameplay recordings, dance breakdowns, tutorials, or anything you'd want to sit down and actually study or pull clips from. Each one keeps its own metadata, notes, ratings, and any clips you've made from it, all sitting right next to the source file.
 
-**media/** is more of a general inspiration dump — concept art, screenshots, stuff you saved off Pinterest, GIFs, whatever. You can browse it as a randomized feed, and moodboards are on the way.
+**media/** is more of a general inspiration dump — concept art, screenshots, stuff you saved off Pinterest, GIFs, whatever. You can browse it as a randomized feed or drag it onto your canvas boards.
 
 ## Sharing your library
 

@@ -7,6 +7,7 @@ services:
       dockerfile: Dockerfile
     image: reference-vault:latest
     container_name: reference-vault
+    network_mode: host
     ports:
       - "${PORT:-4310}:4310"
     environment:

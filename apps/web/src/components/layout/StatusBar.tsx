@@ -1,4 +1,7 @@
-import { Film, Clapperboard, RefreshCw, Cpu } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Film, Clapperboard } from "lucide-react";
+import { BlenderIcon } from "../ui/BlenderIcon";
+import { fetchBlenderStatus } from "../../lib/api";
 
 export interface StatusBarProps {
   videoCount?: number;
@@ -6,48 +9,83 @@ export interface StatusBarProps {
   lastScan?: string;
 }
 
-export function StatusBar({ videoCount, clipCount, lastScan }: StatusBarProps) {
+export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
+  const [blenderConnected, setBlenderConnected] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const checkStatus = async () => {
+      try {
+        const res = await fetchBlenderStatus();
+        if (mounted) {
+          setBlenderConnected(res.connected);
+        }
+      } catch {
+        if (mounted) {
+          setBlenderConnected(false);
+        }
+      }
+    };
+
+    checkStatus();
+    const timer = setInterval(checkStatus, 10000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, []);
+
   return (
-    <footer className="rv-statusbar hidden sm:flex items-center justify-between px-4 py-1.5 border-t border-[var(--border-subtle)] bg-[var(--surface-1)] backdrop-blur-md">
-      <div className="flex items-center gap-3.5 text-xs font-mono">
-        {videoCount !== undefined && (
-          <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--accent-amber-muted)] border border-[var(--accent-amber-border)] text-[var(--accent-amber)] font-medium">
-            <Film size={12} className="text-[var(--accent-amber)]" />
-            <span>{videoCount} video{videoCount !== 1 ? "s" : ""}</span>
-          </span>
-        )}
+    <footer className="rv-statusbar hidden sm:flex" aria-label="Library status">
+      {/* Stats */}
+      <div className="rv-statusbar-item">
+        <Film size={11} aria-hidden="true" />
+        <span>
+          {videoCount ?? 0} video{videoCount !== 1 ? "s" : ""}
+        </span>
+      </div>
 
-        {clipCount !== undefined && (
-          <>
-            <span className="w-px h-3 bg-[var(--border-default)] opacity-60" />
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--accent-violet-muted)] border border-[var(--accent-violet-border)] text-[var(--accent-violet)] font-medium">
-              <Clapperboard size={12} className="text-[var(--accent-violet)]" />
-              <span>{clipCount} clip{clipCount !== 1 ? "s" : ""}</span>
-            </span>
-          </>
-        )}
+      <div className="rv-statusbar-divider" aria-hidden="true" />
 
-        {lastScan && (
-          <>
-            <span className="w-px h-3 bg-[var(--border-default)] opacity-60" />
-            <span className="flex items-center gap-1.5 text-[var(--accent-cyan)] opacity-90">
-              <RefreshCw size={11} className="animate-spin-slow" />
-              <span>Scanned {lastScan}</span>
-            </span>
-          </>
+      <div className="rv-statusbar-item">
+        <Clapperboard size={11} aria-hidden="true" />
+        <span>
+          {clipCount ?? 0} clip{clipCount !== 1 ? "s" : ""}
+        </span>
+      </div>
+
+      <div className="rv-statusbar-divider" aria-hidden="true" />
+
+      {/* Blender Bridge Status */}
+      <div
+        className="rv-statusbar-item flex items-center gap-1.5"
+        title={blenderConnected ? "Blender Addon Connected & Ready" : "Blender Bridge Active (Waiting for Addon)"}
+      >
+        <BlenderIcon size={11} className={blenderConnected ? "text-amber-400" : "text-[var(--text-ghost)]"} />
+        <span className={blenderConnected ? "text-amber-400 font-medium" : "text-[var(--text-ghost)]"}>
+          Blender {blenderConnected ? "Connected" : "Idle"}
+        </span>
+        {blenderConnected && (
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse inline-block" />
         )}
       </div>
 
-      {/* Lumina Engine Brand Badge */}
-      <div className="flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border-default)]">
-        <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent-amber)] opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--accent-amber)]"></span>
-        </span>
-        <Cpu size={11} className="text-[var(--accent-amber)]" />
-        <span className="font-mono text-[10px] font-bold tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent-amber)] to-[var(--accent-coral)] uppercase">
-          Lumina Engine v2.0
-        </span>
+      {/* Keyboard shortcut hint */}
+      <div className="rv-statusbar-shortcut">
+        <kbd
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: "10px",
+            padding: "1px 5px",
+            borderRadius: "var(--radius-xs)",
+            background: "var(--surface-3)",
+            border: "1px solid var(--border-default)",
+            color: "var(--text-ghost)",
+          }}
+        >
+          ⌘K
+        </kbd>
+        <span>Command palette</span>
       </div>
     </footer>
   );

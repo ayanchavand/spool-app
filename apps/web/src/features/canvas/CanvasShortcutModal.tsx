@@ -1,0 +1,183 @@
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { X, Keyboard, Navigation, History, LayoutGrid, Sliders } from "lucide-react";
+
+export interface CanvasShortcutModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+interface ShortcutItem {
+  keys: string[];
+  description: string;
+}
+
+interface ShortcutSection {
+  title: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  items: ShortcutItem[];
+}
+
+const SHORTCUT_SECTIONS: ShortcutSection[] = [
+  {
+    title: "Navigation & View",
+    icon: Navigation,
+    items: [
+      { keys: ["RMB", "Drag"], description: "Pan canvas camera" },
+      { keys: ["Space", "LMB Drag"], description: "Pan canvas camera" },
+      { keys: ["Wheel"], description: "Zoom centered at cursor" },
+      { keys: ["F"], description: "Frame selected (or fit all)" },
+      { keys: ["Shift", "F"], description: "Fit all nodes to screen" },
+      { keys: ["Tab"], description: "Toggle Zen / Fullscreen mode" },
+      { keys: ["M"], description: "Toggle Radar Mini-Map" },
+      { keys: ["?"], description: "Open shortcut cheatsheet" },
+    ],
+  },
+  {
+    title: "History & Clipboard",
+    icon: History,
+    items: [
+      { keys: ["Ctrl", "Z"], description: "Undo last canvas action" },
+      { keys: ["Ctrl", "Y"], description: "Redo action (or Ctrl+Shift+Z)" },
+      { keys: ["Ctrl", "V"], description: "Paste image / text from clipboard at cursor" },
+      { keys: ["Ctrl", "D"], description: "Duplicate selection (+24px offset)" },
+      { keys: ["Alt", "Drag"], description: "Clone & drag duplicate" },
+      { keys: ["Del"], description: "Delete selected elements" },
+    ],
+  },
+  {
+    title: "Layout & Grouping",
+    icon: LayoutGrid,
+    items: [
+      { keys: ["Ctrl", "P"], description: "Auto-Pack layout neatly" },
+      { keys: ["S"], description: "Toggle magnetic alignment snapping" },
+      { keys: ["G"], description: "Group selection into labeled frame" },
+      { keys: ["Shift", "G"], description: "Ungroup selected elements" },
+      { keys: ["Arrow Keys"], description: "Nudge selected 1px (Shift: 10px)" },
+    ],
+  },
+  {
+    title: "Transforms & Artist Checks",
+    icon: Sliders,
+    items: [
+      { keys: ["E"], description: "Crop & Trim mode (drag handles/image)" },
+      { keys: ["R"], description: "Rotate 90° clockwise" },
+      { keys: ["[", "]"], description: "Rotate 15° step (Shift: 90°)" },
+      { keys: ["H"], description: "Flip horizontal" },
+      { keys: ["V"], description: "Flip vertical" },
+      { keys: ["Alt", "G"], description: "Toggle grayscale value check" },
+      { keys: ["Alt", "C"], description: "Toggle high contrast value check" },
+      { keys: ["Alt", "I"], description: "Toggle invert color check" },
+      { keys: ["I"], description: "Color Eyedropper (sample hex)" },
+      { keys: ["Ctrl", "Alt", "P"], description: "Extract harmonic color palette card" },
+    ],
+  },
+];
+
+export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps) {
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && open) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="rv-dialog-backdrop"
+          onClick={onClose}
+          style={{ zIndex: 100000 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+        >
+          <motion.div
+            ref={modalRef}
+            className="rv-canvas-shortcuts-modal"
+            onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ type: "spring", stiffness: 450, damping: 32 }}
+          >
+            {/* Header */}
+            <div className="rv-shortcuts-header">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-amber-400/10 text-amber-400 border border-amber-400/20">
+                  <Keyboard size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-white tracking-wide">PureRef Keyboard Shortcuts</h3>
+                  <p className="text-[11px] text-zinc-400">Essential controls and rapid shortcuts for reference workflows</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="rv-icon-btn rv-icon-btn-sm text-zinc-400 hover:text-white"
+                onClick={onClose}
+                title="Close (Esc)"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Grid of Sections */}
+            <div className="rv-shortcuts-grid">
+              {SHORTCUT_SECTIONS.map((sec) => {
+                const Icon = sec.icon;
+                return (
+                  <div key={sec.title} className="rv-shortcuts-section">
+                    <div className="rv-shortcuts-section-title">
+                      <Icon size={14} className="text-amber-400/80" />
+                      <span>{sec.title}</span>
+                    </div>
+                    <div className="rv-shortcuts-list">
+                      {sec.items.map((item, idx) => (
+                        <div key={idx} className="rv-shortcut-row">
+                          <span className="rv-shortcut-desc">{item.description}</span>
+                          <div className="rv-shortcut-keys">
+                            {item.keys.map((k, kIdx) => (
+                              <kbd key={kIdx} className="rv-shortcut-kbd">
+                                {k}
+                              </kbd>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <div className="rv-shortcuts-footer">
+              <span className="text-[11px] text-zinc-400">
+                Tip: Press <kbd className="rv-shortcut-kbd text-[10px] py-0.5 px-1.5">?</kbd> at any time to display this cheatsheet.
+              </span>
+              <button
+                type="button"
+                className="rv-btn rv-btn-sm rv-btn-secondary text-xs"
+                onClick={onClose}
+              >
+                Got it
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}

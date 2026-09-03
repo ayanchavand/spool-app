@@ -1,19 +1,76 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
-import { UploadCloud, Film, Folder, CheckCircle, AlertCircle, Trash2, X, Plus, Loader2 } from "lucide-react";
-import { createVideoPlaceholder, uploadVideo, uploadMediaFile, putVideoMetadata, ApiError } from "../../lib/api";
+import {
+  UploadCloud,
+  Film,
+  Folder,
+  FolderPlus,
+  FolderOpen,
+  CheckCircle,
+  AlertCircle,
+  Trash2,
+  X,
+  Plus,
+  Loader2,
+  CornerDownRight,
+  FolderTree,
+} from "lucide-react";
+import {
+  createVideoPlaceholder,
+  uploadVideo,
+  uploadMediaFile,
+  importMediaFromUrl,
+  putVideoMetadata,
+  getMediaFolders,
+  updateMediaTags,
+  ApiError,
+} from "../../lib/api";
+import { extractMediaFromDataTransfer } from "../../utils/webMediaDrag";
 import { Button, Input, Textarea, TagInput, StarRating, Badge, Card } from "../../components/ui";
-import type { LibraryConfig, LibraryConfigField, JsonObject } from "@reference-vault/shared";
+import { PinterestImportTab } from "../pinterest-import/PinterestImportTab";
+import type {
+  LibraryConfig,
+  LibraryConfigField,
+  JsonObject,
+  MediaFolderNode,
+} from "@reference-vault/shared";
 
 interface VideoImportProps {
   rootPath: string;
   onImportSuccess(): void;
   onBack(): void;
   libraryConfig?: LibraryConfig;
+  initialFiles?: File[];
+  initialImportType?: "video" | "media" | "pinterest";
+  initialTargetFolder?: string;
 }
 
-export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }: VideoImportProps) {
-  const [importType, setImportType] = useState<"video" | "media">("video");
-  const mediaRoot = useMemo(() => window.localStorage.getItem("reference-vault.media-root") || "", []);
+interface FlattenedFolder {
+  path: string;
+  name: string;
+  depth: number;
+}
+
+function flattenFolderNodes(nodes: MediaFolderNode[], depth = 0): FlattenedFolder[] {
+  const result: FlattenedFolder[] = [];
+  for (const node of nodes) {
+    result.push({ path: node.path, name: node.name, depth });
+    if (node.subfolders && node.subfolders.length > 0) {
+      result.push(...flattenFolderNodes(node.subfolders, depth + 1));
+    }
+  }
+  return result;
+}
+
+export function VideoImport({
+  rootPath,
+  onImportSuccess,
+  onBack,
+  libraryConfig,
+  initialFiles,
+  initialImportType = "video",
+  initialTargetFolder = "",
+}: VideoImportProps) {
+  const [importType, setImportType] = useState<"video" | "media" | "pinterest">(initialImportType);
 
   const [files, setFiles] = useState<File[]>([]);
   const [uploadingFileName, setUploadingFileName] = useState("");
@@ -24,6 +81,48 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
   const [notes, setNotes] = useState("");
   const [rating, setRating] = useState(0);
   const [structuredFields, setStructuredFields] = useState<Record<string, string | string[]>>({});
+
+  // ─── Media Folder Selection State ──────────────────────────────────────────
+  const [availableFolders, setAvailableFolders] = useState<MediaFolderNode[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<string>(initialTargetFolder);
+  const [isCustomFolder, setIsCustomFolder] = useState<boolean>(false);
+  const [customFolderName, setCustomFolderName] = useState<string>("");
+  const [newSubfolderName, setNewSubfolderName] = useState<string>("");
+  const [isLoadingFolders, setIsLoadingFolders] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!rootPath) return;
+    setIsLoadingFolders(true);
+    getMediaFolders(rootPath)
+      .then((res) => {
+        setAvailableFolders(res.folders || []);
+      })
+      .catch((err) => {
+        console.error("Failed to load media folders", err);
+      })
+      .finally(() => {
+        setIsLoadingFolders(false);
+      });
+  }, [rootPath]);
+
+  const flattenedFolders = useMemo(() => {
+    return flattenFolderNodes(availableFolders);
+  }, [availableFolders]);
+
+  const effectiveTargetFolder = useMemo(() => {
+    let target = selectedFolder.trim();
+    if (isCustomFolder) {
+      target = customFolderName.trim();
+    } else if (newSubfolderName.trim()) {
+      target = selectedFolder ? `${selectedFolder}/${newSubfolderName.trim()}` : newSubfolderName.trim();
+    }
+
+    return target
+      .replace(/\\/g, "/")
+      .replace(/^refvault_media\/?/i, "")
+      .replace(/^refVault_Media\/?/i, "")
+      .replace(/^\/+|\/+$/g, "");
+  }, [selectedFolder, isCustomFolder, customFolderName, newSubfolderName]);
 
   const configuredVideoFields = useMemo(() => {
     return libraryConfig?.fields.filter((f: LibraryConfigField) => f.type === "video") ?? [];
@@ -54,10 +153,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
     };
   }, [videoPreviewUrl]);
 
-  const handleFilesChange = async (selectedFiles: File[]) => {
+  const processFilesForType = useCallback((selectedFiles: File[], type: "video" | "media") => {
     setErrorMessage(null);
 
-    if (importType === "video") {
+    if (type === "video") {
       const selectedFile = selectedFiles[0];
       if (!selectedFile) return;
 
@@ -75,10 +174,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           : selectedFile.name;
       setTitle(suggestedTitle);
 
-      if (videoPreviewUrl) {
-        URL.revokeObjectURL(videoPreviewUrl);
-      }
-      setVideoPreviewUrl(URL.createObjectURL(selectedFile));
+      setVideoPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(selectedFile);
+      });
     } else {
       const validFiles: File[] = [];
       const invalidNames: string[] = [];
@@ -87,8 +186,8 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
         const ext = f.name.substring(f.name.lastIndexOf(".")).toLowerCase();
         const isSupported = [
           ".gif",
-          ".mp4", ".webm", ".mov",
-          ".jpg", ".jpeg", ".png", ".webp", ".avif"
+          ".mp4", ".webm", ".mov", ".mkv", ".avi",
+          ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg"
         ].includes(ext);
 
         if (isSupported) {
@@ -108,17 +207,33 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           const newFiles = validFiles.filter((x) => !existingNames.has(x.name));
           const updated = [...prev, ...newFiles];
 
-          if (updated.length === 1) {
-            if (videoPreviewUrl) {
-              URL.revokeObjectURL(videoPreviewUrl);
-            }
-            setVideoPreviewUrl(URL.createObjectURL(updated[0]!));
+          if (updated.length === 1 && validFiles[0]) {
+            setVideoPreviewUrl((prevUrl) => {
+              if (prevUrl) URL.revokeObjectURL(prevUrl);
+              return URL.createObjectURL(validFiles[0]!);
+            });
           }
           return updated;
         });
       }
     }
-  };
+  }, []);
+
+  const handleFilesChange = useCallback((selectedFiles: File[]) => {
+    if (importType !== "pinterest") {
+      processFilesForType(selectedFiles, importType);
+    }
+  }, [importType, processFilesForType]);
+
+  const hasInitializedFiles = useRef(false);
+  useEffect(() => {
+    if (initialFiles && initialFiles.length > 0 && !hasInitializedFiles.current) {
+      hasInitializedFiles.current = true;
+      if (initialImportType !== "pinterest") {
+        processFilesForType(initialFiles, initialImportType);
+      }
+    }
+  }, [initialFiles, initialImportType, processFilesForType]);
 
   const handleRemoveFileAtIndex = (indexToRemove: number) => {
     setFiles((prev) => {
@@ -147,13 +262,54 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
     setIsDragOver(false);
   }, []);
 
-  const onDropHandler = useCallback((e: React.DragEvent) => {
+  const onDropHandler = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFilesChange(Array.from(e.dataTransfer.files));
+    const extracted = extractMediaFromDataTransfer(e.dataTransfer);
+
+    if (extracted.type === "files" && extracted.files.length > 0) {
+      handleFilesChange(extracted.files);
+      return;
     }
-  }, [importType]);
+
+    if (extracted.type === "web-urls" && extracted.urls.length > 0) {
+      setIsImporting(true);
+      setImportStep("uploading_video");
+      setErrorMessage(null);
+      setUploadPercent(30);
+
+      const targetFolderParam = effectiveTargetFolder || undefined;
+
+      try {
+        for (let i = 0; i < extracted.urls.length; i++) {
+          const u = extracted.urls[i]!;
+          setUploadingFileName(extracted.suggestedName || u);
+          setUploadingFileIndex(i);
+
+          await importMediaFromUrl({
+            rootPath,
+            url: u,
+            targetFolder: targetFolderParam,
+            fileName: extracted.suggestedName,
+            tags: tagsInput ? tagsInput.split(",").map((t) => t.trim()).filter(Boolean) : undefined,
+          });
+
+          const pct = Math.round(((i + 1) / extracted.urls.length) * 100);
+          setUploadPercent(pct);
+        }
+
+        setImportStep("done");
+        setUploadPercent(100);
+        setTimeout(() => {
+          onImportSuccess();
+        }, 1000);
+      } catch (err: any) {
+        setIsImporting(false);
+        setImportStep("idle");
+        setErrorMessage(err instanceof Error ? err.message : "Failed to import web media.");
+      }
+    }
+  }, [rootPath, tagsInput, effectiveTargetFolder, onImportSuccess, handleFilesChange]);
 
   const handleAreaClick = () => {
     fileInputRef.current?.click();
@@ -189,6 +345,12 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
       setUploadPercent(0);
       setImportStep("uploading_video");
 
+      const folderParam = effectiveTargetFolder || undefined;
+      const parsedTags = tagsInput
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+
       try {
         for (let i = 0; i < files.length; i++) {
           const currentFile = files[i]!;
@@ -199,17 +361,34 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             rootPath,
             currentFile.name,
             currentFile,
+            folderParam,
             (percent) => {
               const overallPercent = Math.round(((i + percent / 100) / files.length) * 100);
               setUploadPercent(overallPercent);
             }
           );
+
+          if (parsedTags.length > 0) {
+            const relPath = folderParam
+              ? `refvault_media/${folderParam}/${currentFile.name}`
+              : `refvault_media/${currentFile.name}`;
+            try {
+              await updateMediaTags({
+                rootPath,
+                mediaRelativePath: relPath,
+                tags: parsedTags,
+              });
+            } catch {
+              // Ignore tag update errors if indexing was in progress
+            }
+          }
         }
 
         setImportStep("done");
+        setUploadPercent(100);
         setTimeout(() => {
           onImportSuccess();
-        }, 500);
+        }, 1200);
       } catch (err) {
         setImportStep("idle");
         setIsImporting(false);
@@ -289,9 +468,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
       );
 
       setImportStep("done");
+      setUploadPercent(100);
       setTimeout(() => {
         onImportSuccess();
-      }, 500);
+      }, 1200);
     } catch (err) {
       setImportStep("idle");
       setIsImporting(false);
@@ -311,35 +491,37 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
   const isImageOrGif = useMemo(() => {
     if (files.length === 0) return false;
     const ext = files[0]!.name.substring(files[0]!.name.lastIndexOf(".")).toLowerCase();
-    return [".gif", ".jpg", ".jpeg", ".png", ".webp", ".avif"].includes(ext);
+    return [".gif", ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg"].includes(ext);
   }, [files]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full relative p-4">
+    <div className="flex flex-col gap-5 max-w-5xl mx-auto w-full relative p-4">
       {/* Header bar */}
-      <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between border-white/10 shadow-xl">
+      <div className="flex flex-col gap-4 p-4 sm:p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0 shadow-[var(--shadow-glow-sm)]" />
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-bold">
-              03 · Add reference
+            <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent)] font-bold">
+              Add Reference
             </p>
-            <p className="font-mono text-xs text-white/60 mt-0.5">
-              {importType === "video" ? "Import video reference" : "Import media asset directly"}
+            <p className="font-mono text-xs text-[var(--text-secondary)] mt-0.5">
+              {importType === "video"
+                ? "Import video reference into library"
+                : importType === "media"
+                ? "Import media asset directly into folders"
+                : "Import public Pinterest image boards by URL"}
             </p>
           </div>
         </div>
 
         {/* Type Toggle */}
-        <div className="flex bg-surface-2 p-1 rounded-lg border border-white/10">
+        <div className="flex bg-[var(--surface-2)] p-1 rounded-xl border border-[var(--border-default)]">
           <Button
             type="button"
             variant={importType === "video" ? "primary" : "ghost"}
             size="sm"
             onClick={() => {
               setImportType("video");
-              setFiles([]);
-              setVideoPreviewUrl(null);
               setErrorMessage(null);
             }}
             className="font-mono text-xs"
@@ -352,29 +534,42 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             size="sm"
             onClick={() => {
               setImportType("media");
-              setFiles([]);
-              setVideoPreviewUrl(null);
               setErrorMessage(null);
             }}
             className="font-mono text-xs"
           >
             Media Asset
           </Button>
+          <Button
+            type="button"
+            variant={importType === "pinterest" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => {
+              setImportType("pinterest");
+              setErrorMessage(null);
+            }}
+            className="font-mono text-xs"
+          >
+            Pinterest Board
+          </Button>
         </div>
-      </Card>
+      </div>
 
       {errorMessage && (
-        <div className="flex items-center gap-2 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-mono">
-          <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+        <div className="rv-error-banner text-xs font-mono">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
           <span>{errorMessage}</span>
         </div>
       )}
 
-      {/* Main Form */}
-      <form onSubmit={handleSubmit} className={importType === "video" ? "grid gap-6 md:grid-cols-[1fr_0.9fr]" : "flex flex-col gap-5 max-w-2xl mx-auto w-full"}>
+      {importType === "pinterest" ? (
+        <PinterestImportTab rootPath={rootPath} onImportSuccess={onImportSuccess} />
+      ) : (
+      /* Main Form */
+      <form onSubmit={handleSubmit} className="grid gap-5 md:grid-cols-[1fr_0.9fr]">
         {/* Left Side: Drag & Drop Zone */}
-        <div className="flex flex-col gap-3">
-          <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+        <div className="flex flex-col gap-2.5">
+          <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
             {importType === "video" ? "Reference Video File" : "Media Asset Files"}
           </label>
           <input
@@ -385,25 +580,25 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             accept={importType === "video" ? "video/*" : "image/*,video/*,.gif"}
             className="hidden"
             multiple={importType === "media"}
-            disabled={isImporting || (importType === "media" && !mediaRoot)}
+            disabled={isImporting}
           />
           <div
             onDragOver={onDragOverHandler}
             onDragLeave={onDragLeaveHandler}
             onDrop={onDropHandler}
-            onClick={files.length === 0 && !isImporting && (importType === "video" || mediaRoot) ? handleAreaClick : undefined}
-            className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-3xl border-2 transition-all duration-300 backdrop-blur-xl ${
+            onClick={files.length === 0 && !isImporting ? handleAreaClick : undefined}
+            className={`relative flex flex-col items-center justify-center min-h-[360px] rounded-2xl border-2 transition-all duration-200 backdrop-blur-xl ${
               files.length > 0 
-                ? "border-white/10 bg-white/[0.02]" 
-                : "border-dashed border-white/20 bg-white/[0.02] hover:border-amber-400/60 hover:bg-amber-500/5 hover:shadow-[0_0_30px_rgba(245,158,11,0.15)] cursor-pointer"
-            } ${isDragOver ? "border-amber-400 bg-amber-500/10 scale-[0.99] shadow-[0_0_40px_rgba(245,158,11,0.3)] animate-pulse" : ""}`}
+                ? "border-[var(--border-default)] bg-[var(--surface-1)]" 
+                : "border-dashed border-[var(--border-default)] bg-[var(--surface-1)] hover:border-[var(--accent)] hover:bg-[var(--accent-muted)] hover:shadow-[var(--shadow-glow-sm)] cursor-pointer"
+            } ${isDragOver ? "border-[var(--accent)] bg-[var(--accent-muted)] scale-[0.99] shadow-[var(--shadow-glow-md)]" : ""}`}
           >
             {files.length > 0 ? (
-              <div className="w-full h-full flex flex-col p-4 gap-4">
+              <div className="w-full h-full flex flex-col p-4 gap-3">
                 {files.length === 1 ? (
                   <>
                     {videoPreviewUrl ? (
-                      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
+                      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[var(--border-default)] flex items-center justify-center">
                         {isImageOrGif ? (
                           <img
                             src={videoPreviewUrl}
@@ -421,20 +616,21 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                           type="button"
                           onClick={handleClearVideo}
                           disabled={isImporting}
-                          className="absolute top-3 right-3 rounded-full bg-black/70 hover:bg-black p-2 text-white/70 hover:text-white transition"
+                          className="absolute top-2.5 right-2.5 rounded-full bg-black/75 hover:bg-black p-1.5 text-white/70 hover:text-white transition cursor-pointer"
                           title="Remove preview"
+                          aria-label="Remove preview"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (
                       <div className="aspect-video w-full flex items-center justify-center bg-black/40 rounded-xl">
-                        <span className="font-mono text-xs text-white/40">Loading preview…</span>
+                        <span className="font-mono text-xs text-[var(--text-ghost)]">Loading preview…</span>
                       </div>
                     )}
-                    <div className="flex flex-col gap-1 border-t border-white/10 pt-3">
-                      <p className="truncate font-semibold text-white text-sm">{files[0]!.name}</p>
-                      <div className="flex justify-between font-mono text-xs text-white/40">
+                    <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-2.5">
+                      <p className="truncate font-semibold text-[var(--text-primary)] text-sm">{files[0]!.name}</p>
+                      <div className="flex justify-between font-mono text-xs text-[var(--text-tertiary)]">
                         <span>{formattedFileSize}</span>
                         <span>{files[0]!.type || "file"}</span>
                       </div>
@@ -442,24 +638,24 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                   </>
                 ) : (
                   <div className="flex flex-col flex-1 w-full min-h-[250px] max-h-[400px]">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-3">
-                      <span className="text-xs font-mono text-white/50 uppercase tracking-wider">
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2 mb-3">
+                      <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">
                         Selected Files ({files.length})
                       </span>
                       <div className="flex items-center gap-2">
                         <Button type="button" variant="ghost" size="sm" onClick={handleAreaClick} disabled={isImporting}>
                           <Plus className="w-3.5 h-3.5 mr-1" /> Add
                         </Button>
-                        <Button type="button" variant="ghost" size="sm" onClick={handleClearVideo} disabled={isImporting} className="text-red-400">
+                        <Button type="button" variant="ghost" size="sm" onClick={handleClearVideo} disabled={isImporting} className="text-rose-400">
                           Clear
                         </Button>
                       </div>
                     </div>
-                    <div className="flex flex-col gap-2 overflow-y-auto pr-1 flex-1">
+                    <div className="flex flex-col gap-1.5 overflow-y-auto pr-1 flex-1">
                       {files.map((f, idx) => (
                         <div
                           key={`${f.name}-${idx}`}
-                          className="flex items-center justify-between rounded-xl border border-white/10 bg-surface-1 px-3 py-2 text-xs font-mono text-white/80"
+                          className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-3 py-2 text-xs font-mono text-[var(--text-primary)]"
                         >
                           <span className="truncate flex-1 mr-2">{f.name}</span>
                           <button
@@ -469,7 +665,8 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                               e.stopPropagation();
                               handleRemoveFileAtIndex(idx);
                             }}
-                            className="text-white/40 hover:text-red-400 p-1"
+                            className="text-[var(--text-tertiary)] hover:text-rose-400 p-1 cursor-pointer"
+                            aria-label={`Remove ${f.name}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -481,14 +678,14 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3 p-8 text-center pointer-events-none">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                  <UploadCloud className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-[var(--accent-muted)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent)]">
+                  <UploadCloud className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">
                     Drag and drop reference files here
                   </p>
-                  <p className="text-xs text-white/40 font-mono">
+                  <p className="text-xs text-[var(--text-tertiary)] font-mono">
                     or click to browse local files
                   </p>
                 </div>
@@ -497,45 +694,45 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
           </div>
         </div>
 
-        {/* Right Side: Metadata Form for Video References */}
+        {/* Right Side: Metadata Form for Video References OR Destination & Details for Media Assets */}
         {importType === "video" ? (
-          <Card className="p-6 flex flex-col gap-5 border-white/10">
-            <div className="space-y-1">
-              <h3 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold">
+          <div className="p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] flex flex-col gap-4">
+            <div className="space-y-0.5">
+              <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold">
                 Metadata Details
               </h3>
-              <p className="text-xs font-mono text-white/40">
-                Vault folders and metadata.json are created automatically.
+              <p className="text-xs text-[var(--text-tertiary)]">
+                Workspace folders and details are organized automatically.
               </p>
             </div>
 
-            <div className="space-y-4 flex-1">
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
-                  Title <span className="text-amber-400">*</span>
+            <div className="space-y-3.5 flex-1">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                  Title <span className="text-[var(--accent)]">*</span>
                 </label>
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Reference title..."
+                  placeholder="Reference title…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Artist / Studio
                 </label>
                 <Input
                   value={artist}
                   onChange={(e) => setArtist(e.target.value)}
-                  placeholder="Creator..."
+                  placeholder="Creator / Studio…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Rating
                 </label>
                 <StarRating
@@ -547,8 +744,8 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
 
               {/* Custom Structured Fields */}
               {configuredVideoFields.map((field) => (
-                <div key={field.name} className="space-y-1.5">
-                  <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+                <div key={field.name} className="space-y-1">
+                  <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                     {field.name}
                   </label>
                   {field.isMulti ? (
@@ -567,10 +764,10 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                                 : [...current, val];
                               setStructuredFields({ ...structuredFields, [field.name]: next });
                             }}
-                            className={`rounded-full border px-3 py-1 text-xs font-mono transition ${
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-mono transition cursor-pointer ${
                               isSelected
-                                ? "border-amber-400 bg-amber-500/20 text-amber-300 font-bold"
-                                : "border-white/10 bg-surface-2 text-white/60 hover:text-white"
+                                ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] font-bold"
+                                : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             }`}
                           >
                             {val}
@@ -583,9 +780,9 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                       value={structuredFields[field.name] as string ?? ""}
                       disabled={isImporting}
                       onChange={(e) => setStructuredFields({ ...structuredFields, [field.name]: e.target.value })}
-                      className="w-full rounded-lg border border-white/10 bg-surface-2 px-3 py-2 text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
+                      className="rv-input cursor-pointer"
                     >
-                      <option value="">Select {field.name}...</option>
+                      <option value="">Select {field.name}…</option>
                       {field.values.map((val) => (
                         <option key={val} value={val}>{val}</option>
                       ))}
@@ -594,27 +791,27 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
                 </div>
               ))}
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Tags (comma separated)
                 </label>
                 <Input
                   value={tagsInput}
                   onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="cinematic, lighting, animation..."
+                  placeholder="cinematic, lighting, animation…"
                   disabled={isImporting}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/50">
+              <div className="space-y-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
                   Notes
                 </label>
                 <Textarea
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Observations and details..."
+                  placeholder="Observations and details…"
                   disabled={isImporting}
                 />
               </div>
@@ -624,55 +821,184 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
               type="submit"
               variant="primary"
               disabled={files.length === 0 || !title.trim() || isImporting}
-              className="w-full justify-center py-3 text-sm font-bold flex items-center gap-2"
+              className="w-full justify-center py-2.5 text-sm font-bold flex items-center gap-2"
             >
               {isImporting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Uploading ({uploadPercent}%)…</span>
                 </>
               ) : (
                 "Import Reference"
               )}
             </Button>
-          </Card>
+          </div>
         ) : (
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={files.length === 0 || isImporting || !mediaRoot}
-            className="w-full justify-center py-3 text-sm font-bold mt-4 flex items-center gap-2"
-          >
-            {isImporting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin text-black" />
-                <span>Uploading Media ({uploadPercent}%)…</span>
-              </>
-            ) : (
-              `Upload Media Files (${files.length})`
-            )}
-          </Button>
+          /* Media Asset Destination & Options Panel */
+          <div className="p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-[var(--shadow-md)] flex flex-col gap-4">
+            <div className="space-y-0.5">
+              <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
+                <Folder className="w-3.5 h-3.5" /> Destination & Details
+              </h3>
+              <p className="text-xs text-[var(--text-tertiary)]">
+                Select or create the folder where media assets will be organized.
+              </p>
+            </div>
+
+            <div className="space-y-4 flex-1">
+              {/* Folder Selector Mode Switcher */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1">
+                    Target Media Folder
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isImporting}
+                    onClick={() => setIsCustomFolder((prev) => !prev)}
+                    className="font-mono text-[11px] text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    {isCustomFolder ? (
+                      <>
+                        <Folder className="w-3 h-3" /> Select Existing Folder
+                      </>
+                    ) : (
+                      <>
+                        <FolderPlus className="w-3 h-3" /> + New / Custom Folder
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {isCustomFolder ? (
+                  <div className="space-y-1.5">
+                    <div className="relative flex items-center">
+                      <FolderPlus className="w-4 h-4 text-[var(--accent)] absolute left-3 pointer-events-none" />
+                      <Input
+                        value={customFolderName}
+                        onChange={(e) => setCustomFolderName(e.target.value)}
+                        placeholder="e.g. concept_art/weapons or characters"
+                        disabled={isImporting}
+                        className="pl-9 text-xs font-mono"
+                      />
+                    </div>
+                    <p className="text-[10px] text-[var(--text-tertiary)] font-mono">
+                      Enter a folder name or nested path. New folders will be created automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <select
+                        value={selectedFolder}
+                        onChange={(e) => setSelectedFolder(e.target.value)}
+                        disabled={isImporting || isLoadingFolders}
+                        className="rv-input w-full text-xs font-mono cursor-pointer py-2 pl-3 pr-8 appearance-none bg-[var(--surface-2)]"
+                      >
+                        <option value="">📁 / (Root Media Folder - refvault_media)</option>
+                        {flattenedFolders.map((f) => (
+                          <option key={f.path} value={f.path}>
+                            {"\u00A0\u00A0".repeat(f.depth)}📁 {f.name} ({f.path})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Optional Subfolder under selected folder */}
+                    <div className="flex items-center gap-2 pt-1">
+                      <CornerDownRight className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0 ml-1" />
+                      <Input
+                        value={newSubfolderName}
+                        onChange={(e) => setNewSubfolderName(e.target.value)}
+                        placeholder="Optional new subfolder (e.g. batch_01)"
+                        disabled={isImporting}
+                        className="text-xs font-mono flex-1 h-8"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Target Destination Preview Pill */}
+                <div className="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-xs font-mono">
+                  <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="min-w-0 flex-1 truncate">
+                    <span className="text-[var(--text-tertiary)] text-[10px] uppercase tracking-wider block">DESTINATION PATH:</span>
+                    <span className="text-[var(--text-primary)] font-semibold truncate block">
+                      refvault_media/{effectiveTargetFolder ? effectiveTargetFolder : "(root)"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Tags for Media Files */}
+              <div className="space-y-1 pt-1">
+                <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                  Tags (comma separated, optional)
+                </label>
+                <Input
+                  value={tagsInput}
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  placeholder="concept, environment, moodboard…"
+                  disabled={isImporting}
+                  className="text-xs"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={files.length === 0 || isImporting}
+              className="w-full justify-center py-2.5 text-sm font-bold flex items-center gap-2"
+            >
+              {isImporting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Uploading Media ({uploadPercent}%)…</span>
+                </>
+              ) : (
+                `Upload Media Files (${files.length})`
+              )}
+            </Button>
+          </div>
         )}
       </form>
+      )}
 
       {/* ── Import Progress Modal Overlay ────────────────────────────────── */}
       {isImporting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[rv-fade-in_0.2s_ease-out_both]">
-          <div className="w-full max-w-md p-6 rounded-3xl border border-amber-400/30 bg-[#12141a] shadow-[0_0_60px_rgba(245,158,11,0.25)] flex flex-col gap-5">
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[var(--glass-blur-md)] animate-[rv-fade-in_0.2s_ease-out_both]">
+          <div className="w-full max-w-md p-6 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-4)] shadow-[var(--shadow-2xl)] flex flex-col gap-5 animate-[rv-scale-in_0.2s_var(--ease-spring)]">
             <div className="flex items-center gap-3.5">
-              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                <Loader2 className="w-6 h-6 animate-spin" />
+              <div className={`p-3 rounded-xl border transition-all ${
+                importStep === "done"
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                  : "bg-[var(--accent-muted)] border-[var(--accent-border)] text-[var(--accent)]"
+              }`}>
+                {importStep === "done" ? (
+                  <CheckCircle className="w-6 h-6 text-emerald-400 animate-in zoom-in-75" />
+                ) : (
+                  <Loader2 className="w-6 h-6 animate-spin" />
+                )}
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-bold text-white truncate">
-                  {importType === "video"
+                <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                  {importStep === "done"
+                    ? "🎉 Successfully Added!"
+                    : importType === "video"
                     ? `Importing "${title}"`
                     : `Uploading ${files.length > 1 ? `File ${uploadingFileIndex + 1}/${files.length}` : files[0]?.name}`}
                 </h3>
-                <p className="text-xs font-mono text-white/50 truncate mt-0.5">
-                  {importStep === "creating_folders" && "Creating vault folder & metadata..."}
-                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Transferring video bytes (${uploadPercent}%)...`)}
-                  {importStep === "done" && "Import finished! Updating library..."}
+                <p className="text-xs font-mono text-[var(--text-secondary)] truncate mt-0.5">
+                  {importStep === "creating_folders" && "Setting up folders…"}
+                  {importStep === "uploading_video" && (uploadingFileName ? `Uploading ${uploadingFileName}` : `Uploading video (${uploadPercent}%)…`)}
+                  {importStep === "done" && (
+                    importType === "video"
+                      ? `Video "${title}" added to your library!`
+                      : effectiveTargetFolder
+                      ? `Media files added to refvault_media/${effectiveTargetFolder}!`
+                      : "Media files added to your media library!"
+                  )}
                 </p>
               </div>
             </div>
@@ -680,16 +1006,20 @@ export function VideoImport({ rootPath, onImportSuccess, onBack, libraryConfig }
             {/* Progress Track */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-white/60">
-                  {importStep === "creating_folders" ? "Preparing..." : importStep === "done" ? "Complete" : "Uploading"}
+                <span className="text-[var(--text-secondary)]">
+                  {importStep === "creating_folders" ? "Preparing…" : importStep === "done" ? "Added to Library ✓" : "Uploading"}
                 </span>
-                <span className="text-amber-400 font-bold text-sm">
+                <span className={`font-bold text-sm ${importStep === "done" ? "text-emerald-400" : "text-[var(--accent)]"}`}>
                   {uploadPercent}%
                 </span>
               </div>
-              <div className="w-full h-3 rounded-full bg-white/[0.08] overflow-hidden p-0.5 border border-white/10">
+              <div className="w-full h-2.5 rounded-full bg-[var(--surface-2)] overflow-hidden p-0.5 border border-[var(--border-default)]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.8)] transition-all duration-300"
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    importStep === "done"
+                      ? "bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.8)]"
+                      : "bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
+                  }`}
                   style={{ width: `${Math.max(uploadPercent, importStep === "creating_folders" ? 12 : 5)}%` }}
                 />
               </div>

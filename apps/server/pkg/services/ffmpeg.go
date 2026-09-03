@@ -5,8 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"math"
+	"math/rand"
+	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,7 +34,24 @@ type ffprobeOutput struct {
 	Streams []ffprobeStream `json:"streams"`
 }
 
-var probeSemaphore = make(chan struct{}, 4)
+var (
+	probeSemaphore      = make(chan struct{}, 4)
+	thumbSemaphore      = make(chan struct{}, 3)
+	imageThumbSemaphore = make(chan struct{}, 4)
+)
+
+func parseFraction(s string) (float64, error) {
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("invalid fraction")
+	}
+	n, err1 := strconv.ParseFloat(parts[0], 64)
+	d, err2 := strconv.ParseFloat(parts[1], 64)
+	if err1 != nil || err2 != nil || d == 0 {
+		return 0, fmt.Errorf("invalid numbers")
+	}
+	return n / d, nil
+}
 
 // ProbeVideo runs ffprobe on the target video file to extract width, height, and framerate.
 func ProbeVideo(filePath string) (ProbeResult, error) {
@@ -46,35 +71,24 @@ func ProbeVideo(filePath string) (ProbeResult, error) {
 		filePath,
 	)
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return ProbeResult{}, fmt.Errorf("ffprobe failed: %w", err)
+	}
 
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return ProbeResult{}, fmt.Errorf("ffprobe timed out after 15s")
+	var parsed ffprobeOutput
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return ProbeResult{}, fmt.Errorf("failed parsing ffprobe json: %w", err)
+	}
+
+	res := ProbeResult{}
+	if len(parsed.Streams) > 0 {
+		st := parsed.Streams[0]
+		if st.Width > 0 && st.Height > 0 {
+			res.Width = &st.Width
+			res.Height = &st.Height
 		}
-		return ProbeResult{}, fmt.Errorf("ffprobe failed: %w (stderr: %s)", err, stderr.String())
-	}
-
-	var out ffprobeOutput
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-		return ProbeResult{}, fmt.Errorf("failed to parse ffprobe json: %w", err)
-	}
-
-	if len(out.Streams) == 0 {
-		return ProbeResult{}, nil
-	}
-
-	st := out.Streams[0]
-	res := ProbeResult{
-		Width:  &st.Width,
-		Height: &st.Height,
-	}
-	if st.RFrameRate != "" {
-		var num, den float64
-		if _, err := fmt.Sscanf(st.RFrameRate, "%f/%f", &num, &den); err == nil && den != 0 {
-			fps := num / den
+		if fps, err := parseFraction(st.RFrameRate); err == nil && fps > 0 {
 			formatted := fmt.Sprintf("%g fps", float64(int(fps*100+0.5))/100.0)
 			res.Framerate = &formatted
 		} else {
@@ -85,17 +99,70 @@ func ProbeVideo(filePath string) (ProbeResult, error) {
 	return res, nil
 }
 
-// GenerateThumbnail extracts a thumbnail from a video file at 2s timestamp (or 0s fallback), scaled to 480px width.
-func GenerateThumbnail(videoPath, outputPath string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// GetVideoDuration returns the video duration in seconds using ffprobe with a fast 3s timeout.
+func GetVideoDuration(filePath string) (float64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	// Try seeking to 2 seconds first
+	cmd := exec.CommandContext(
+		ctx,
+		"ffprobe",
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "csv=p=0",
+		filePath,
+	)
+
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+
+	if err := cmd.Run(); err != nil {
+		return 0, err
+	}
+
+	durStr := strings.TrimSpace(stdout.String())
+	var dur float64
+	if _, err := fmt.Sscanf(durStr, "%f", &dur); err == nil && dur > 0 {
+		return dur, nil
+	}
+	return 0, fmt.Errorf("invalid duration: %s", durStr)
+}
+
+// GenerateThumbnail extracts a thumbnail from a video file at a random timestamp (between 10% and 80% of video duration, or 1s-4s fallback), scaled to 480px width.
+func GenerateThumbnail(videoPath, outputPath string) error {
+	thumbSemaphore <- struct{}{}
+	defer func() { <-thumbSemaphore }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	targetSeek := "00:00:02"
+	dur, err := GetVideoDuration(videoPath)
+	if err == nil && dur > 2.0 {
+		minTime := dur * 0.10
+		maxTime := dur * 0.80
+		if minTime < 1.0 {
+			minTime = 1.0
+		}
+		if maxTime <= minTime {
+			maxTime = dur - 0.5
+		}
+		randSec := minTime + rand.Float64()*(maxTime-minTime)
+		targetSeek = fmt.Sprintf("%.3f", randSec)
+	} else if dur > 0.5 {
+		randSec := 0.1 + rand.Float64()*(dur-0.2)
+		targetSeek = fmt.Sprintf("%.3f", randSec)
+	} else {
+		randSec := 1.0 + rand.Float64()*3.0
+		targetSeek = fmt.Sprintf("%.3f", randSec)
+	}
+
+	// Try seeking to the calculated random timestamp
 	cmd := exec.CommandContext(
 		ctx,
 		"ffmpeg",
 		"-y",
-		"-ss", "00:00:02",
+		"-ss", targetSeek,
 		"-i", videoPath,
 		"-vf", "scale=480:-1",
 		"-vframes", "1",
@@ -109,12 +176,12 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 		return nil
 	}
 
-	// Fallback: Seek to 0 seconds if video is short or 2s seek fails
+	// Fallback: Seek to 1 second if random seek fails
 	cmdFallback := exec.CommandContext(
 		ctx,
 		"ffmpeg",
 		"-y",
-		"-ss", "00:00:00",
+		"-ss", "00:00:01",
 		"-i", videoPath,
 		"-vf", "scale=480:-1",
 		"-vframes", "1",
@@ -165,37 +232,18 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	return nil
 }
 
-// ChopVideoSegment slices a segment from a main video file into a clip file using stream copy (-c copy), with fallback to re-encoding.
+// ChopVideoSegment slices a segment from a main video file into a clip file with frame-accurate precision.
 func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
 	duration := end - start
-	if duration < 0 {
-		duration = 0
+	if duration <= 0 {
+		duration = 0.001
 	}
 
-	// Try stream copy first: near-zero CPU usage, instantaneous copy, 100% loss-free
-	copyArgs := []string{
-		"-y",
-		"-ss", fmt.Sprintf("%.3f", start),
-		"-i", mainVideoPath,
-		"-t", fmt.Sprintf("%.3f", duration),
-		"-c", "copy",
-		"-avoid_negative_ts", "make_zero",
-		outputPath,
-	}
-
-	cmd := exec.CommandContext(ctx, "ffmpeg", copyArgs...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err == nil {
-		return nil
-	}
-
-	// Fallback to re-encoding if stream copy fails (e.g. non-seekable stream or codec container mismatch)
-	reencodeArgs := []string{
+	// Frame-accurate extraction with ultrafast high-quality encoding (exact to the millisecond/frame)
+	args := []string{
 		"-y",
 		"-ss", fmt.Sprintf("%.3f", start),
 		"-i", mainVideoPath,
@@ -204,20 +252,151 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		"-preset", "ultrafast",
 		"-crf", "18",
 		"-c:a", "aac",
+		"-avoid_negative_ts", "make_zero",
+		"-movflags", "+faststart",
 		outputPath,
 	}
 
-	cmdReencode := exec.CommandContext(ctx, "ffmpeg", reencodeArgs...)
-	var stderrReencode bytes.Buffer
-	cmdReencode.Stderr = &stderrReencode
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
-	if err := cmdReencode.Run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return fmt.Errorf("ffmpeg clip chopping timed out after 120s")
 		}
-		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderrReencode.String())
+		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderr.String())
 	}
 
 	return nil
 }
 
+// GenerateImageThumbnail resizes an image to at most maxWidth pixels wide (preserving
+// aspect ratio) and writes the result as a JPEG to outputPath.
+// Uses pure Go standard library — no ffmpeg required.
+// Supports JPEG, PNG, and GIF. Returns an error for unsupported formats (webp, avif, etc.)
+// so the caller can gracefully fall back to serving the original file.
+func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
+	imageThumbSemaphore <- struct{}{}
+	defer func() { <-imageThumbSemaphore }()
+
+	f, err := os.Open(imagePath)
+	if err != nil {
+		return fmt.Errorf("open image: %w", err)
+	}
+	defer f.Close()
+
+	src, _, err := image.Decode(f)
+	if err != nil {
+		return fmt.Errorf("decode image: %w", err)
+	}
+
+	srcBounds := src.Bounds()
+	srcW := srcBounds.Dx()
+	srcH := srcBounds.Dy()
+
+	// If image is already small enough, just copy to output as JPEG
+	dstW := srcW
+	dstH := srcH
+	if srcW > maxWidth {
+		dstW = maxWidth
+		dstH = int(math.Round(float64(srcH) * float64(maxWidth) / float64(srcW)))
+	}
+	if dstW <= 0 {
+		dstW = 1
+	}
+	if dstH <= 0 {
+		dstH = 1
+	}
+
+	// Nearest-neighbour downsample into an RGBA canvas (fast, no deps)
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+
+	// Fast path for *image.RGBA or *image.NRGBA to avoid interface calls on every pixel
+	switch s := src.(type) {
+	case *image.RGBA:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			dstRow := dst.Pix[y*dst.Stride : (y+1)*dst.Stride]
+			srcRow := s.Pix[srcY*s.Stride:]
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dOff := x * 4
+				sOff := srcX * 4
+				dstRow[dOff] = srcRow[sOff]
+				dstRow[dOff+1] = srcRow[sOff+1]
+				dstRow[dOff+2] = srcRow[sOff+2]
+				dstRow[dOff+3] = srcRow[sOff+3]
+			}
+		}
+	case *image.NRGBA:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			dstRow := dst.Pix[y*dst.Stride : (y+1)*dst.Stride]
+			srcRow := s.Pix[srcY*s.Stride:]
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dOff := x * 4
+				sOff := srcX * 4
+				dstRow[dOff] = srcRow[sOff]
+				dstRow[dOff+1] = srcRow[sOff+1]
+				dstRow[dOff+2] = srcRow[sOff+2]
+				dstRow[dOff+3] = srcRow[sOff+3]
+			}
+		}
+	default:
+		xScale := float64(srcW) / float64(dstW)
+		yScale := float64(srcH) / float64(dstH)
+		for y := 0; y < dstH; y++ {
+			srcY := int(math.Floor(float64(y)*yScale + 0.5))
+			if srcY >= srcH {
+				srcY = srcH - 1
+			}
+			for x := 0; x < dstW; x++ {
+				srcX := int(math.Floor(float64(x)*xScale + 0.5))
+				if srcX >= srcW {
+					srcX = srcW - 1
+				}
+				dst.Set(x, y, src.At(srcBounds.Min.X+srcX, srcBounds.Min.Y+srcY))
+			}
+		}
+	}
+
+	// Ensure output directory exists
+	dir := strings.TrimSuffix(outputPath, "/"+lastPathSegment(outputPath))
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("mkdir for thumb: %w", err)
+	}
+
+	out, err := os.Create(outputPath)
+	if err != nil {
+		return fmt.Errorf("create thumb file: %w", err)
+	}
+	defer out.Close()
+
+	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 75})
+}
+
+func lastPathSegment(p string) string {
+	parts := strings.Split(p, "/")
+	if len(parts) == 0 {
+		return p
+	}
+	return parts[len(parts)-1]
+}

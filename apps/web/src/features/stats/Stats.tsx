@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { motion } from "framer-motion";
 import {
   HardDrive,
   Film,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { useLibraryStats } from "../../lib/queries";
 import { useVaultNavigate } from "../../lib/router";
+import { motionPhysics, staggerContainerVariants, mediaCardVariants } from "../../lib/motionTokens";
 
 export interface StatsProps {
   rootPath: string;
@@ -64,7 +66,7 @@ export function Stats({ rootPath }: StatsProps) {
   const categorySegmentData = useMemo(() => {
     if (!stats || !stats.categories || stats.totalSizeBytes === 0) return [];
     const fallbackColor = categoryColors["Other"]!;
-    return stats.categories.map((cat) => {
+    return stats.categories.map((cat: { category: string; count: number; sizeBytes: number }) => {
       const percentage = (cat.sizeBytes / stats.totalSizeBytes) * 100;
       const color = categoryColors[cat.category] ?? fallbackColor;
       return {
@@ -149,9 +151,19 @@ export function Stats({ rootPath }: StatsProps) {
       </div>
 
       {/* ── KPI Summary Cards Grid ───────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <motion.div
+        variants={staggerContainerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+      >
         {/* Total Storage Card */}
-        <div className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-amber)] transition-colors group">
+        <motion.div
+          variants={mediaCardVariants}
+          whileHover={{ y: -2 }}
+          transition={motionPhysics.snappy}
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-amber)] transition-colors group cursor-default"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Total Storage</span>
             <div className="p-2 rounded-lg bg-[var(--accent-amber-muted)] text-[var(--accent-amber)] group-hover:scale-110 transition-transform">
@@ -166,10 +178,15 @@ export function Stats({ rootPath }: StatsProps) {
               Across {formatNumber(stats.totalFileCount)} total files
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Video Projects Card */}
-        <div className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-violet)] transition-colors group">
+        <motion.div
+          variants={mediaCardVariants}
+          whileHover={{ y: -2 }}
+          transition={motionPhysics.snappy}
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-violet)] transition-colors group cursor-default"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Video Items</span>
             <div className="p-2 rounded-lg bg-[var(--accent-violet-muted)] text-[var(--accent-violet)] group-hover:scale-110 transition-transform">
@@ -184,10 +201,15 @@ export function Stats({ rootPath }: StatsProps) {
               {formatNumber(stats.totalClipCount)} extracted clips
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Standalone Media Card */}
-        <div className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-coral)] transition-colors group">
+        <motion.div
+          variants={mediaCardVariants}
+          whileHover={{ y: -2 }}
+          transition={motionPhysics.snappy}
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-coral)] transition-colors group cursor-default"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Media Assets</span>
             <div className="p-2 rounded-lg bg-[var(--accent-coral-muted)] text-[var(--accent-coral)] group-hover:scale-110 transition-transform">
@@ -202,10 +224,15 @@ export function Stats({ rootPath }: StatsProps) {
               Images, GIFs & standalone clips
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Unique Tags Card */}
-        <div className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-cyan)] transition-colors group">
+        <motion.div
+          variants={mediaCardVariants}
+          whileHover={{ y: -2 }}
+          transition={motionPhysics.snappy}
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-cyan)] transition-colors group cursor-default"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Unique Tags</span>
             <div className="p-2 rounded-lg bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)] group-hover:scale-110 transition-transform">
@@ -217,13 +244,18 @@ export function Stats({ rootPath }: StatsProps) {
               {formatNumber(stats.totalTagCount)}
             </div>
             <div className="text-xs text-[var(--text-ghost)] mt-1">
-              Across directory & metadata tags
+              Across folder tags and item tags
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Total File Count Card */}
-        <div className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-mint)] transition-colors group">
+        <motion.div
+          variants={mediaCardVariants}
+          whileHover={{ y: -2 }}
+          transition={motionPhysics.snappy}
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-mint)] transition-colors group cursor-default"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">File Count</span>
             <div className="p-2 rounded-lg bg-[var(--accent-mint-muted)] text-[var(--accent-mint)] group-hover:scale-110 transition-transform">
@@ -235,11 +267,11 @@ export function Stats({ rootPath }: StatsProps) {
               {formatNumber(stats.totalFileCount)}
             </div>
             <div className="text-xs text-[var(--text-ghost)] mt-1">
-              All disk files in vault
+              All files in your project library
             </div>
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       {/* ── Storage Visual Gauge Bar ────────────────────────────────────── */}
       <div className="rv-card p-6 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] space-y-4">
@@ -255,14 +287,19 @@ export function Stats({ rootPath }: StatsProps) {
           </span>
         </div>
 
-        {/* Segmented Stacked Bar */}
+        {/* Segmented Stacked Bar with Spring Animation */}
         <div className="h-4 w-full bg-[var(--surface-0)] rounded-full overflow-hidden flex p-0.5 border border-[var(--border-subtle)]">
-          {categorySegmentData.map((cat, idx) => (
-            <div
+          {categorySegmentData.map((cat: any, idx: number) => (
+            <motion.div
               key={idx}
-              className="h-full transition-all hover:brightness-125 relative group"
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.max(cat.percentage, 0.5)}%` }}
+              transition={{
+                ...motionPhysics.fluid,
+                delay: idx * 0.06,
+              }}
+              className="h-full transition-[filter] hover:brightness-125 relative group"
               style={{
-                width: `${Math.max(cat.percentage, 0.5)}%`,
                 backgroundColor: cat.color.var,
               }}
               title={`${cat.category}: ${formatBytes(cat.sizeBytes)} (${cat.percentage.toFixed(1)}%)`}
@@ -272,7 +309,7 @@ export function Stats({ rootPath }: StatsProps) {
 
         {/* Legend pills */}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
-          {categorySegmentData.map((cat, idx) => (
+          {categorySegmentData.map((cat: any, idx: number) => (
             <div key={idx} className="flex items-center gap-2 text-xs">
               <span
                 className="w-2.5 h-2.5 rounded-full"
@@ -304,7 +341,7 @@ export function Stats({ rootPath }: StatsProps) {
           </div>
 
           <div className="space-y-3">
-            {categorySegmentData.map((cat, idx) => (
+            {categorySegmentData.map((cat: any, idx: number) => (
               <div
                 key={idx}
                 className="p-3.5 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all space-y-2"
@@ -358,7 +395,7 @@ export function Stats({ rootPath }: StatsProps) {
           </div>
 
           <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1 no-scrollbar">
-            {stats.extensions.map((ext, idx) => {
+            {stats.extensions.map((ext: { extension: string; count: number; sizeBytes: number }, idx: number) => {
               const extPercentage = stats.totalSizeBytes > 0 ? (ext.sizeBytes / stats.totalSizeBytes) * 100 : 0;
               return (
                 <div
@@ -393,14 +430,14 @@ export function Stats({ rootPath }: StatsProps) {
             <div className="flex items-center gap-2">
               <Film size={18} className="text-[var(--accent-amber)]" />
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Largest Video Folders by Disk Size
+                Largest Video Folders by File Size
               </h3>
             </div>
             <span className="text-xs text-[var(--text-ghost)]">Top {stats.largestVideos.length}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {stats.largestVideos.map((video, idx) => (
+            {stats.largestVideos.map((video: { relativePath: string; title: string; sizeBytes: number; clipCount: number }, idx: number) => (
               <div
                 key={idx}
                 onClick={() => navigate({ view: "VIEW_VIDEO", path: video.relativePath })}

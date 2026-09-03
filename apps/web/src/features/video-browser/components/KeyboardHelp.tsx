@@ -10,15 +10,19 @@ interface KeyboardHelpProps {
 export function KeyboardHelp({ isOpen, onClose }: KeyboardHelpProps) {
   const playerShortcuts = [
     { key: 'Space', description: 'Play / Pause video' },
+    { key: 'J / K / L', description: 'Shuttle controls (Reverse / Pause / Forward rate)' },
     { key: '← / →', description: 'Skip 10 seconds backward / forward' },
     { key: ', / .', description: 'Step 1 frame backward / forward' },
+    { key: 'Shift + , / .', description: 'Jump 5 frames backward / forward' },
+    { key: 'C', description: 'Capture frame snapshot' },
+    { key: 'P', description: 'Toggle Picture-in-Picture mode' },
+    { key: 'F', description: 'Toggle Fullscreen mode' },
     { key: 'M', description: 'Add clip segment marker at current time' },
     { key: 'I / O', description: 'Set segment In / Out points' },
   ];
 
   const globalShortcuts = [
     { key: '⌘K / Ctrl+K', description: 'Open Command Palette' },
-    { key: '⌘\\ / Ctrl+\\', description: 'Toggle Sidebar' },
     { key: '/', description: 'Focus search input in Library' },
     { key: '← → ↑ ↓', description: 'Navigate video grid' },
     { key: 'Enter', description: 'Open focused video detail' },

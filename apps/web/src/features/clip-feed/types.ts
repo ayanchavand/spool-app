@@ -1,6 +1,12 @@
 export type FeedMediaType = "video" | "image" | "gif" | "clip";
 export type GridDensity = "compact" | "balanced" | "showcase";
-export type SortOption = "shuffle" | "title-asc" | "title-desc" | "type" | "aspect-wide" | "aspect-tall";
+export type SortOption =
+  | "shuffle"
+  | "title-asc"
+  | "title-desc"
+  | "type"
+  | "aspect-wide"
+  | "aspect-tall";
 
 export interface FeedMediaItem {
   id: string;
@@ -12,6 +18,8 @@ export interface FeedMediaItem {
   aspectRatio: number;
   sizeSpan: "small" | "big";
   tags: string[];
+  attributes?: Record<string, string | string[]>;
+  folderPath?: string;
   videoRelPath?: string;
 }
 

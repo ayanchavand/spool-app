@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
-import { Sparkles } from "lucide-react";
+import { ThemeSelector } from "../ui/ThemeSelector";
+import { SpoolIcon } from "../ui/SpoolIcon";
 
 export interface ToolbarProps {
   isBusy: boolean;
@@ -23,27 +24,29 @@ export function Toolbar({
   actions,
 }: ToolbarProps) {
   return (
-    <header className="rv-toolbar relative z-30">
-      {/* Brand */}
-      <div className="rv-toolbar-brand group cursor-pointer" onClick={() => window.location.hash = "#/"}>
-        <div className="relative flex items-center justify-center">
-          <span
-            className={`rv-toolbar-brand-dot ${isBusy ? "rv-toolbar-brand-dot-pulse" : ""}`}
-          />
-          <span className="absolute inset-0 rounded-full bg-[var(--accent-amber)] opacity-20 blur-sm group-hover:opacity-60 transition-opacity" />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="rv-toolbar-brand-name font-semibold tracking-tight text-white bg-clip-text">
-            Reference Vault
+    <header className="rv-toolbar relative z-30 backdrop-blur-[var(--glass-blur-md)] border-b border-[var(--border-subtle)] bg-[var(--surface-1)]/90">
+      {/* Brand mark */}
+      <div className="rv-toolbar-brand">
+        <SpoolIcon size={24} glow aria-hidden="true" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+          <span className="rv-toolbar-brand-name font-bold tracking-tight text-[var(--text-primary)]">
+            Spool
           </span>
-          <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)] opacity-80 group-hover:rotate-12 transition-transform hidden sm:inline" />
         </div>
       </div>
+
+      {/* Busy status dot */}
+      <span
+        className={`rv-toolbar-status-dot ${isBusy ? "rv-toolbar-status-dot-busy" : ""}`}
+        aria-label={isBusy ? "Loading" : undefined}
+        title={isBusy ? "Scanning library…" : undefined}
+        style={{ opacity: isBusy ? 1 : 0.3 }}
+      />
 
       {/* Project selector */}
       {projects.length > 0 && (
         <>
-          <div className="rv-toolbar-divider" />
+          <div className="rv-toolbar-divider" aria-hidden="true" />
           <ProjectSelector
             projects={projects}
             activeProject={activeProject}
@@ -56,7 +59,7 @@ export function Toolbar({
       {/* Breadcrumb */}
       {breadcrumb && (
         <>
-          <div className="rv-toolbar-divider" />
+          <div className="rv-toolbar-divider" aria-hidden="true" />
           {breadcrumb}
         </>
       )}
@@ -64,9 +67,11 @@ export function Toolbar({
       {/* Spacer */}
       <div className="rv-toolbar-spacer" />
 
-      {/* Right-side actions */}
-      {actions}
+      {/* Right-side actions (Theme Picker, search, etc.) */}
+      <div className="flex items-center gap-2.5">
+        <ThemeSelector variant="toolbar" />
+        {actions}
+      </div>
     </header>
   );
 }
-

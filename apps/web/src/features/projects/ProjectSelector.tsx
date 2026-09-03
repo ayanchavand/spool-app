@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
-import { Folder, ChevronDown, Plus, Check, Loader2, Sparkles, X } from "lucide-react";
+import { Folder, ChevronDown, Plus, Check, Loader2 } from "lucide-react";
 import { createProject } from "../../lib/api";
+import { Dialog } from "../../components/ui/Dialog";
 
 interface ProjectSelectorProps {
   projects: ProjectInfo[];
@@ -55,35 +56,43 @@ export function ProjectSelector({
   }
 
   return (
-    <div className="relative inline-block text-left" ref={dropdownRef}>
+    <div className="relative w-full text-left" ref={dropdownRef}>
       {/* Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-gradient-to-r from-amber-400/15 via-amber-500/10 to-transparent px-3.5 py-1.5 text-xs font-semibold text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.15)] transition-all hover:bg-amber-400/25 hover:border-amber-400/50 active:scale-[0.98]"
+        className="flex items-center justify-between w-full gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs transition-all hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] active:scale-[0.98]"
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
       >
-        <Folder className="h-3.5 w-3.5 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
-        <span className="max-w-[140px] truncate font-medium">
-          {activeProject ? activeProject.name : "Select Project"}
-        </span>
-        <ChevronDown className={`h-3.5 w-3.5 text-amber-400/80 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+        <div className="flex items-center gap-2 min-w-0">
+          <Folder className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+          <span className="truncate font-medium text-[11px] text-[var(--text-primary)]">
+            {activeProject ? activeProject.name : "Select Project"}
+          </span>
+        </div>
+        <ChevronDown className={`h-3 w-3 text-[var(--text-tertiary)] shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-white/[0.1] bg-[#0E1015]/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl z-50 animate-[rv-slide-down_0.15s_ease-out]">
-          <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.06] mb-1">
-            <span className="font-mono text-[0.62rem] uppercase tracking-wider text-white/40">
+        <div
+          className="absolute left-0 mt-1.5 w-full min-w-[220px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-3)] p-1.5 shadow-[var(--shadow-xl)] backdrop-blur-[var(--glass-blur-lg)] z-[var(--z-dropdown)]"
+          style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
+          role="listbox"
+        >
+          <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[var(--border-subtle)] mb-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-ghost)]">
               Projects ({projects.length})
             </span>
-            <span className="font-mono text-[0.55rem] uppercase tracking-widest text-amber-400/70 font-semibold">
-              /library
+            <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--accent)] font-semibold">
+              Library
             </span>
           </div>
 
-          <div className="max-h-56 overflow-y-auto space-y-0.5 custom-scrollbar">
+          <div className="max-h-56 overflow-y-auto space-y-0.5 pr-0.5">
             {projects.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-white/40">
+              <div className="px-3 py-4 text-center text-xs text-[var(--text-ghost)]">
                 No projects found
               </div>
             ) : (
@@ -93,21 +102,23 @@ export function ProjectSelector({
                   <button
                     key={proj.path}
                     type="button"
+                    role="option"
+                    aria-selected={isActive}
                     onClick={() => {
                       onSelectProject(proj);
                       setIsOpen(false);
                     }}
-                    className={`flex items-center justify-between w-full rounded-xl px-2.5 py-2 text-xs text-left transition-all ${
+                    className={`flex items-center justify-between w-full rounded-lg px-2.5 py-1.5 text-xs text-left transition-all ${
                       isActive
-                        ? "bg-amber-400/20 text-amber-300 font-semibold border border-amber-400/30 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-                        : "text-white/70 hover:bg-white/[0.06] hover:text-white"
+                        ? "bg-[var(--accent-muted)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <Folder className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-amber-400" : "text-white/40"}`} />
+                      <Folder className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`} />
                       <span className="truncate">{proj.name}</span>
                     </div>
-                    {isActive && <Check className="h-3.5 w-3.5 shrink-0 text-amber-400 ml-2" />}
+                    {isActive && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)] ml-2" />}
                   </button>
                 );
               })
@@ -115,93 +126,79 @@ export function ProjectSelector({
           </div>
 
           {/* Action Footer */}
-          <div className="pt-2 border-t border-white/[0.06] mt-1">
+          <div className="pt-1.5 border-t border-[var(--border-subtle)] mt-1">
             <button
               type="button"
               onClick={() => {
                 setIsModalOpen(true);
                 setIsOpen(false);
               }}
-              className="flex items-center justify-center gap-2 w-full rounded-xl bg-gradient-to-r from-amber-400/20 to-amber-500/20 border border-amber-400/30 px-3 py-2 text-xs font-bold text-amber-300 transition-all hover:bg-amber-400 hover:text-[#0A0B0D] hover:shadow-[0_0_15px_rgba(251,191,36,0.3)]"
+              className="flex items-center justify-center gap-1.5 w-full rounded-lg bg-[var(--surface-4)] border border-[var(--border-default)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--accent-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
             >
-              <Plus className="h-3.5 w-3.5" />
-              New Project
+              <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>New Project</span>
             </button>
           </div>
         </div>
       )}
 
       {/* Create Project Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-[rv-fade-up_0.2s_ease-out]">
-          <div className="w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#0E1015] p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/10 text-amber-400">
-                  <Sparkles className="h-4 w-4" />
-                </div>
-                <h3 className="text-base font-bold text-white">Create New Project</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="text-white/40 hover:text-white transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateProject} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block font-mono text-[0.65rem] uppercase tracking-wider text-white/50">
-                  Project Name
-                </label>
-                <input
-                  type="text"
-                  value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="e.g. Character Animation, Environment Ref..."
-                  autoFocus
-                  className="w-full rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-amber-400/70 focus:outline-none"
-                />
-                <p className="text-[0.68rem] text-white/40 pl-1">
-                  Will be created under <code className="text-amber-300/80 font-mono">/library/{newProjectName ? newProjectName.trim().toLowerCase().replace(/\s+/g, '-') : "name"}</code> with video & media folders auto-initialized.
-                </p>
-              </div>
-
-              {error && (
-                <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg p-2">
-                  {error}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-xs font-semibold text-white/70 hover:bg-white/[0.08] transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating || !newProjectName.trim()}
-                  className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-5 py-2 text-xs font-semibold text-[#0A0B0D] hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                >
-                  {isCreating ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Creating...
-                    </>
-                  ) : (
-                    "Create Project"
-                  )}
-                </button>
-              </div>
-            </form>
+      <Dialog
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title="Create New Project"
+        maxWidth="440px"
+      >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+              Project Name
+            </label>
+            <input
+              type="text"
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder="e.g. Character Animation, Environment Ref…"
+              autoFocus
+              className="rv-input"
+            />
+            <p className="text-[11px] text-[var(--text-ghost)] pl-1">
+              Creates a dedicated workspace folder for your video and media references.
+            </p>
           </div>
-        </div>
-      )}
+
+          {error && (
+            <p className="rv-error-banner text-xs">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rv-btn rv-btn-ghost rv-btn-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isCreating || !newProjectName.trim()}
+              className="rv-btn rv-btn-primary rv-btn-sm"
+            >
+              {isCreating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Creating…</span>
+                </>
+              ) : (
+                "Create Project"
+              )}
+            </button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }
+

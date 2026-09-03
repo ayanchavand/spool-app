@@ -36,11 +36,17 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to open sqlite db at %s: %w", dbPath, err)
 	}
 
-	// Enable WAL mode & optimizations
-	if _, err := db.Exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"); err != nil {
+	db.SetMaxOpenConns(10) // WAL mode supports concurrent readers
+	db.SetMaxIdleConns(5)
+
+	// Enable WAL mode, busy timeout & optimizations
+	if _, err := db.Exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to set sqlite pragmas: %w", err)
 	}
+	db.Exec("PRAGMA cache_size = -64000") // 64MB cache
+	db.Exec("PRAGMA mmap_size = 268435456") // 256MB mmap
+	db.Exec("PRAGMA temp_store = memory")
 
 	// Schema setup
 	schema := `
@@ -61,6 +67,7 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 		width INTEGER,
 		height INTEGER,
 		framerate TEXT,
+		has_main_video INTEGER DEFAULT 1,
 		mtime_ms INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -94,7 +101,20 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 	// Schema migrations for existing databases
 	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN width INTEGER;")
 	_, _ = db.Exec("ALTER TABLE media_items ADD COLUMN height INTEGER;")
+	_, _ = db.Exec("ALTER TABLE videos ADD COLUMN has_main_video INTEGER DEFAULT 1;")
 
 	dbCache[cleanRoot] = db
 	return db, nil
+}
+
+// CloseVaultDb closes and removes the cached *sql.DB connection pool for a library root.
+func CloseVaultDb(libraryRootPath string) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	cleanRoot := filepath.ToSlash(filepath.Clean(libraryRootPath))
+	if database, ok := dbCache[cleanRoot]; ok {
+		_ = database.Close()
+		delete(dbCache, cleanRoot)
+	}
 }

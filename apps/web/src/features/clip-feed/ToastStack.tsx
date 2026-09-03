@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Check, X, AlertCircle, Info } from "lucide-react";
+import { Check, X, AlertCircle, Info, RotateCcw } from "lucide-react";
 import type { Toast } from "./hooks/useToastQueue";
 
 interface ToastStackProps {
@@ -32,12 +32,24 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`pointer-events-auto flex items-center gap-2.5 rounded-full border bg-[#121418]/95 px-5 py-2.5 font-mono text-xs text-white shadow-2xl backdrop-blur-xl animate-[rv-fade-up_0.2s_ease-out] ${
+          className={`pointer-events-auto flex items-center gap-2.5 rounded-full border bg-[var(--surface-2)]/95 px-5 py-2.5 font-mono text-xs text-white shadow-2xl backdrop-blur-xl animate-[rv-fade-up_0.2s_ease-out] ${
             BORDER_COLORS[toast.type ?? "success"]
           }`}
         >
           {ICONS[toast.type ?? "success"]}
           <span className="text-white/90">{toast.message}</span>
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action?.onClick();
+                onDismiss(toast.id);
+              }}
+              className="ml-2 flex items-center gap-1.5 rounded-full bg-[var(--accent-muted)] px-3 py-1 text-[11px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition border border-[var(--accent-border)] shadow-md cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>{toast.action.label}</span>
+            </button>
+          )}
           <button
             onClick={() => onDismiss(toast.id)}
             aria-label="Dismiss notification"

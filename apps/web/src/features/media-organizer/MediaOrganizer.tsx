@@ -1,0 +1,1606 @@
+import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect, lazy, Suspense } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  scanMedia,
+  getMediaFolders,
+  createMediaFolder,
+  renameMediaFolder,
+  moveMediaFolder,
+  deleteMediaFolder,
+  batchMoveMedia,
+  moveMediaToProject,
+  batchDeleteMedia,
+  cleanOrphanMedia,
+  deleteMedia,
+  getFolderMeta,
+  updateFolderMeta,
+  ApiError,
+} from "../../lib/api";
+import {
+  Folder,
+  FolderPlus,
+  FolderTree as FolderTreeIcon,
+  Search,
+  LayoutGrid,
+  List,
+  RefreshCw,
+  Brush,
+  Shield,
+  FileText,
+  Upload,
+} from "lucide-react";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { Dialog } from "../../components/ui/Dialog";
+import { useToast } from "../../components/ui/ToastProvider";
+import { useSendToBlender } from "../../lib/useSendToBlender";
+import { MediaLightbox } from "../clip-feed/MediaLightbox";
+import { PaletteViewerModal } from "../clip-feed/PaletteViewerModal";
+import type { FeedMediaItem } from "../clip-feed/types";
+import { isCensoredMediaItem } from "../clip-feed/hooks/useMediaFeed";
+import { useFeature } from "../../lib/featuresContext";
+
+import { FolderTree } from "./FolderTree";
+import { MediaCard } from "./MediaCard";
+import { MediaRow } from "./MediaRow";
+import { MoveToFolderModal } from "./MoveToFolderModal";
+import { MoveToProjectModal } from "./MoveToProjectModal";
+import { DeleteFolderDialog } from "./DeleteFolderDialog";
+import { BatchActionBar } from "./BatchActionBar";
+import { PinterestImportModal } from "../pinterest-import/PinterestImportModal";
+import { FolderInfoBanner } from "./FolderInfoBanner";
+import { FolderMetaModal } from "./FolderMetaModal";
+import type {
+  OrganizerMediaItem,
+  MediaViewMode,
+  MediaTypeFilter,
+  SmartBucketFilter,
+} from "./types";
+import { useLibraryConfig } from "../../lib/queries";
+import type { MediaFolderNode, FolderMetadata, LibraryConfig } from "@reference-vault/shared";
+
+const VideoImport = lazy(() =>
+  import("../video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
+);
+
+interface MediaOrganizerProps {
+  rootPath: string;
+  libraryConfig?: LibraryConfig;
+}
+
+export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps) {
+  const { showToast } = useToast();
+  const { sendItem: sendToBlenderWorkspace, sendMultiple: sendMultipleToBlender } = useSendToBlender();
+
+  const configQuery = useLibraryConfig(rootPath);
+  const resolvedConfig = libraryConfig || configQuery.data || { fields: [] };
+
+  // ─── Data State ────────────────────────────────────────────────────────────
+  const [folders, setFolders] = useState<MediaFolderNode[]>([]);
+  const [mediaItems, setMediaItems] = useState<OrganizerMediaItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
+  const [mediaImportModalOpen, setMediaImportModalOpen] = useState(false);
+  const censoringEnabled = useFeature("censoring");
+
+  // ─── Filter & Navigation State ─────────────────────────────────────────────
+  const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rv_clip_feed_only_censored") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>("all");
+  const [activeFolderPath, setActiveFolderPath] = useState<string | null>(null);
+  const [activeSmartBucket, setActiveSmartBucket] = useState<SmartBucketFilter>("all");
+  const [activeFolderMeta, setActiveFolderMeta] = useState<FolderMetadata | null>(null);
+  const [isFolderMetaModalOpen, setIsFolderMetaModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"name-asc" | "name-desc" | "size-desc" | "size-asc">("name-asc");
+  const [viewMode, setViewMode] = useState<MediaViewMode>(() => {
+    try {
+      return (localStorage.getItem("rv_organizer_view_mode") as MediaViewMode) || "grid";
+    } catch {
+      return "grid";
+    }
+  });
+
+  // Fetch active folder metadata whenever activeFolderPath changes
+  useEffect(() => {
+    if (activeSmartBucket === null && activeFolderPath) {
+      let isCancelled = false;
+      getFolderMeta(rootPath, activeFolderPath)
+        .then((res) => {
+          if (!isCancelled) {
+            setActiveFolderMeta(res.metadata || null);
+          }
+        })
+        .catch(() => {
+          if (!isCancelled) {
+            setActiveFolderMeta(null);
+          }
+        });
+      return () => {
+        isCancelled = true;
+      };
+    } else {
+      setActiveFolderMeta(null);
+    }
+  }, [activeSmartBucket, activeFolderPath, rootPath]);
+
+  // Compute whether active folder is a leaf node (no subfolders)
+  const activeFolderNode = useMemo(() => {
+    if (!activeFolderPath) return null;
+    const findNode = (nodes: MediaFolderNode[]): MediaFolderNode | null => {
+      for (const n of nodes) {
+        if (n.path.toLowerCase() === activeFolderPath.toLowerCase()) return n;
+        if (n.subfolders && n.subfolders.length > 0) {
+          const found = findNode(n.subfolders);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    return findNode(folders);
+  }, [folders, activeFolderPath]);
+
+  const isCurrentFolderLeaf = useMemo(() => {
+    if (!activeFolderNode) return true;
+    return !activeFolderNode.subfolders || activeFolderNode.subfolders.length === 0;
+  }, [activeFolderNode]);
+
+  // Sync onlyCensored across tabs and Settings
+  useEffect(() => {
+    const onStorage = () => {
+      try {
+        const current = localStorage.getItem("rv_clip_feed_only_censored") === "true";
+        setOnlyCensored(current);
+      } catch {}
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const handleToggleOnlyCensored = () => {
+    setOnlyCensored((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("rv_clip_feed_only_censored", String(next));
+        window.dispatchEvent(new Event("storage"));
+      } catch {}
+      return next;
+    });
+    setSelectedIds(new Set());
+  };
+
+  // ─── Debounced Search ──────────────────────────────────────────────────────
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // ─── Selection State ───────────────────────────────────────────────────────
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
+
+  // ─── Modals State ──────────────────────────────────────────────────────────
+  const [showMoveModal, setShowMoveModal] = useState(false);
+  const [itemsToMove, setItemsToMove] = useState<OrganizerMediaItem[]>([]);
+
+  const [showMoveToProjectModal, setShowMoveToProjectModal] = useState(false);
+  const [itemsToMoveToProject, setItemsToMoveToProject] = useState<OrganizerMediaItem[]>([]);
+
+  const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false);
+  const [folderToDelete, setFolderToDelete] = useState<MediaFolderNode | null>(null);
+
+  const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
+  const [createFolderParent, setCreateFolderParent] = useState<{ path: string } | null>(null);
+  const [newFolderNameInput, setNewFolderNameInput] = useState("");
+
+  const [showRenameModal, setShowRenameModal] = useState(false);
+  const [folderToRename, setFolderToRename] = useState<{ path: string; currentName: string } | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem("rv_clip_feed_favorites");
+      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+
+  const handleToggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  // ─── Load Data ─────────────────────────────────────────────────────────────
+  const loadData = useCallback(async (force = false) => {
+    try {
+      if (force) setIsRefreshing(true);
+      else setIsLoading(true);
+
+      const [foldersRes, mediaRes] = await Promise.all([
+        getMediaFolders(rootPath),
+        scanMedia(rootPath, { force }),
+      ]);
+
+      setFolders(foldersRes.folders || []);
+
+      const items: OrganizerMediaItem[] = (mediaRes.items || []).map((item, idx) => {
+        const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
+        const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+
+        // Compute folder category relative to refvault_media
+        const relDir = item.relativePath.substring(0, item.relativePath.lastIndexOf("/"));
+        const cleanDir = relDir
+          .replace(/^refvault_media\/?/i, "")
+          .replace(/^refVault_Media\/?/i, "");
+
+        return {
+          ...item,
+          id: item.relativePath,
+          filename,
+          title: cleanTitle,
+          folderCategory: cleanDir,
+          mediaUrl: `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`,
+          thumbnailUrl: `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`,
+        };
+      });
+
+      setMediaItems(items);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load media",
+        message: err instanceof Error ? err.message : "An error occurred while loading files.",
+      });
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [rootPath, showToast]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Handle view mode change
+  const handleChangeViewMode = (mode: MediaViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem("rv_organizer_view_mode", mode);
+    } catch {}
+  };
+
+  // ─── Base Visible Items (Strict Privacy: Censored vs Uncensored) ───────────
+  const visibleMediaItems = useMemo(() => {
+    return mediaItems.filter((item) => {
+      const isCensored = isCensoredMediaItem({
+        mediaPath: item.relativePath,
+        tags: item.tags,
+        title: item.title,
+      });
+      if (!censoringEnabled) {
+        return !isCensored;
+      }
+      return onlyCensored ? isCensored : !isCensored;
+    });
+  }, [mediaItems, onlyCensored, censoringEnabled]);
+
+  // ─── Dynamic Folder Tree Counts (matching active censor mode) ───────────────
+  // O(n) approach: build a Map of folderPath → count in one pass over items,
+  // crediting all ancestor paths so parent folder counts include subfolder items.
+  const folderCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of visibleMediaItems) {
+      const folder = item.folderCategory.toLowerCase();
+      if (!folder) continue;
+      // Walk every prefix segment so parent counts include child items
+      const segments = folder.split("/");
+      let prefix = "";
+      for (const seg of segments) {
+        prefix = prefix ? `${prefix}/${seg}` : seg;
+        map.set(prefix, (map.get(prefix) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [visibleMediaItems]);
+
+  const computedFolders = useMemo(() => {
+    const computeCounts = (nodes: MediaFolderNode[]): MediaFolderNode[] =>
+      nodes.map((node) => ({
+        ...node,
+        fileCount: folderCountMap.get(node.path.toLowerCase()) ?? 0,
+        subfolders: node.subfolders ? computeCounts(node.subfolders) : [],
+      }));
+    return computeCounts(folders);
+  }, [folders, folderCountMap]);
+
+  // ─── Filtered Items Calculation ────────────────────────────────────────────
+  const filteredItems = useMemo(() => {
+    return visibleMediaItems.filter((item) => {
+      // 1. Media type filter
+      if (mediaTypeFilter !== "all") {
+        if (mediaTypeFilter === "images" && item.type !== "image") return false;
+        if (mediaTypeFilter === "videos" && item.type !== "video") return false;
+        if (mediaTypeFilter === "gifs" && item.type !== "gif") return false;
+      }
+
+      // 2. Folder / Smart Bucket filter
+      if (activeSmartBucket === "uncategorized") {
+        if (item.folderCategory !== "") return false;
+      } else if (activeSmartBucket === null && activeFolderPath) {
+        const normItemFolder = item.folderCategory.toLowerCase();
+        const normActiveFolder = activeFolderPath.toLowerCase();
+        if (normItemFolder !== normActiveFolder && !normItemFolder.startsWith(normActiveFolder + "/")) {
+          return false;
+        }
+      }
+
+      // 3. Search query
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.toLowerCase();
+        const matchesName = item.filename.toLowerCase().includes(q);
+        const matchesPath = item.relativePath.toLowerCase().includes(q);
+        const matchesTags = item.tags && item.tags.some((t) => t.toLowerCase().includes(q));
+        if (!matchesName && !matchesPath && !matchesTags) return false;
+      }
+
+      return true;
+    }).sort((a, b) => {
+      if (sortBy === "name-asc") return a.filename.localeCompare(b.filename);
+      if (sortBy === "name-desc") return b.filename.localeCompare(a.filename);
+      if (sortBy === "size-desc") return b.sizeBytes - a.sizeBytes;
+      if (sortBy === "size-asc") return a.sizeBytes - b.sizeBytes;
+      return 0;
+    });
+  }, [visibleMediaItems, mediaTypeFilter, activeSmartBucket, activeFolderPath, debouncedSearchQuery, sortBy]);
+
+  // ─── Virtualization Setup ──────────────────────────────────────────────────
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Responsive column count for grid view via ResizeObserver
+  const CARD_MIN_WIDTH = 180; // matches ~grid-cols-2 → grid-cols-7 breakpoints
+  const [columnCount, setColumnCount] = useState(4);
+
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = entry.contentRect.width;
+        setColumnCount(Math.max(2, Math.floor(w / CARD_MIN_WIDTH)));
+      }
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
+  // Grid virtualizer: each virtual row = columnCount items (square media-only cards)
+  const gridRowCount = Math.ceil(filteredItems.length / columnCount);
+  const gridVirtualizer = useVirtualizer({
+    count: gridRowCount,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => {
+      const containerWidth = scrollContainerRef.current?.clientWidth || 1000;
+      const colWidth = (containerWidth - (columnCount - 1) * 12 - 32) / columnCount;
+      return Math.max(120, colWidth + 12);
+    },
+    overscan: 4,
+  });
+
+  // Table virtualizer: each virtual row = 1 item
+  const TABLE_ROW_HEIGHT = 52;
+  const tableVirtualizer = useVirtualizer({
+    count: filteredItems.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => TABLE_ROW_HEIGHT,
+    overscan: 8,
+  });
+
+  // Reset scroll position when filters change
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [activeFolderPath, activeSmartBucket, mediaTypeFilter, debouncedSearchQuery, sortBy]);
+
+  // Total uncategorized count
+  const uncategorizedCount = useMemo(() => {
+    return visibleMediaItems.filter(
+      (i) =>
+        i.folderCategory === "images" ||
+        i.folderCategory === "videos" ||
+        i.folderCategory === "gifs" ||
+        i.folderCategory === ""
+    ).length;
+  }, [visibleMediaItems]);
+
+  // Selected items array
+  const selectedItems = useMemo(() => {
+    return visibleMediaItems.filter((i) => selectedIds.has(i.id));
+  }, [visibleMediaItems, selectedIds]);
+
+  const selectedPaths = useMemo(() => {
+    return selectedItems.map((i) => i.relativePath);
+  }, [selectedItems]);
+
+  // Keep selectedPaths accessible to drag handler without passing as prop to every card
+  const selectedPathsRef = useRef<string[]>([]);
+  selectedPathsRef.current = selectedPaths;
+
+  // ─── Selection Handlers ────────────────────────────────────────────────────
+  const handleToggleSelect = useCallback((item: OrganizerMediaItem, e: React.MouseEvent) => {
+    const itemIndex = filteredItems.findIndex((i) => i.id === item.id);
+
+    if (e.shiftKey && lastSelectedIdx !== null && itemIndex !== -1) {
+      // Range selection
+      const start = Math.min(lastSelectedIdx, itemIndex);
+      const end = Math.max(lastSelectedIdx, itemIndex);
+      const rangeIds = filteredItems.slice(start, end + 1).map((i) => i.id);
+
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        rangeIds.forEach((id) => next.add(id));
+        return next;
+      });
+    } else {
+      // Toggle single item
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(item.id)) next.delete(item.id);
+        else next.add(item.id);
+        return next;
+      });
+      setLastSelectedIdx(itemIndex);
+    }
+  }, [filteredItems, lastSelectedIdx]);
+
+  const handleSelectAll = useCallback(() => {
+    setSelectedIds(new Set(filteredItems.map((i) => i.id)));
+  }, [filteredItems]);
+
+  const handleDeselectAll = useCallback(() => {
+    setSelectedIds(new Set());
+    setLastSelectedIdx(null);
+  }, []);
+
+  // Global Escape key listener to clear active selection
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        selectedIds.size > 0 &&
+        !showMoveModal &&
+        !showMoveToProjectModal &&
+        !showDeleteFolderDialog &&
+        !showCreateFolderModal &&
+        !showRenameModal
+      ) {
+        e.preventDefault();
+        handleDeselectAll();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    selectedIds.size,
+    showMoveModal,
+    showMoveToProjectModal,
+    showDeleteFolderDialog,
+    showCreateFolderModal,
+    showRenameModal,
+    handleDeselectAll,
+  ]);
+
+  // ─── Folder Navigation Handlers ────────────────────────────────────────────
+  const handleSelectFolder = (path: string) => {
+    setActiveFolderPath(path);
+    setActiveSmartBucket(null);
+    setSelectedIds(new Set());
+  };
+
+  const handleSelectSmartBucket = (bucket: SmartBucketFilter) => {
+    setActiveSmartBucket(bucket);
+    setActiveFolderPath(null);
+    setSelectedIds(new Set());
+  };
+
+  // ─── Action Handlers ───────────────────────────────────────────────────────
+  const handleMoveBatch = () => {
+    if (selectedItems.length === 0) return;
+    setItemsToMove(selectedItems);
+    setShowMoveModal(true);
+  };
+
+  const handleMoveSingle = useCallback((item: OrganizerMediaItem) => {
+    setItemsToMove([item]);
+    setShowMoveModal(true);
+  }, []);
+
+  const handleMoveToProjectBatch = () => {
+    if (selectedItems.length === 0) return;
+    setItemsToMoveToProject(selectedItems);
+    setShowMoveToProjectModal(true);
+  };
+
+  const handleMoveToProjectSingle = useCallback((item: OrganizerMediaItem) => {
+    setItemsToMoveToProject([item]);
+    setShowMoveToProjectModal(true);
+  }, []);
+
+  // Stable callback for sending a single item to Blender (avoids inline arrow per card)
+  const handleSendToBlender = useCallback((item: OrganizerMediaItem) => {
+    sendToBlenderWorkspace({
+      rootPath,
+      mediaPath: item.relativePath,
+      title: item.title,
+      mediaType: item.type,
+    });
+  }, [sendToBlenderWorkspace, rootPath]);
+
+  // Stable callback for drag-start — reads selectedPaths from ref, no prop drilling
+  const handleItemDragStart = useCallback((item: OrganizerMediaItem, e: React.DragEvent) => {
+    const currentSelected = selectedPathsRef.current;
+    const isItemSelected = currentSelected.includes(item.relativePath);
+    const pathsToMove = isItemSelected && currentSelected.length > 0 ? currentSelected : [item.relativePath];
+    const payload = JSON.stringify({ mediaPaths: pathsToMove });
+    e.dataTransfer.setData("application/json", payload);
+    e.dataTransfer.setData("application/x-refvault-item", "true");
+    e.dataTransfer.setData("application/x-refvault-media", payload);
+    e.dataTransfer.effectAllowed = "move";
+  }, []);
+
+  // ─── Lightbox Navigation Handlers ──────────────────────────────────────────
+  const previewItem = useMemo<FeedMediaItem | null>(() => {
+    if (previewIndex === null || previewIndex < 0 || previewIndex >= filteredItems.length) {
+      return null;
+    }
+    const item = filteredItems[previewIndex];
+    if (!item) return null;
+    return {
+      id: item.id,
+      title: item.title,
+      mediaType: item.type === "video" ? "video" : item.type === "gif" ? "gif" : "image",
+      mediaPath: item.relativePath,
+      mediaUrl: item.mediaUrl,
+      thumbnailUrl: item.thumbnailUrl,
+      aspectRatio: item.aspectRatio || (item.width && item.height ? item.width / item.height : 1),
+      sizeSpan: "small",
+      tags: item.tags || [],
+    };
+  }, [previewIndex, filteredItems]);
+
+  const handlePreviewItem = useCallback((item: OrganizerMediaItem) => {
+    const idx = filteredItems.findIndex((i) => i.id === item.id);
+    setPreviewIndex(idx !== -1 ? idx : 0);
+  }, [filteredItems]);
+
+  const handlePrevPreviewItem = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    setPreviewIndex((prev) => {
+      if (prev === null || prev <= 0) return filteredItems.length - 1;
+      return prev - 1;
+    });
+  }, [filteredItems.length]);
+
+  const handleNextPreviewItem = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    setPreviewIndex((prev) => {
+      if (prev === null || prev >= filteredItems.length - 1) return 0;
+      return prev + 1;
+    });
+  }, [filteredItems.length]);
+
+  const handleLightboxDelete = useCallback(async (item: FeedMediaItem) => {
+    if (!confirm(`Delete "${item.title}"?`)) return;
+    try {
+      await deleteMedia({ rootPath, mediaRelativePath: item.mediaPath });
+      showToast({
+        type: "success",
+        title: "File Deleted",
+        message: `Deleted "${item.title}".`,
+      });
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+      await loadData(true);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Delete Failed",
+        message: err instanceof Error ? err.message : "Failed to delete file.",
+      });
+    }
+  }, [rootPath, showToast, loadData]);
+
+  const handleCopyPath = useCallback((path: string) => {
+    navigator.clipboard.writeText(path);
+    showToast({
+      type: "info",
+      title: "Path Copied",
+      message: path,
+    });
+  }, [showToast]);
+
+  const handleSelectTagFromLightbox = useCallback((tag: string) => {
+    setSearchQuery(tag);
+    setPreviewIndex(null);
+  }, []);
+
+  const handleConfirmMoveToProject = async (targetProjectPath: string, targetFolder?: string) => {
+    const pathsToMove = itemsToMoveToProject.map((i) => i.relativePath);
+    if (pathsToMove.length === 0) return;
+
+    try {
+      const res = await moveMediaToProject({
+        sourceRootPath: rootPath,
+        targetProjectPath,
+        mediaRelativePaths: pathsToMove,
+        targetFolder,
+      });
+
+      showToast({
+        type: "success",
+        title: "Media Moved to Project",
+        message: `Successfully transferred ${res.movedCount} item${res.movedCount === 1 ? "" : "s"} to destination project.`,
+      });
+
+      setSelectedIds(new Set());
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Project Move Failed",
+        message: err instanceof Error ? err.message : "Failed to move media to project.",
+      });
+    }
+  };
+
+  const handleConfirmMove = async (targetCategory: string) => {
+    const pathsToMove = itemsToMove.map((i) => i.relativePath);
+    if (pathsToMove.length === 0) return;
+
+    try {
+      const res = await batchMoveMedia({
+        rootPath,
+        mediaRelativePaths: pathsToMove,
+        targetCategory,
+      });
+
+      showToast({
+        type: "success",
+        title: "Media Moved",
+        message: `Successfully moved ${res.movedCount} file${res.movedCount === 1 ? "" : "s"}.`,
+      });
+
+      setSelectedIds(new Set());
+      await loadData(true);
+      if (targetCategory) {
+        setActiveFolderPath(targetCategory.replace(/^refvault_media\/?/i, ""));
+        setActiveSmartBucket(null);
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Move Failed",
+        message: err instanceof Error ? err.message : "Failed to move selected items.",
+      });
+    }
+  };
+
+  const handleDropMediaToFolder = async (targetFolderPath: string, paths: string[]) => {
+    try {
+      const res = await batchMoveMedia({
+        rootPath,
+        mediaRelativePaths: paths,
+        targetCategory: targetFolderPath,
+      });
+
+      showToast({
+        type: "success",
+        title: "Files Moved",
+        message: `Moved ${res.movedCount} file${res.movedCount === 1 ? "" : "s"} to "${targetFolderPath}".`,
+      });
+
+      setSelectedIds(new Set());
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Drop Move Failed",
+        message: err instanceof Error ? err.message : "Failed to move dropped files.",
+      });
+    }
+  };
+
+  const handleDeleteBatch = async () => {
+    if (selectedPaths.length === 0) return;
+    if (!confirm(`Are you sure you want to permanently delete ${selectedPaths.length} selected files?`)) {
+      return;
+    }
+
+    try {
+      const res = await batchDeleteMedia({
+        rootPath,
+        mediaRelativePaths: selectedPaths,
+      });
+
+      showToast({
+        type: "success",
+        title: "Files Deleted",
+        message: `Deleted ${res.deletedCount} file${res.deletedCount === 1 ? "" : "s"}.`,
+      });
+
+      setSelectedIds(new Set());
+      await loadData(true);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Delete Failed",
+        message: err instanceof Error ? err.message : "Failed to delete files.",
+      });
+    }
+  };
+
+  const handleDeleteSingle = useCallback(async (item: OrganizerMediaItem) => {
+    if (!confirm(`Delete "${item.filename}"?`)) return;
+    try {
+      await deleteMedia({ rootPath, mediaRelativePath: item.relativePath });
+      showToast({
+        type: "success",
+        title: "File Deleted",
+        message: `Deleted "${item.filename}".`,
+      });
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+      await loadData(true);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Delete Failed",
+        message: err instanceof Error ? err.message : "Failed to delete file.",
+      });
+    }
+  }, [rootPath, showToast, loadData]);
+
+  // ─── Folder CRUD Handlers ──────────────────────────────────────────────────
+  const handleOpenCreateFolder = (parentPath = "") => {
+    setCreateFolderParent({ path: parentPath });
+    setNewFolderNameInput("");
+    setShowCreateFolderModal(true);
+  };
+
+  const handleConfirmCreateFolder = async () => {
+    if (!newFolderNameInput.trim() || !createFolderParent) return;
+    try {
+      const res = await createMediaFolder({
+        rootPath,
+        parentFolder: createFolderParent.path,
+        folderName: newFolderNameInput.trim(),
+      });
+
+      showToast({
+        type: "success",
+        title: "Folder Created",
+        message: `Created folder "${res.folderPath}".`,
+      });
+
+      setShowCreateFolderModal(false);
+      await loadData(true);
+      setActiveFolderPath(res.folderPath);
+      setActiveSmartBucket(null);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to Create Folder",
+        message: err instanceof Error ? err.message : "Folder creation failed.",
+      });
+    }
+  };
+
+  const handleOpenRenameFolder = (folderPath: string, currentName: string) => {
+    setFolderToRename({ path: folderPath, currentName });
+    setRenameInput(currentName);
+    setShowRenameModal(true);
+  };
+
+  const handleConfirmRenameFolder = async () => {
+    if (!folderToRename || !renameInput.trim()) return;
+    try {
+      const res = await renameMediaFolder({
+        rootPath,
+        folderPath: folderToRename.path,
+        newFolderName: renameInput.trim(),
+      });
+
+      showToast({
+        type: "success",
+        title: "Folder Renamed",
+        message: `Renamed to "${res.newFolderPath}".`,
+      });
+
+      setShowRenameModal(false);
+      if (activeFolderPath === folderToRename.path) {
+        setActiveFolderPath(res.newFolderPath);
+      }
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Rename Failed",
+        message: err instanceof Error ? err.message : "Failed to rename folder.",
+      });
+    }
+  };
+
+  const handleOpenDeleteFolder = (folder: MediaFolderNode) => {
+    setFolderToDelete(folder);
+    setShowDeleteFolderDialog(true);
+  };
+
+  const handleConfirmDeleteFolder = async (folderPath: string, mode: "delete_all" | "move_to_parent") => {
+    try {
+      const res = await deleteMediaFolder({
+        rootPath,
+        folderPath,
+        mode,
+      });
+
+      showToast({
+        type: "success",
+        title: "Folder Deleted",
+        message:
+          mode === "move_to_parent"
+            ? `Moved ${res.movedFilesCount} files to parent and removed folder.`
+            : `Deleted folder and ${res.deletedFilesCount} enclosed files.`,
+      });
+
+      if (activeFolderPath === folderPath) {
+        setActiveFolderPath(null);
+        setActiveSmartBucket("all");
+      }
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Delete Folder Failed",
+        message: err instanceof Error ? err.message : "Failed to delete folder.",
+      });
+    }
+  };
+
+  const handleMoveFolderToFolder = async (sourceFolderPath: string, targetFolderPath: string) => {
+    try {
+      const res = await moveMediaFolder({
+        rootPath,
+        sourceFolderPath,
+        targetFolderPath,
+      });
+
+      const folderName = sourceFolderPath.split("/").pop() || "folder";
+      const targetName = targetFolderPath.split("/").pop() || "target";
+
+      showToast({
+        type: "success",
+        title: "Folder Moved",
+        message: `Moved "${folderName}" into "${targetName}" (${res.movedFilesCount} items).`,
+      });
+
+      // Update activeFolderPath if the moved folder (or ancestor) was active
+      if (activeFolderPath) {
+        if (activeFolderPath.toLowerCase() === sourceFolderPath.toLowerCase()) {
+          setActiveFolderPath(res.newFolderPath);
+        } else if (activeFolderPath.toLowerCase().startsWith(sourceFolderPath.toLowerCase() + "/")) {
+          const suffix = activeFolderPath.substring(sourceFolderPath.length);
+          setActiveFolderPath(res.newFolderPath + suffix);
+        }
+      }
+
+      await loadData(true);
+      window.dispatchEvent(new CustomEvent("rv-media-moved"));
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Move Folder Failed",
+        message: err instanceof Error ? err.message : "Failed to move folder.",
+      });
+    }
+  };
+
+  const handleCleanOrphans = async () => {
+    try {
+      const res = await cleanOrphanMedia({ rootPath });
+      showToast({
+        type: "success",
+        title: "Clean Up Complete",
+        message: `Removed ${res.prunedFoldersCount} empty folder${res.prunedFoldersCount === 1 ? "" : "s"} and refreshed metadata.`,
+      });
+      await loadData(true);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Cleanup Failed",
+        message: err instanceof Error ? err.message : "Failed to clean up folders.",
+      });
+    }
+  };
+
+  const handleSaveFolderMeta = async (meta: FolderMetadata) => {
+    if (!activeFolderPath) return;
+    try {
+      const res = await updateFolderMeta({
+        rootPath,
+        folderPath: activeFolderPath,
+        description: meta.description,
+        sources: meta.sources,
+        attributes: meta.attributes,
+        enabledGroups: meta.enabledGroups,
+      });
+
+      setActiveFolderMeta(res.metadata);
+
+      // Optimistically update folder in folder tree
+      const updateNodeMeta = (nodes: MediaFolderNode[]): MediaFolderNode[] =>
+        nodes.map((node) => {
+          if (node.path.toLowerCase() === activeFolderPath.toLowerCase()) {
+            const hasAttrs = meta.attributes && Object.keys(meta.attributes).length > 0;
+            const hasGroups = meta.enabledGroups && meta.enabledGroups.length > 0;
+            return {
+              ...node,
+              hasMetadata: !!meta.description.trim() || meta.sources.length > 0 || !!hasAttrs || !!hasGroups,
+              description: meta.description,
+              sourcesCount: meta.sources.length,
+              attributes: meta.attributes,
+              enabledGroups: meta.enabledGroups,
+            };
+          }
+          return {
+            ...node,
+            subfolders: node.subfolders ? updateNodeMeta(node.subfolders) : [],
+          };
+        });
+
+      setFolders((prev) => updateNodeMeta(prev));
+
+      showToast({
+        type: "success",
+        title: "Folder Details Saved",
+        message: "Folder attributes, description, and source links updated successfully.",
+      });
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to Save Details",
+        message: err instanceof Error ? err.message : "Could not save folder details.",
+      });
+      throw err;
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-6rem)] w-full overflow-hidden text-[var(--text-primary)] font-sans">
+      {/* ── Top Header Toolbar ──────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)] shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <FolderTreeIcon className="h-5 w-5 text-amber-400" />
+            <h1 className="text-xl font-bold tracking-tight">Media Organizer</h1>
+          </div>
+
+          {/* Media Type Tabs */}
+          <div className="flex items-center bg-[var(--surface-2)] p-1 rounded-xl border border-[var(--border-subtle)] text-xs font-mono">
+            {(["all", "images", "videos", "gifs"] as MediaTypeFilter[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  setMediaTypeFilter(t);
+                  setSelectedIds(new Set());
+                }}
+                className={`px-2.5 py-1 rounded-lg capitalize transition-all ${
+                  mediaTypeFilter === t
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {/* Privacy Mode Toggle (Censored vs Uncensored) */}
+          {censoringEnabled && (
+            <button
+              type="button"
+              onClick={handleToggleOnlyCensored}
+              title={
+                onlyCensored
+                  ? "Currently showing censored copies only (*_censored.*). Click to show uncensored originals."
+                  : "Currently showing uncensored originals. Click to show censored copies only."
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-mono transition-all ${
+                onlyCensored
+                  ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
+                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+              }`}
+            >
+              <Shield size={13} className={onlyCensored ? "text-cyan-400" : "text-[var(--text-tertiary)]"} />
+              <span>{onlyCensored ? "Censored Only" : "Uncensored"}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Global Toolbar Actions */}
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => setMediaImportModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs font-bold"
+          >
+            <Upload size={14} />
+            <span>Import Media</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setPinterestModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
+          >
+            <span style={{ color: "#E60023", fontWeight: 800, fontSize: "12px" }}>P</span>
+            <span>Import Pinterest</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => handleOpenCreateFolder("")}
+            className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
+          >
+            <FolderPlus size={14} className="text-amber-400" />
+            <span>New Folder</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Remove empty folders and clean up unused tags"
+            onClick={handleCleanOrphans}
+            className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-amber-300"
+          >
+            <Brush size={13} />
+            <span>Clean Folders</span>
+          </Button>
+
+          <button
+            type="button"
+            title="Refresh from disk"
+            onClick={() => loadData(true)}
+            className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+          >
+            <RefreshCw size={13} className={isRefreshing ? "animate-spin" : ""} />
+          </button>
+        </div>
+      </div>
+
+      {/* ── Main Dual-Pane Workspace ────────────────────────────────────────── */}
+      <div className="flex flex-1 min-h-0 pt-3 gap-4 overflow-hidden">
+        {/* Left Pane: Folder Tree Sidebar */}
+        <div className="w-64 xl:w-72 flex flex-col shrink-0 border-r border-[var(--border-subtle)] pr-3 overflow-hidden">
+          <FolderTree
+            folders={computedFolders}
+            activePath={activeFolderPath}
+            activeSmartBucket={activeSmartBucket}
+            mediaTypeFilter={mediaTypeFilter}
+            uncategorizedCount={uncategorizedCount}
+            totalFileCount={mediaItems.length}
+            onSelectFolder={handleSelectFolder}
+            onSelectSmartBucket={handleSelectSmartBucket}
+            onCreateSubfolder={(parentPath) => handleOpenCreateFolder(parentPath)}
+            onRenameFolder={handleOpenRenameFolder}
+            onDeleteFolder={handleOpenDeleteFolder}
+            onDropMediaToFolder={handleDropMediaToFolder}
+            onMoveFolderToFolder={handleMoveFolderToFolder}
+          />
+        </div>
+
+        {/* Right Pane: Media File Grid / Table */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          {/* Sub-header Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 shrink-0">
+            {/* Active scope title */}
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-semibold text-sm truncate flex items-center gap-1.5 text-[var(--text-primary)]">
+                <Folder size={15} className="text-amber-400 shrink-0" />
+                {activeSmartBucket === "all"
+                  ? "All Media Files"
+                  : activeSmartBucket === "uncategorized"
+                  ? "Uncategorized Media"
+                  : activeFolderPath || "Root Media"}
+              </span>
+              <span className="font-mono text-xs text-[var(--text-tertiary)] bg-[var(--surface-2)] px-2 py-0.5 rounded-full border border-[var(--border-subtle)]">
+                {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+              </span>
+            </div>
+
+            {/* Search, Sort, View Toggle */}
+            <div className="flex items-center gap-2">
+              <div className="relative w-48 xl:w-60">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search in view…"
+                  className="pl-8 py-1 text-xs h-8"
+                />
+              </div>
+
+              {/* Sort Selector */}
+              <div className="relative flex items-center">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="h-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] pl-2 pr-7 py-1 text-xs font-mono text-[var(--text-secondary)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)]"
+                >
+                  <option value="name-asc">Name (A → Z)</option>
+                  <option value="name-desc">Name (Z → A)</option>
+                  <option value="size-desc">Size (Large → Small)</option>
+                  <option value="size-asc">Size (Small → Large)</option>
+                </select>
+              </div>
+
+              {/* View mode toggle */}
+              <div className="flex items-center bg-[var(--surface-2)] p-0.5 rounded-xl border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  title="Grid view"
+                  onClick={() => handleChangeViewMode("grid")}
+                  className={`p-1.5 rounded-lg transition-all ${
+                    viewMode === "grid"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <LayoutGrid size={14} />
+                </button>
+                <button
+                  type="button"
+                  title="Table view"
+                  onClick={() => handleChangeViewMode("table")}
+                  className={`p-1.5 rounded-lg transition-all ${
+                    viewMode === "table"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <List size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Folder Info & Description Banner */}
+          {activeSmartBucket === null && activeFolderPath && (
+            <FolderInfoBanner
+              folderPath={activeFolderPath}
+              folderName={activeFolderPath.split("/").pop() || activeFolderPath}
+              metadata={activeFolderMeta}
+              libraryConfig={libraryConfig}
+              onEdit={() => setIsFolderMetaModalOpen(true)}
+            />
+          )}
+
+          {/* Media Items Scroll Area */}
+          <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
+            {isLoading ? (
+              <div
+                className="grid gap-3 p-1"
+                style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+              >
+                {Array.from({ length: columnCount * 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rv-skeleton-card rounded-xl aspect-square"
+                    style={{ animationDelay: `${i * 80}ms` }}
+                  />
+                ))}
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.3, ease: "easeOut" }}
+              >
+                <EmptyState
+                  title="No media in this folder"
+                  description={
+                    activeSmartBucket === "uncategorized"
+                      ? "Great job! All loose media files are organized into subfolders."
+                      : searchQuery
+                      ? "No files match your search query."
+                      : "Drag media items from another folder or upload files here."
+                  }
+                  action={
+                    searchQuery ? (
+                      <Button size="sm" variant="secondary" onClick={() => setSearchQuery("")}>
+                        Clear Search
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </motion.div>
+            ) : (
+              <AnimatePresence mode="wait" initial={false}>
+                {viewMode === "grid" ? (
+                  <motion.div
+                    key="grid"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    style={{
+                      height: `${gridVirtualizer.getTotalSize()}px`,
+                      width: "100%",
+                      position: "relative",
+                    }}
+                  >
+                    {gridVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const startIdx = virtualRow.index * columnCount;
+                      const rowItems = filteredItems.slice(startIdx, startIdx + columnCount);
+
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            height: `${virtualRow.size}px`,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <div
+                            className="grid gap-3"
+                            style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+                          >
+                            {rowItems.map((item, colIdx) => (
+                              <MediaCard
+                                key={item.id}
+                                item={item}
+                                isSelected={selectedIds.has(item.id)}
+                                staggerIndex={virtualRow.index * columnCount + colIdx}
+                                isPriority={virtualRow.index === 0}
+                                onToggleSelect={handleToggleSelect}
+                                onClickItem={handlePreviewItem}
+                                onMoveSingle={handleMoveSingle}
+                                onMoveToProjectSingle={handleMoveToProjectSingle}
+                                onDeleteSingle={handleDeleteSingle}
+                                onSendToBlender={handleSendToBlender}
+                                onDragStart={handleItemDragStart}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {filteredItems.length > 0 && (
+                      <div
+                        className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
+                        style={{
+                          position: "absolute",
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          paddingTop: "1.5rem",
+                          paddingBottom: "6rem",
+                        }}
+                      >
+                        {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="table"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    style={{
+                      height: `${tableVirtualizer.getTotalSize()}px`,
+                      width: "100%",
+                      position: "relative",
+                    }}
+                  >
+                    {tableVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const item = filteredItems[virtualRow.index];
+                      if (!item) return null;
+
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            height: `${virtualRow.size}px`,
+                            transform: `translateY(${virtualRow.start}px)`,
+                            paddingBottom: "6px",
+                          }}
+                        >
+                          <MediaRow
+                            item={item}
+                            isSelected={selectedIds.has(item.id)}
+                            staggerIndex={virtualRow.index}
+                            isPriority={virtualRow.index < 8}
+                            onToggleSelect={handleToggleSelect}
+                            onClickItem={handlePreviewItem}
+                            onMoveSingle={handleMoveSingle}
+                            onMoveToProjectSingle={handleMoveToProjectSingle}
+                            onDeleteSingle={handleDeleteSingle}
+                            onSendToBlender={handleSendToBlender}
+                            onDragStart={handleItemDragStart}
+                          />
+                        </div>
+                      );
+                    })}
+                    {filteredItems.length > 0 && (
+                      <div
+                        className="text-center font-mono text-[10px] text-[var(--text-tertiary)]"
+                        style={{
+                          position: "absolute",
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          paddingTop: "1.5rem",
+                          paddingBottom: "6rem",
+                        }}
+                      >
+                        {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Floating Batch Action Bar ────────────────────────────────────────── */}
+      <BatchActionBar
+        selectedCount={selectedIds.size}
+        totalCount={filteredItems.length}
+        onMoveClick={handleMoveBatch}
+        onMoveToProjectClick={handleMoveToProjectBatch}
+        onDeleteClick={handleDeleteBatch}
+        onSendToBlenderClick={() => {
+          const selectedItems = mediaItems.filter((i) => selectedIds.has(i.id));
+          if (selectedItems.length === 0) return;
+          sendMultipleToBlender(
+            selectedItems.map((i) => ({
+              rootPath,
+              mediaPath: i.relativePath,
+              title: i.title,
+              mediaType: i.type,
+            }))
+          );
+        }}
+        onSelectAll={handleSelectAll}
+        onDeselectAll={handleDeselectAll}
+        isAllSelected={selectedIds.size === filteredItems.length && filteredItems.length > 0}
+      />
+
+      {/* ── Move To Folder Modal ─────────────────────────────────────────────── */}
+      <MoveToFolderModal
+        isOpen={showMoveModal}
+        onClose={() => setShowMoveModal(false)}
+        folders={folders}
+        selectedCount={itemsToMove.length}
+        onConfirmMove={handleConfirmMove}
+      />
+
+      {/* ── Move To Project Modal ────────────────────────────────────────────── */}
+      <MoveToProjectModal
+        isOpen={showMoveToProjectModal}
+        onClose={() => setShowMoveToProjectModal(false)}
+        currentRootPath={rootPath}
+        selectedCount={itemsToMoveToProject.length}
+        onConfirmMove={handleConfirmMoveToProject}
+      />
+
+      {/* ── Delete Folder Dialog ─────────────────────────────────────────────── */}
+      <DeleteFolderDialog
+        isOpen={showDeleteFolderDialog}
+        onClose={() => setShowDeleteFolderDialog(false)}
+        folder={folderToDelete}
+        onConfirmDelete={handleConfirmDeleteFolder}
+      />
+
+      {/* ── Create Folder Modal ──────────────────────────────────────────────── */}
+      <Dialog
+        open={showCreateFolderModal}
+        onClose={() => setShowCreateFolderModal(false)}
+        title={createFolderParent?.path ? `New Subfolder in "${createFolderParent.path}"` : "Create New Media Folder"}
+        maxWidth="440px"
+      >
+        <div className="flex flex-col space-y-3 py-2">
+          <p className="text-xs text-[var(--text-secondary)]">Enter a name for the organizational category.</p>
+          <Input
+            value={newFolderNameInput}
+            onChange={(e) => setNewFolderNameInput(e.target.value)}
+            placeholder="e.g. anatomy_studies"
+            autoFocus
+            className="text-xs"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleConfirmCreateFolder();
+            }}
+          />
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setShowCreateFolderModal(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleConfirmCreateFolder}
+              disabled={!newFolderNameInput.trim()}
+            >
+              Create Folder
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* ── Rename Folder Modal ──────────────────────────────────────────────── */}
+      <Dialog
+        open={showRenameModal}
+        onClose={() => setShowRenameModal(false)}
+        title={`Rename Folder "${folderToRename?.currentName}"`}
+        maxWidth="440px"
+      >
+        <div className="flex flex-col space-y-3 py-2">
+          <p className="text-xs text-[var(--text-secondary)]">Enter a new folder name.</p>
+          <Input
+            value={renameInput}
+            onChange={(e) => setRenameInput(e.target.value)}
+            placeholder="New folder name"
+            autoFocus
+            className="text-xs"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleConfirmRenameFolder();
+            }}
+          />
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setShowRenameModal(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleConfirmRenameFolder}
+              disabled={!renameInput.trim() || renameInput.trim() === folderToRename?.currentName}
+            >
+              Rename
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* ── Lightbox Preview ─────────────────────────────────────────────────── */}
+      {previewItem && previewIndex !== null && (
+        <MediaLightbox
+          item={previewItem}
+          itemIndex={previewIndex}
+          totalItems={filteredItems.length}
+          isFavorite={favorites.has(previewItem.id)}
+          playbackRate={playbackRate}
+          rootPath={rootPath}
+          onClose={() => setPreviewIndex(null)}
+          onPrev={handlePrevPreviewItem}
+          onNext={handleNextPreviewItem}
+          onToggleFavorite={handleToggleFavorite}
+          onCopyPath={handleCopyPath}
+          onOpenPalette={(item) => setPaletteModalItem(item)}
+          onDeleteRequest={handleLightboxDelete}
+          onSelectTag={handleSelectTagFromLightbox}
+          onSetPlaybackRate={setPlaybackRate}
+        />
+      )}
+
+      {/* ── Palette Viewer Modal ────────────────────────────────────────────── */}
+      {paletteModalItem && (
+        <PaletteViewerModal
+          imageSrc={
+            paletteModalItem.mediaType === "image" || paletteModalItem.mediaType === "gif"
+              ? paletteModalItem.mediaUrl
+              : paletteModalItem.thumbnailUrl
+          }
+          imageTitle={paletteModalItem.title}
+          onClose={() => setPaletteModalItem(null)}
+          onDeleteMedia={() => handleLightboxDelete(paletteModalItem)}
+        />
+      )}
+
+      {/* ── Pinterest Board Import Modal ────────────────────────────────────── */}
+      <PinterestImportModal
+        open={pinterestModalOpen}
+        onClose={() => setPinterestModalOpen(false)}
+        rootPath={rootPath}
+        onSuccess={() => {
+          loadData(true);
+        }}
+      />
+
+      {/* ── Direct Media Asset Import Modal ─────────────────────────────────── */}
+      {mediaImportModalOpen && (
+        <Dialog
+          open={mediaImportModalOpen}
+          onClose={() => setMediaImportModalOpen(false)}
+          title="Import Media to Vault"
+          maxWidth="950px"
+        >
+          <Suspense fallback={<div className="p-8 text-center text-xs font-mono text-[var(--text-tertiary)]">Loading import modal...</div>}>
+            <VideoImport
+              rootPath={rootPath}
+              libraryConfig={resolvedConfig}
+              initialImportType="media"
+              initialTargetFolder={activeSmartBucket === null && activeFolderPath ? activeFolderPath : ""}
+              onImportSuccess={() => {
+                setMediaImportModalOpen(false);
+                loadData(true);
+              }}
+              onBack={() => setMediaImportModalOpen(false)}
+            />
+          </Suspense>
+        </Dialog>
+      )}
+
+      {/* ── Folder Attributes, Notes & Sources Modal ──────────────────────── */}
+      {activeFolderPath && (
+        <FolderMetaModal
+          isOpen={isFolderMetaModalOpen}
+          onClose={() => setIsFolderMetaModalOpen(false)}
+          folderPath={activeFolderPath}
+          folderName={activeFolderPath.split("/").pop() || activeFolderPath}
+          isLeaf={isCurrentFolderLeaf}
+          libraryConfig={resolvedConfig}
+          initialMetadata={activeFolderMeta}
+          onSave={handleSaveFolderMeta}
+        />
+      )}
+    </div>
+  );
+}

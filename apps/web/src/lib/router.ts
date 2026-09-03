@@ -4,8 +4,11 @@ import { useCallback, useMemo } from "react";
 export type Route =
   | { view: "SELECT_LIBRARY" }
   | { view: "BROWSE_LIBRARY" }
+  | { view: "ORGANIZE_MEDIA" }
   | { view: "BROWSE_TAGS" }
   | { view: "CLIP_FEED" }
+  | { view: "CANVAS"; boardId?: string }
+  | { view: "GESTURE_DRAWING"; tag?: string; boardId?: string; mode?: string }
   | { view: "VIEW_VIDEO"; path: string }
   | { view: "IMPORT_VIDEO" }
   | { view: "STATS" }
@@ -13,10 +16,22 @@ export type Route =
 
 export function routeToPath(route: Route): string {
   switch (route.view) {
+    case "ORGANIZE_MEDIA":
+      return "/organize";
     case "BROWSE_TAGS":
       return "/tags";
     case "CLIP_FEED":
       return "/feed";
+    case "CANVAS":
+      return route.boardId ? `/canvas?board=${encodeURIComponent(route.boardId)}` : "/canvas";
+    case "GESTURE_DRAWING": {
+      const params = new URLSearchParams();
+      if (route.tag) params.set("tag", route.tag);
+      if (route.boardId) params.set("board", route.boardId);
+      if (route.mode) params.set("mode", route.mode);
+      const q = params.toString();
+      return q ? `/practice?${q}` : "/practice";
+    }
     case "IMPORT_VIDEO":
       return "/import";
     case "STATS":
@@ -59,8 +74,19 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
 
   const route = useMemo<Route>(() => {
     const path = location.pathname;
+    if (path === "/organize") return { view: "ORGANIZE_MEDIA" };
     if (path === "/tags") return { view: "BROWSE_TAGS" };
     if (path === "/media" || path === "/feed") return { view: "CLIP_FEED" };
+    if (path === "/canvas") {
+      const boardId = searchParams.get("board") || undefined;
+      return { view: "CANVAS", boardId };
+    }
+    if (path === "/practice" || path === "/gesture") {
+      const tag = searchParams.get("tag") || undefined;
+      const boardId = searchParams.get("board") || undefined;
+      const mode = searchParams.get("mode") || undefined;
+      return { view: "GESTURE_DRAWING", tag, boardId, mode };
+    }
     if (path === "/import") return { view: "IMPORT_VIDEO" };
     if (path === "/stats") return { view: "STATS" };
     if (path === "/settings") return { view: "SETTINGS" };

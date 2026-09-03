@@ -36,7 +36,7 @@ export function LibraryRootForm({
       setError(
         cause instanceof ApiError
           ? cause.message
-          : "Reference Vault could not validate this folder.",
+          : "Spool could not validate this folder.",
       );
     } finally {
       setIsSubmitting(false);

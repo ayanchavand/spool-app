@@ -1,4 +1,6 @@
 import { useState, useEffect, lazy, Suspense, useMemo, useCallback } from "react";
+import { motion } from "framer-motion";
+import { motionPhysics } from "./lib/motionTokens";
 
 import type {
   ScanLibraryResponse,
@@ -646,17 +648,21 @@ function AppContent() {
           const active = isMobileTabActive(activeRoute.view, item.view);
 
           return (
-            <button
+            <motion.button
               key={item.label}
               type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={motionPhysics.snappy}
               disabled={isDisabled}
               onClick={() => navigate({ view: item.view })}
               className={`rv-mobile-tab ${active ? "rv-mobile-tab-active" : ""}`}
               aria-current={active ? "page" : undefined}
             >
-              {/* Active indicator line */}
+              {/* Active indicator line with shared layout glide */}
               {active && (
-                <span
+                <motion.span
+                  layoutId="mobileActiveTabIndicator"
+                  transition={motionPhysics.snappy}
                   aria-hidden="true"
                   style={{
                     position: "absolute",
@@ -673,7 +679,7 @@ function AppContent() {
               <span style={{ fontSize: "10px", fontWeight: active ? 600 : 400 }}>
                 {item.label}
               </span>
-            </button>
+            </motion.button>
           );
         })}
       </nav>

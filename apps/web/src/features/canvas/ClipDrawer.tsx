@@ -197,6 +197,9 @@ export interface ClipDrawerProps {
   videos: ScannedVideo[];
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  isOpen?: boolean;
+  onClose?: () => void;
+  hideDockPill?: boolean;
 }
 
 export interface DragMediaPayload {
@@ -225,10 +228,14 @@ export function ClipDrawer({
   libraryRoot,
   mediaItems,
   videos,
+  isOpen: propIsOpen,
+  onClose: propOnClose,
+  hideDockPill = false,
 }: ClipDrawerProps) {
   const prefersReducedMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
   const [isFullGridOpen, setIsFullGridOpen] = useState(false);
+  const isDrawerOpen = propIsOpen !== undefined ? (propIsOpen || isHovered || isFullGridOpen) : (isHovered || isFullGridOpen);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<"all" | "image" | "gif" | "video">("all");
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
@@ -322,6 +329,7 @@ export function ClipDrawer({
     }
     hoverTimeoutRef.current = setTimeout(() => {
       setIsHovered(false);
+      propOnClose?.();
     }, 350); // Generous 350ms grace period to eliminate mouse-slip jitter
   };
 
@@ -642,26 +650,30 @@ export function ClipDrawer({
     <>
       {/* ── Overlay Bottom Dock (Hover-Based, Zero Canvas Layout Shifts) ── */}
       <div
-        className="rv-clip-drawer-root fixed inset-x-0 bottom-0 pointer-events-none z-30 flex flex-col items-center justify-end pb-2.5 px-4"
+        className={`rv-clip-drawer-root fixed inset-x-0 bottom-0 pointer-events-none z-30 flex flex-col items-center justify-end pb-2.5 px-4 ${
+          hideDockPill && !isDrawerOpen ? "hidden" : ""
+        }`}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
       >
         <div className="pointer-events-auto flex flex-col items-center w-full max-w-6xl">
-          {!isHovered && !isFullGridOpen ? (
-            /* Collapsed Dock Pill with Apple Spring Morph */
-            <motion.div
-              key="dock-pill"
-              layoutId="rv-media-wall-panel"
-              transition={appleSpring}
-              className="rv-drawer-dock-pill flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors origin-bottom"
-              onClick={() => setIsHovered(true)}
-            >
-              <Sparkles size={13} className="text-[var(--accent)] animate-pulse" />
-              <span className="text-xs font-medium text-[var(--text-primary)]">Reference Media Wall</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--surface-4)] text-[var(--text-tertiary)] font-mono border border-[var(--border-subtle)]">
-                {filteredItems.length}
-              </span>
-            </motion.div>
+          {!isDrawerOpen ? (
+            hideDockPill ? null : (
+              /* Collapsed Dock Pill with Apple Spring Morph */
+              <motion.div
+                key="dock-pill"
+                layoutId="rv-media-wall-panel"
+                transition={appleSpring}
+                className="rv-drawer-dock-pill flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors origin-bottom"
+                onClick={() => setIsHovered(true)}
+              >
+                <Sparkles size={13} className="text-[var(--accent)] animate-pulse" />
+                <span className="text-xs font-medium text-[var(--text-primary)]">Reference Media Wall</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--surface-4)] text-[var(--text-tertiary)] font-mono border border-[var(--border-subtle)]">
+                  {filteredItems.length}
+                </span>
+              </motion.div>
+            )
           ) : !isFullGridOpen ? (
             /* Hover-Expanded Drawer Strip with Shared Layout Morph */
             <motion.div
@@ -760,7 +772,11 @@ export function ClipDrawer({
                   {/* Close / Collapse Button */}
                   <button
                     type="button"
-                    onClick={() => setIsHovered(false)}
+                    onClick={() => {
+                      setIsHovered(false);
+                      setIsFullGridOpen(false);
+                      propOnClose?.();
+                    }}
                     className="p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors ml-0.5 cursor-pointer"
                     title="Collapse drawer (Esc)"
                   >

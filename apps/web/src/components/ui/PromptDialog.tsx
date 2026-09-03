@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
+import { modalOverlayVariants, modalContentVariants } from "../../lib/motionTokens";
 
 interface PromptDialogProps {
   open: boolean;
@@ -64,10 +65,10 @@ export function PromptDialog({
             background: "rgba(0, 0, 0, 0.72)",
             backdropFilter: "blur(4px)",
           }}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          variants={modalOverlayVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) onCancel();
           }}
@@ -82,10 +83,10 @@ export function PromptDialog({
               maxWidth: "380px",
               boxShadow: "0 24px 64px rgba(0,0,0,0.8)",
             }}
-            initial={{ opacity: 0, scale: 0.9, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 4 }}
-            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            variants={modalContentVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
               <h3

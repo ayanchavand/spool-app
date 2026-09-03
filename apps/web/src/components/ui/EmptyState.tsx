@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
+import { emptyStateVariants, emptyStateItemVariants } from "../../lib/motionTokens";
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -60,23 +62,28 @@ export function EmptyState({
   );
 
   return (
-    <div
+    <motion.div
       role="status"
       aria-label={title}
+      variants={emptyStateVariants}
+      initial="hidden"
+      animate="visible"
       className={`rv-empty-state ${className}`}
     >
       <div className="rv-empty-state-halo" aria-hidden="true" />
-      {illustration ? (
-        <div className="rv-empty-state-illustration-container">{illustration}</div>
-      ) : icon ? (
-        <div className="rv-empty-state-icon-container">
-          <div className="rv-empty-state-icon">{icon}</div>
-        </div>
-      ) : (
-        <div className="rv-empty-state-illustration-container">{defaultIllustration}</div>
-      )}
+      <motion.div variants={emptyStateItemVariants}>
+        {illustration ? (
+          <div className="rv-empty-state-illustration-container">{illustration}</div>
+        ) : icon ? (
+          <div className="rv-empty-state-icon-container">
+            <div className="rv-empty-state-icon">{icon}</div>
+          </div>
+        ) : (
+          <div className="rv-empty-state-illustration-container">{defaultIllustration}</div>
+        )}
+      </motion.div>
 
-      <div className="rv-empty-state-content">
+      <motion.div variants={emptyStateItemVariants} className="rv-empty-state-content">
         <h3 className="rv-empty-state-title">{title}</h3>
         {description && <p className="rv-empty-state-description">{description}</p>}
         {showInspiration && (
@@ -85,18 +92,22 @@ export function EmptyState({
             <span>"{INSPIRATIONAL_QUOTES[quoteIndex]}"</span>
           </p>
         )}
-      </div>
+      </motion.div>
 
       {suggestions && suggestions.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-2 mt-2 max-w-md">
+        <motion.div variants={emptyStateItemVariants} className="flex flex-wrap items-center justify-center gap-2 mt-2 max-w-md">
           {suggestions.map((item, idx) => (
             <span key={idx} className="rv-tag text-[var(--text-caption)] opacity-80">
               {item}
             </span>
           ))}
-        </div>
+        </motion.div>
       )}
-      {action && <div className="rv-empty-state-action">{action}</div>}
-    </div>
+      {action && (
+        <motion.div variants={emptyStateItemVariants} className="rv-empty-state-action">
+          {action}
+        </motion.div>
+      )}
+    </motion.div>
   );
 }

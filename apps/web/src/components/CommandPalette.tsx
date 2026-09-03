@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Film,
   Library,
@@ -20,6 +21,7 @@ import {
   DownloadCloud,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
+import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../lib/motionTokens";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -236,8 +238,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     [filtered, activeIndex, onClose, executeCommand]
   );
 
-  if (!open) return null;
-
   // Group items preserving order
   const groupOrder: string[] = [];
   const groups = new Map<string, CommandItem[]>();
@@ -252,133 +252,146 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   let flatIndex = 0;
 
   return createPortal(
-    <>
-      {/* Backdrop */}
-      <div className="rv-command-backdrop" onClick={onClose} />
-
-      {/* Container */}
-      <div
-        className="rv-command-container shadow-2xl"
-        onKeyDown={handleKeyDown}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command Palette"
-      >
-        {/* Search input header */}
-        <div className="flex items-center gap-3 px-5 py-1 border-b border-[var(--border-default)] bg-[var(--surface-2)]">
-          <Search className="w-5 h-5 text-[var(--accent-amber)] shrink-0 animate-pulse" />
-          <input
-            ref={inputRef}
-            type="text"
-            className="rv-command-input font-medium text-lg"
-            placeholder="Type a command or search workspace..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-xs px-2 py-0.5 rounded bg-[var(--surface-4)] border border-[var(--border-default)] text-[var(--text-tertiary)]">
-            ESC
-          </kbd>
-        </div>
-
-        {/* Results */}
-        <div className="rv-command-list p-2 max-h-[380px] overflow-y-auto">
-          {filtered.length === 0 && (
-            <div className="py-12 text-center text-[var(--text-ghost)] text-sm font-mono flex flex-col items-center gap-2">
-              <Search className="w-8 h-8 opacity-40 text-[var(--accent-amber)]" />
-              <span>No matching commands found</span>
-            </div>
-          )}
-          {groupOrder.map((group) => {
-            const groupItems = groups.get(group) || [];
-            const isRecentGroup = group === "Recent";
-
-            return (
-              <div key={group} className="mb-2">
-                <div className="rv-command-group-label flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono text-[var(--text-ghost)] uppercase tracking-wider">
-                  {isRecentGroup ? (
-                    <Clock size={11} className="text-[var(--accent-amber)]" />
-                  ) : (
-                    <Command size={11} className="text-[var(--accent-violet)]" />
-                  )}
-                  <span>{group}</span>
-                </div>
-                {groupItems.map((item) => {
-                  const idx = flatIndex++;
-                  const isActive = idx === activeIndex;
-                  return (
-                    <button
-                      key={`${group}-${item.id}-${idx}`}
-                      type="button"
-                      className={`rv-command-item relative group flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-left transition-all ${
-                        isActive ? "rv-command-item-active" : ""
-                      }`}
-                      onClick={() => executeCommand(item)}
-                      onMouseEnter={() => setActiveIndex(idx)}
-                      style={{
-                        width: "100%",
-                        border: "none",
-                        background: isActive
-                          ? `linear-gradient(90deg, color-mix(in srgb, ${item.accentVar} 15%, transparent), transparent)`
-                          : undefined,
-                      }}
-                    >
-                      {isActive && (
-                        <span
-                          className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
-                          style={{
-                            backgroundColor: item.accentVar,
-                            boxShadow: `0 0 8px ${item.accentVar}`,
-                          }}
-                        />
-                      )}
-                      <item.icon
-                        className="rv-command-item-icon w-4 h-4 transition-transform group-hover:scale-110"
-                        style={{
-                          color: isActive ? item.accentVar : "var(--text-secondary)",
-                        }}
-                      />
-                      <span
-                        className="font-medium text-sm flex-1"
-                        style={{
-                          color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
-                        }}
-                      >
-                        {item.label}
-                      </span>
-                      {item.shortcut && (
-                        <span className="rv-command-shortcut font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">
-                          {item.shortcut}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Command palette footer shortcut legend */}
-        <div className="flex items-center justify-between px-4 py-2 bg-[var(--surface-1)] border-t border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-ghost)]">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↑</kbd>
-              <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↓</kbd>
-              <span>Navigate</span>
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] flex items-center gap-0.5">
-                <CornerDownLeft size={10} />
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="command-backdrop"
+          className="rv-command-backdrop"
+          variants={modalOverlayVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={onClose}
+        >
+          {/* Container */}
+          <motion.div
+            className="rv-command-container shadow-2xl"
+            variants={modalContentVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={handleKeyDown}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command Palette"
+          >
+            {/* Search input header */}
+            <div className="flex items-center gap-3 px-5 py-1 border-b border-[var(--border-default)] bg-[var(--surface-2)]">
+              <Search className="w-5 h-5 text-[var(--accent-amber)] shrink-0 animate-pulse" />
+              <input
+                ref={inputRef}
+                type="text"
+                className="rv-command-input font-medium text-lg"
+                placeholder="Type a command or search workspace..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-xs px-2 py-0.5 rounded bg-[var(--surface-4)] border border-[var(--border-default)] text-[var(--text-tertiary)]">
+                ESC
               </kbd>
-              <span>Select</span>
-            </span>
-          </div>
-          <span className="text-[var(--accent-amber)] font-medium">Spool</span>
-        </div>
-      </div>
-    </>,
+            </div>
+
+            {/* Results */}
+            <div className="rv-command-list p-2 max-h-[380px] overflow-y-auto">
+              {filtered.length === 0 && (
+                <div className="py-12 text-center text-[var(--text-ghost)] text-sm font-mono flex flex-col items-center gap-2">
+                  <Search className="w-8 h-8 opacity-40 text-[var(--accent-amber)]" />
+                  <span>No matching commands found</span>
+                </div>
+              )}
+              {groupOrder.map((group) => {
+                const groupItems = groups.get(group) || [];
+                const isRecentGroup = group === "Recent";
+
+                return (
+                  <div key={group} className="mb-2">
+                    <div className="rv-command-group-label flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono text-[var(--text-ghost)] uppercase tracking-wider">
+                      {isRecentGroup ? (
+                        <Clock size={11} className="text-[var(--accent-amber)]" />
+                      ) : (
+                        <Command size={11} className="text-[var(--accent-violet)]" />
+                      )}
+                      <span>{group}</span>
+                    </div>
+                    {groupItems.map((item) => {
+                      const idx = flatIndex++;
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={`${group}-${item.id}-${idx}`}
+                          type="button"
+                          className="rv-command-item relative group flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-left transition-colors"
+                          onClick={() => executeCommand(item)}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          style={{
+                            width: "100%",
+                            border: "none",
+                            background: "transparent",
+                          }}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="commandActiveHighlight"
+                              transition={motionPhysics.snappy}
+                              className="absolute inset-0 rounded-lg pointer-events-none"
+                              style={{
+                                background: `linear-gradient(90deg, color-mix(in srgb, ${item.accentVar} 18%, transparent), transparent)`,
+                                borderLeft: `3px solid ${item.accentVar}`,
+                                boxShadow: `inset 0 0 12px color-mix(in srgb, ${item.accentVar} 10%, transparent)`,
+                              }}
+                            />
+                          )}
+                          <item.icon
+                            className="rv-command-item-icon relative z-10 w-4 h-4 transition-transform group-hover:scale-110"
+                            style={{
+                              color: isActive ? item.accentVar : "var(--text-secondary)",
+                            }}
+                          />
+                          <span
+                            className="relative z-10 font-medium text-sm flex-1"
+                            style={{
+                              color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
+                            }}
+                          >
+                            {item.label}
+                          </span>
+                          {item.shortcut && (
+                            <span className="relative z-10 rv-command-shortcut font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">
+                              {item.shortcut}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Command palette footer shortcut legend */}
+            <div className="flex items-center justify-between px-4 py-2 bg-[var(--surface-1)] border-t border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-ghost)]">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1">
+                  <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↑</kbd>
+                  <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↓</kbd>
+                  <span>Navigate</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] flex items-center gap-0.5">
+                    <CornerDownLeft size={10} />
+                  </kbd>
+                  <span>Select</span>
+                </span>
+              </div>
+              <span className="text-[var(--accent-amber)] font-medium">Spool</span>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 }

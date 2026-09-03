@@ -1,7 +1,8 @@
 import { FolderInput, Trash2, CheckSquare, Square, X, ArrowRightLeft } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
-import { motion, AnimatePresence, type Transition } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
+import { motionPhysics } from "../../lib/motionTokens";
 
 interface BatchActionBarProps {
   selectedCount: number;
@@ -14,20 +15,6 @@ interface BatchActionBarProps {
   onDeselectAll: () => void;
   isAllSelected: boolean;
 }
-
-const appleSpring: Transition = {
-  type: "spring",
-  stiffness: 380,
-  damping: 24,
-  mass: 0.85,
-};
-
-const appleExitSpring: Transition = {
-  type: "spring",
-  stiffness: 440,
-  damping: 26,
-  mass: 0.8,
-};
 
 export function BatchActionBar({
   selectedCount,
@@ -53,14 +40,14 @@ export function BatchActionBar({
             scale: 0.75,
             y: 32,
             filter: "blur(8px)",
-            transition: appleExitSpring,
+            transition: motionPhysics.snappy,
           }}
-          transition={appleSpring}
+          transition={motionPhysics.fluid}
           className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 origin-bottom pointer-events-auto"
         >
           <motion.div
             layout
-            transition={appleSpring}
+            transition={motionPhysics.fluid}
             className="flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface-1)]/95 backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] ring-1 ring-white/10"
           >
             {/* Count pill with dynamic spring number pop */}
@@ -73,7 +60,7 @@ export function BatchActionBar({
                     initial={{ opacity: 0, y: -8, scale: 1.3 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 8, scale: 0.8 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                    transition={motionPhysics.bouncy}
                     className="text-[var(--accent)] font-bold inline-block"
                   >
                     {selectedCount}
@@ -86,7 +73,7 @@ export function BatchActionBar({
             {/* Action buttons with spring micro-interactions */}
             <motion.div layout className="flex items-center gap-2">
               {onSendToBlenderClick && (
-                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={appleSpring}>
+                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={motionPhysics.snappy}>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -99,7 +86,7 @@ export function BatchActionBar({
                 </motion.div>
               )}
 
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={appleSpring}>
+              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={motionPhysics.snappy}>
                 <Button
                   size="sm"
                   variant="secondary"
@@ -112,7 +99,7 @@ export function BatchActionBar({
               </motion.div>
 
               {onMoveToProjectClick && (
-                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={appleSpring}>
+                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={motionPhysics.snappy}>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -125,7 +112,7 @@ export function BatchActionBar({
                 </motion.div>
               )}
 
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={appleSpring}>
+              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={motionPhysics.snappy}>
                 <Button
                   size="sm"
                   variant="danger"
@@ -137,7 +124,7 @@ export function BatchActionBar({
                 </Button>
               </motion.div>
 
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={appleSpring}>
+              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} transition={motionPhysics.snappy}>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -154,7 +141,7 @@ export function BatchActionBar({
             <motion.button
               whileHover={{ scale: 1.1 }}
               whileTap={{ scale: 0.9 }}
-              transition={appleSpring}
+              transition={motionPhysics.snappy}
               type="button"
               onClick={onDeselectAll}
               title="Clear selection (Esc)"

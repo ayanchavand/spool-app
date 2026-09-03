@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { motion } from "framer-motion";
 import {
   Film,
   Sparkles,
@@ -16,6 +17,7 @@ import { type Route, useVaultNavigate } from "../../lib/router";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
 import { ThemeSelector } from "../ui/ThemeSelector";
 import { SpoolIcon } from "../ui/SpoolIcon";
+import { motionPhysics } from "../../lib/motionTokens";
 
 export interface SidebarProps {
   activeRoute: Route;
@@ -133,8 +135,10 @@ function NavButton({
   onClick: () => void;
 }) {
   return (
-    <button
+    <motion.button
       type="button"
+      whileTap={{ scale: 0.98 }}
+      transition={motionPhysics.snappy}
       disabled={disabled}
       onClick={onClick}
       className={`rv-sidebar-item ${active ? "rv-sidebar-item-active" : ""}`}
@@ -142,8 +146,15 @@ function NavButton({
       aria-current={active ? "page" : undefined}
       aria-label={item.label}
     >
-      {/* Active Indicator Accent Pill */}
-      {active && <span className="rv-sidebar-active-pill" aria-hidden="true" />}
+      {/* Active Indicator Accent Pill with shared layout animation */}
+      {active && (
+        <motion.span
+          layoutId="sidebarActivePill"
+          transition={motionPhysics.snappy}
+          className="rv-sidebar-active-pill"
+          aria-hidden="true"
+        />
+      )}
 
       <item.icon
         className="rv-sidebar-item-icon"
@@ -163,7 +174,7 @@ function NavButton({
           {item.shortcut}
         </span>
       )}
-    </button>
+    </motion.button>
   );
 }
 

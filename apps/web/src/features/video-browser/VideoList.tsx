@@ -1,4 +1,6 @@
 import { useMemo, useState, useEffect, useCallback, useRef, memo } from "react";
+import { motion } from "framer-motion";
+import { motionPhysics } from "../../lib/motionTokens";
 import {
   User,
   Film,
@@ -227,9 +229,12 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
       onMouseEnter={() => !isTouchDevice && setIsHovering(true)}
       onMouseLeave={() => !isTouchDevice && setIsHovering(false)}
     >
-      <button
+      <motion.button
         type="button"
-        className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-md transition-all duration-300 group-hover:shadow-2xl group-hover:scale-[1.01] focus:outline-none cursor-pointer text-left block"
+        whileHover={{ y: -3 }}
+        whileTap={{ scale: 0.98 }}
+        transition={motionPhysics.snappy}
+        className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-md transition-shadow duration-300 group-hover:shadow-2xl focus:outline-none cursor-pointer text-left block"
         onClick={() => onSelect(video)}
         disabled={disabled}
         aria-busy={isOpening}
@@ -252,9 +257,13 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
 
           {/* Hover Play Button Overlay */}
           <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px] z-10">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-xl group-hover:scale-110 transition-transform">
+            <motion.div
+              whileHover={{ scale: 1.15 }}
+              transition={motionPhysics.bouncy}
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-xl transition-transform"
+            >
               <Play className="h-5 w-5 fill-current ml-0.5" />
-            </div>
+            </motion.div>
           </div>
 
           {/* Top-Left: Star Rating Badge */}
@@ -303,7 +312,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             </div>
           )}
         </div>
-      </button>
+      </motion.button>
     </li>
   );
 });

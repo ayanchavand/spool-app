@@ -1,4 +1,5 @@
 import { useState, memo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Image as ImageIcon,
   Video,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import type { OrganizerMediaItem } from "./types";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
+import { motionPhysics, menuDropdownVariants } from "../../lib/motionTokens";
 
 interface MediaCardProps {
   staggerIndex?: number;
@@ -69,161 +71,186 @@ export const MediaCard = memo(function MediaCard({
       title={item.filename}
       draggable
       onDragStart={handleDragStart}
-      onClick={(e) => {
-        onToggleSelect(item, e);
-      }}
-      className={`group relative aspect-square w-full rounded-xl border bg-[var(--surface-2)] overflow-hidden select-none cursor-pointer transition-[border-color,box-shadow,transform] duration-150 ${
-        isSelected
-          ? "border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent)]/10 shadow-lg scale-[0.98]"
-          : "border-[var(--border-subtle)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)] hover:scale-[1.02]"
-      }`}
+      className="relative aspect-square w-full"
     >
-      {/* Media Image or Video preview */}
-      {item.type === "image" || item.type === "gif" ? (
-        <img
-          src={item.thumbnailUrl ? `${item.thumbnailUrl}&size=300` : item.mediaUrl}
-          alt={item.title}
-          loading={isPriority ? "eager" : "lazy"}
-          fetchPriority={isPriority ? "high" : "auto"}
-          decoding="async"
-          draggable={false}
-          onError={(e) => {
-            const target = e.currentTarget;
-            if (target.src !== item.mediaUrl) {
-              target.src = item.mediaUrl;
-            }
-          }}
-          className="w-full h-full object-cover pointer-events-none select-none transition-transform duration-300 group-hover:scale-105"
-        />
-      ) : (
-        <div className="relative w-full h-full flex items-center justify-center bg-black/40">
-          {item.thumbnailUrl ? (
-            <img
-              src={`${item.thumbnailUrl}&size=300`}
-              alt={item.title}
-              loading={isPriority ? "eager" : "lazy"}
-              fetchPriority={isPriority ? "high" : "auto"}
-              decoding="async"
-              draggable={false}
-              className="w-full h-full object-cover pointer-events-none select-none transition-transform duration-300 group-hover:scale-105"
-            />
-          ) : (
-            <Video size={28} className="text-[var(--text-tertiary)] opacity-40" />
-          )}
-        </div>
-      )}
-
-      {/* Top-Left Selection Checkbox */}
-      <div
+      <motion.div
+        whileTap={{ scale: 0.98 }}
+        transition={motionPhysics.snappy}
         onClick={(e) => {
-          e.stopPropagation();
           onToggleSelect(item, e);
         }}
-        className={`absolute top-2 left-2 w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+        className={`group relative h-full w-full rounded-xl border bg-[var(--surface-2)] overflow-hidden select-none cursor-pointer transition-[border-color,box-shadow,transform] duration-150 ${
           isSelected
-            ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30 shadow-md"
-            : "border border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
+            ? "border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent)]/10 shadow-lg scale-[0.98]"
+            : "border-[var(--border-subtle)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)] hover:scale-[1.02]"
         }`}
       >
-        <Check size={12} strokeWidth={3} className={isSelected ? "block" : "hidden"} />
-      </div>
+        {/* Media Image or Video preview */}
+        {item.type === "image" || item.type === "gif" ? (
+          <img
+            src={item.thumbnailUrl ? `${item.thumbnailUrl}&size=300` : item.mediaUrl}
+            alt={item.title}
+            loading={isPriority ? "eager" : "lazy"}
+            fetchPriority={isPriority ? "high" : "auto"}
+            decoding="async"
+            draggable={false}
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.src !== item.mediaUrl) {
+                target.src = item.mediaUrl;
+              }
+            }}
+            className="w-full h-full object-cover pointer-events-none select-none transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <div className="relative w-full h-full flex items-center justify-center bg-black/40">
+            {item.thumbnailUrl ? (
+              <img
+                src={`${item.thumbnailUrl}&size=300`}
+                alt={item.title}
+                loading={isPriority ? "eager" : "lazy"}
+                fetchPriority={isPriority ? "high" : "auto"}
+                decoding="async"
+                draggable={false}
+                className="w-full h-full object-cover pointer-events-none select-none transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <Video size={28} className="text-[var(--text-tertiary)] opacity-40" />
+            )}
+          </div>
+        )}
 
-      {/* Top-Right Quick Actions (Preview + Menu) */}
-      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          type="button"
-          title="Preview media"
+        {/* Top-Left Selection Checkbox */}
+        <div
           onClick={(e) => {
             e.stopPropagation();
-            onClickItem(item);
+            onToggleSelect(item, e);
           }}
-          className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
+          className={`absolute top-2 left-2 w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+            isSelected
+              ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30 shadow-md"
+              : "border border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
+          }`}
         >
-          <Maximize2 size={12} />
-        </button>
+          <AnimatePresence>
+            {isSelected && (
+              <motion.div
+                initial={{ scale: 0.4, rotate: -20, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                exit={{ scale: 0.4, opacity: 0 }}
+                transition={motionPhysics.bouncy}
+              >
+                <Check size={12} strokeWidth={3} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
-        {/* 3-dot dropdown */}
-        <div className="relative">
+        {/* Top-Right Quick Actions (Preview + Menu) */}
+        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             type="button"
+            title="Preview media"
             onClick={(e) => {
               e.stopPropagation();
-              setShowMenu(!showMenu);
+              onClickItem(item);
             }}
             className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
           >
-            <MoreVertical size={12} />
+            <Maximize2 size={12} />
           </button>
 
-          {showMenu && (
-            <>
-              <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
-              <div className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5 rv-menu-enter">
-                {onSendToBlender && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowMenu(false);
-                      onSendToBlender(item);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-amber-400 hover:bg-amber-500/10 cursor-pointer"
-                  >
-                    <BlenderIcon size={12} />
-                    <span>Send to Blender</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onMoveSingle(item);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
-                >
-                  <FolderInput size={12} className="text-amber-400" />
-                  <span>Move to Folder…</span>
-                </button>
-                {onMoveToProjectSingle && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowMenu(false);
-                      onMoveToProjectSingle(item);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
-                  >
-                    <FolderInput size={12} className="text-sky-400" />
-                    <span>Move to Project…</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onDeleteSingle(item);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-red-400 hover:bg-red-500/10 cursor-pointer"
-                >
-                  <Trash2 size={12} />
-                  <span>Delete</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+          {/* 3-dot dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMenu(!showMenu);
+              }}
+              className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
+            >
+              <MoreVertical size={12} />
+            </button>
 
-      {/* Bottom-Left Media Type Badge */}
-      <div
-        className="absolute bottom-2 left-2 flex items-center justify-center p-1 rounded-md bg-black/60 backdrop-blur-sm text-white/90 shadow-sm"
-        title={`Type: ${item.type}`}
-      >
-        {typeIcon}
-      </div>
+            <AnimatePresence>
+              {showMenu && (
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setShowMenu(false)} />
+                  <motion.div
+                    variants={menuDropdownVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-30 font-sans text-xs space-y-0.5"
+                  >
+                    {onSendToBlender && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowMenu(false);
+                          onSendToBlender(item);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                      >
+                        <BlenderIcon size={12} />
+                        <span>Send to Blender</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onMoveSingle(item);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+                    >
+                      <FolderInput size={12} className="text-amber-400" />
+                      <span>Move to Folder…</span>
+                    </button>
+                    {onMoveToProjectSingle && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowMenu(false);
+                          onMoveToProjectSingle(item);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+                      >
+                        <FolderInput size={12} className="text-sky-400" />
+                        <span>Move to Project…</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onDeleteSingle(item);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-red-400 hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      <span>Delete</span>
+                    </button>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Bottom-Left Media Type Badge */}
+        <div
+          className="absolute bottom-2 left-2 flex items-center justify-center p-1 rounded-md bg-black/60 backdrop-blur-sm text-white/90 shadow-sm"
+          title={`Type: ${item.type}`}
+        >
+          {typeIcon}
+        </div>
+      </motion.div>
     </div>
   );
 }, (prev, next) => {

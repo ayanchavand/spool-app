@@ -39,15 +39,21 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   onDoubleClickNode,
 }: CanvasNodeComponentProps) {
   const prefersReducedMotion = useReducedMotion();
-  const nodeVariants = {
-    initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.82 },
+  const nodeVariants: { initial: any; animate: any; exit: any } = {
+    initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 },
     animate: prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1 },
-    exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88 },
+    exit: prefersReducedMotion
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          scale: 0.88,
+          transition: { duration: 0.12, ease: "easeOut" as const },
+        },
   };
   const nodeTransition = prefersReducedMotion
     ? { duration: 0.15 }
     : {
-        scale: { type: "spring" as const, stiffness: 400, damping: 28 },
+        scale: { type: "spring" as const, stiffness: 450, damping: 30 },
         opacity: { duration: 0.15 },
         rotate: { duration: 0 },
       };

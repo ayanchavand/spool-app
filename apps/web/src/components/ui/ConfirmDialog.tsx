@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Trash2, X } from "lucide-react";
+import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../../lib/motionTokens";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -48,10 +49,10 @@ export function ConfirmDialog({
             background: "rgba(0, 0, 0, 0.72)",
             backdropFilter: "blur(4px)",
           }}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          variants={modalOverlayVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) onCancel();
           }}
@@ -66,10 +67,10 @@ export function ConfirmDialog({
               maxWidth: "400px",
               boxShadow: "0 24px 64px rgba(0,0,0,0.8)",
             }}
-            initial={{ opacity: 0, scale: 0.9, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 4 }}
-            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            variants={modalContentVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
           >
             <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", marginBottom: "16px" }}>
               {danger && (

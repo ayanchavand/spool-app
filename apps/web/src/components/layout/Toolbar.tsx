@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
+import { Pin, PinOff } from "lucide-react";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
 import { ThemeSelector } from "../ui/ThemeSelector";
 import { SpoolIcon } from "../ui/SpoolIcon";
+import { isTauri, toggleAlwaysOnTop, getIsAlwaysOnTop } from "../../lib/desktop";
 
 export interface ToolbarProps {
   /** Whether a background scanning or mutation task is in progress */
@@ -33,6 +35,19 @@ export function Toolbar({
   breadcrumb,
   actions,
 }: ToolbarProps) {
+  const [isPinned, setIsPinned] = useState(false);
+  const isDesktop = isTauri();
+
+  useEffect(() => {
+    if (isDesktop) {
+      getIsAlwaysOnTop().then(setIsPinned);
+    }
+  }, [isDesktop]);
+
+  async function handleTogglePin() {
+    const newState = await toggleAlwaysOnTop();
+    setIsPinned(newState);
+  }
   return (
     <header className="rv-toolbar relative z-30 backdrop-blur-[var(--glass-blur-md)] border-b border-[var(--border-subtle)] bg-[var(--surface-1)]/90">
       <div className="rv-toolbar-brand">
@@ -73,6 +88,24 @@ export function Toolbar({
       <div className="rv-toolbar-spacer" />
 
       <div className="flex items-center gap-2.5">
+        {isDesktop && (
+          <button
+            type="button"
+            onClick={handleTogglePin}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
+              isPinned
+                ? "bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm"
+                : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+            }`}
+            title={isPinned ? "Always on Top: Active (Window stays pinned above other apps)" : "Pin on Top (Keep window above 3D/painting software)"}
+            aria-label={isPinned ? "Unpin window" : "Pin window on top"}
+          >
+            {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline text-[11px] font-medium">
+              {isPinned ? "Pinned" : "Pin"}
+            </span>
+          </button>
+        )}
         <ThemeSelector variant="toolbar" />
         {actions}
       </div>

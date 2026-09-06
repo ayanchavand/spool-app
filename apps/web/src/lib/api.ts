@@ -36,6 +36,8 @@ import type {
   RenameProjectRequest,
   RenameProjectResponse,
   ProjectInfo,
+  SystemHealthInfo,
+  AppSystemConfig,
   GetLibraryStatsRequest,
   GetLibraryStatsResponse,
   GetBoardsResponse,
@@ -1130,7 +1132,51 @@ export async function clearBlenderQueue(): Promise<{ success: boolean }> {
   return payload as { success: boolean };
 }
 
+/**
+ * Queries server diagnostics, binary availability (FFmpeg/FFprobe), and host platform.
+ */
+export async function fetchSystemHealth(): Promise<SystemHealthInfo> {
+  const response = await fetch("/api/system/health");
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to query system health diagnostics.");
+  }
+  return payload as SystemHealthInfo;
+}
+
+/**
+ * Loads the application system config.
+ */
+export async function fetchSystemConfig(): Promise<AppSystemConfig> {
+  const response = await fetch("/api/system/config");
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to load system config.");
+  }
+  return payload as AppSystemConfig;
+}
+
+/**
+ * Updates application system config.
+ */
+export async function updateSystemConfig(config: Partial<AppSystemConfig>): Promise<AppSystemConfig> {
+  const response = await fetch("/api/system/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to update system config.");
+  }
+  return payload as AppSystemConfig;
+}
+
 export type { ProjectInfo };
+
 
 
 

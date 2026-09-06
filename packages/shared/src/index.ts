@@ -897,3 +897,32 @@ export interface ImportMediaFromUrlResponse {
   aspectRatio?: number;
   sourceUrl: string;
 }
+
+// ─── System & Desktop Configuration Types ────────────────────────────────────
+
+export interface BinaryInfo {
+  ffmpegPath: string;
+  ffmpegAvailable: boolean;
+  ffprobePath: string;
+  ffprobeAvailable: boolean;
+  platform: string;
+  arch: string;
+}
+
+export interface SystemHealthInfo {
+  status: string;
+  version: string;
+  platform: string;
+  arch: string;
+  configDir: string;
+  defaultLibraryRoot: string;
+  binaries: BinaryInfo;
+}
+
+export interface AppSystemConfig {
+  lastLibraryRoot: string;
+  recentLibraries: string[];
+  port: number;
+  theme: string;
+}
+

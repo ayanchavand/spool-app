@@ -11,6 +11,9 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "desktop:dev": "npm run dev --workspace=@reference-vault/desktop",
+    "desktop:build": "npm run build --workspace=@reference-vault/desktop",
+    "server:build": "cd apps/server && go build -o bin/server ./cmd/server",
     "reload": "bash scripts/reload.sh",
     "addon:zip": "python3 scripts/build_blender_addon.py"
   },

@@ -20,11 +20,8 @@ apps/server/server
 apps/server/bin/
 .vault/
 
-# Python virtualenvs, weights, and caches
-.venv/
-venv/
-*.pt
-erax-censor-cli/models/
-erax-censor-cli/test_output/
-erax-censor-cli/test_images/
-*.log
+# Desktop Tauri output & resources
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/resources/bin/
+apps/desktop/src-tauri/gen/
+

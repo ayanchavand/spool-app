@@ -642,11 +642,14 @@ export async function getProjects(): Promise<GetProjectsResponse> {
 /**
  * Creates a new isolated project workspace directory.
  */
-export async function createProject(name: string): Promise<CreateProjectResponse> {
+export async function createProject(
+  name: string,
+  libraryRoot?: string
+): Promise<CreateProjectResponse> {
   const response = await fetch("/api/projects/create", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, libraryRoot }),
   });
   const payload: unknown = await response.json();
 

@@ -314,6 +314,7 @@ export interface GetProjectsResponse {
 
 export interface CreateProjectRequest {
   name: string;
+  libraryRoot?: string;
 }
 
 export interface CreateProjectResponse {

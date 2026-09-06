@@ -400,6 +400,9 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Project name must not be empty.", "")
 					return
 				}
+				if strings.TrimSpace(req.LibraryRoot) != "" {
+					_ = services.SetLastLibraryRoot(strings.TrimSpace(req.LibraryRoot))
+				}
 				proj, err := createProjectByName(req.Name)
 				if err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), "")

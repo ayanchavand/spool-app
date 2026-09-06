@@ -274,7 +274,8 @@ type GetProjectsResponse struct {
 }
 
 type CreateProjectRequest struct {
-	Name string `json:"name"`
+	Name        string `json:"name"`
+	LibraryRoot string `json:"libraryRoot,omitempty"`
 }
 
 type CreateProjectResponse struct {

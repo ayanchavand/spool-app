@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Film,
   Folder,
+  FolderOpen,
   Scissors,
   Tag,
   Zap,
@@ -9,7 +10,8 @@ import {
   Loader2,
   HardDrive,
 } from "lucide-react";
-import { createProject, ApiError } from "../../lib/api";
+import { createProject, fetchSystemHealth, ApiError } from "../../lib/api";
+import { isTauri, pickDirectory } from "../../lib/desktop";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { SpoolIcon } from "../../components/ui/SpoolIcon";
 
@@ -17,14 +19,40 @@ interface OnboardingProps {
   onComplete(project: ProjectInfo): void;
 }
 
-function slugify(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, "-") || "name";
-}
-
 export function Onboarding({ onComplete }: OnboardingProps) {
+  const [libraryLocation, setLibraryLocation] = useState<string>("");
   const [projectName, setProjectName] = useState("Default");
+  const [isLoadingHealth, setIsLoadingHealth] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isDesktop = isTauri();
+
+  useEffect(() => {
+    fetchSystemHealth()
+      .then((health) => {
+        if (health.defaultLibraryRoot) {
+          setLibraryLocation(health.defaultLibraryRoot);
+        }
+      })
+      .catch((err) => {
+        console.warn("Could not fetch default library root:", err);
+      })
+      .finally(() => {
+        setIsLoadingHealth(false);
+      });
+  }, []);
+
+  async function handleBrowseDirectory() {
+    setError(null);
+    const selected = await pickDirectory({
+      title: "Choose Reference Library Storage Folder",
+      defaultPath: libraryLocation || undefined,
+    });
+    if (selected) {
+      setLibraryLocation(selected);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -35,13 +63,16 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     setIsCreating(true);
     setError(null);
     try {
-      const res = await createProject(projectName.trim());
+      const res = await createProject(
+        projectName.trim(),
+        libraryLocation.trim() || undefined
+      );
       onComplete(res.project);
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Could not create project. Please try again."
+          : "Could not initialize library workspace. Please check folder permissions and try again."
       );
     } finally {
       setIsCreating(false);
@@ -118,7 +149,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
           position: "relative",
           zIndex: 1,
           width: "100%",
-          maxWidth: "560px",
+          maxWidth: "580px",
           display: "flex",
           flexDirection: "column",
           gap: "var(--space-6)",
@@ -141,7 +172,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                 marginBottom: "4px",
               }}
             >
-              Spool
+              Reference Vault
             </p>
             <h1
               style={{
@@ -152,7 +183,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                 lineHeight: "var(--leading-tight)",
               }}
             >
-              Create your workspace
+              Setup your library
             </h1>
           </div>
         </div>
@@ -177,21 +208,103 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               lineHeight: "var(--leading-relaxed)",
             }}
           >
-            Spool organizes your reference material into projects within your library storage location. Name your first project to begin.
+            Choose where your reference library will be stored on your computer, and name your first project workspace.
           </p>
 
-          {/* Project name form */}
+          {/* Form */}
           <form
             onSubmit={handleSubmit}
-            style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}
+            style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
           >
-            <div>
+            {/* Library Storage Location Field */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="library-location"
+                className="rv-label flex items-center justify-between"
+              >
+                <span>Library Storage Folder</span>
+                {isDesktop && (
+                  <span className="font-mono text-[10px] text-[var(--accent)] font-semibold">
+                    Native Folder
+                  </span>
+                )}
+              </label>
+
+              <div className="flex items-center gap-2">
+                <div
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "var(--space-2-5)",
+                    background: "var(--surface-3)",
+                    border: "1px solid var(--border-default)",
+                    borderRadius: "var(--radius-md)",
+                    padding: "0 var(--space-3)",
+                    height: "42px",
+                    transition: "border-color var(--duration-fast)",
+                  }}
+                >
+                  <HardDrive
+                    size={16}
+                    style={{ color: "var(--accent)", flexShrink: 0 }}
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="library-location"
+                    type="text"
+                    value={libraryLocation}
+                    onChange={(e) => setLibraryLocation(e.target.value)}
+                    placeholder={
+                      isLoadingHealth
+                        ? "Detecting default path…"
+                        : "e.g. C:/Users/Artist/Pictures/ReferenceVault"
+                    }
+                    disabled={isCreating}
+                    style={{
+                      flex: 1,
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      fontSize: "12px",
+                      fontFamily: "var(--font-mono)",
+                      color: "var(--text-primary)",
+                    }}
+                    spellCheck={false}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBrowseDirectory}
+                  disabled={isCreating}
+                  className="rv-btn rv-btn-secondary shrink-0 h-[42px] px-3.5 flex items-center gap-1.5 text-xs font-semibold"
+                  title="Browse local folders"
+                >
+                  <FolderOpen size={15} className="text-[var(--accent)]" />
+                  <span>{isDesktop ? "Browse…" : "Browse"}</span>
+                </button>
+              </div>
+
+              <p
+                style={{
+                  fontSize: "var(--text-caption)",
+                  color: "var(--text-ghost)",
+                  fontFamily: "var(--font-mono)",
+                  paddingLeft: "2px",
+                }}
+              >
+                All reference videos, images, boards, and clips will live inside this folder.
+              </p>
+            </div>
+
+            {/* Project name field */}
+            <div className="space-y-1.5">
               <label
                 htmlFor="project-name"
                 className="rv-label"
-                style={{ marginBottom: "var(--space-2)" }}
               >
-                Project name
+                First Project Name
               </label>
               <div
                 style={{
@@ -205,14 +318,6 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                   height: "42px",
                   transition: "border-color var(--duration-fast)",
                 }}
-                onFocusCapture={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor =
-                    "var(--accent-border)";
-                }}
-                onBlurCapture={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor =
-                    "var(--border-default)";
-                }}
               >
                 <Folder
                   size={16}
@@ -225,6 +330,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
                   placeholder="e.g. Default, Combat Animation, Moodboards…"
+                  disabled={isCreating}
                   style={{
                     flex: 1,
                     background: "transparent",
@@ -235,20 +341,18 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                   }}
                   autoFocus
                   spellCheck={false}
-                  aria-describedby={error ? "onboarding-error" : "onboarding-hint"}
+                  aria-describedby={error ? "onboarding-error" : undefined}
                 />
               </div>
               <p
-                id="onboarding-hint"
                 style={{
-                  marginTop: "var(--space-1-5)",
                   fontSize: "var(--text-caption)",
                   color: "var(--text-ghost)",
                   fontFamily: "var(--font-mono)",
                   paddingLeft: "2px",
                 }}
               >
-                Creates your project workspace with dedicated video and media folders ready for references.
+                A dedicated workspace folder inside your reference library.
               </p>
             </div>
 
@@ -266,17 +370,17 @@ export function Onboarding({ onComplete }: OnboardingProps) {
             <button
               type="submit"
               disabled={isCreating || !projectName.trim()}
-              className="rv-btn rv-btn-primary rv-btn-lg"
+              className="rv-btn rv-btn-primary rv-btn-lg mt-1"
               style={{ width: "100%", justifyContent: "center" }}
             >
               {isCreating ? (
                 <>
                   <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                  Creating project…
+                  Initializing Library Workspace…
                 </>
               ) : (
                 <>
-                  Create project &amp; start
+                  Create Library &amp; Start
                   <ArrowRight size={16} aria-hidden="true" style={{ marginLeft: "var(--space-1)" }} />
                 </>
               )}

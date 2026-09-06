@@ -1,6 +1,19 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { Shield, Flame, Box, Pin, type LucideIcon } from "lucide-react";
 
+/**
+ * App Feature Toggles Context & Event Bus.
+ *
+ * Manages runtime enablement of high-level application modules:
+ * - censoring: AI NSFW detection & masking studio
+ * - gestureDrawing: Timed gesture sketching practice HUD & sequences
+ * - blenderBridge: Real-time 3D reference pusher to Blender
+ * - pinterestImport: Web pinboard scraper and downloader
+ *
+ * Persists user preferences to localStorage and broadcasts changes
+ * across tabs via `storage` events and across decoupled components
+ * via the `rv-feature-change` CustomEvent.
+ */
 export type FeatureId = "censoring" | "gestureDrawing" | "blenderBridge" | "pinterestImport";
 
 export interface FeatureMeta {
@@ -103,7 +116,9 @@ export function FeaturesProvider({ children }: { children: React.ReactNode }) {
       window.dispatchEvent(
         new CustomEvent("rv-feature-change", { detail: { id, enabled } })
       );
-    } catch {}
+    } catch {
+      // Safe to ignore: localStorage is unavailable in private browsing or restricted iframes
+    }
   }, []);
 
   const toggleFeature = useCallback(
@@ -115,7 +130,9 @@ export function FeaturesProvider({ children }: { children: React.ReactNode }) {
           window.dispatchEvent(
             new CustomEvent("rv-feature-change", { detail: { id, enabled: next } })
           );
-        } catch {}
+        } catch {
+          // Safe to ignore: localStorage is unavailable in private browsing or restricted iframes
+        }
         return { ...prev, [id]: next };
       });
     },

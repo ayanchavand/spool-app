@@ -294,7 +294,6 @@ export function CensorVideoModal({
 
           {/* Right Column: Settings & Filter Customizers */}
           <div className="md:col-span-7 space-y-4 overflow-y-auto max-h-[520px] pr-1">
-            {/* Preset Selector */}
             <div className="p-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]">
               <CensorPresetPicker
                 currentConfig={currentConfig}
@@ -302,7 +301,6 @@ export function CensorVideoModal({
               />
             </div>
 
-            {/* 1. Censoring Style Grid */}
             <div>
               <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">
                 1. Censoring Style ({CENSOR_STYLES.length} Available)
@@ -331,7 +329,6 @@ export function CensorVideoModal({
               </div>
             </div>
 
-            {/* Fine-Tuning Style Customizer Panel */}
             <CensorStyleCustomizer
               style={selectedStyle}
               options={styleOptions}
@@ -339,7 +336,6 @@ export function CensorVideoModal({
               compact
             />
 
-            {/* 2. Target Anatomy */}
             <div>
               <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">
                 2. Target Anatomy Regions
@@ -371,7 +367,6 @@ export function CensorVideoModal({
               </div>
             </div>
 
-            {/* 3. Shape & Geometry Sliders */}
             <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-[var(--text-secondary)] font-medium">Boundary Shape</span>
@@ -391,7 +386,6 @@ export function CensorVideoModal({
                 </div>
               </div>
 
-              {/* Adaptive Areola / Contour Fitting Toggle */}
               <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-cyan-500/40 transition-colors cursor-pointer group">
                 <input
                   type="checkbox"
@@ -414,7 +408,6 @@ export function CensorVideoModal({
                 </div>
               </label>
 
-              {/* Scale Slider */}
               <div>
                 <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
                   <span>Box Scale Multiplier</span>
@@ -431,7 +424,6 @@ export function CensorVideoModal({
                 />
               </div>
 
-              {/* Feather Slider */}
               <div>
                 <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
                   <span>Edge Feathering Softness</span>

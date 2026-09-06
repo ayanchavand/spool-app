@@ -5,14 +5,22 @@ import { X } from 'lucide-react';
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from '../../lib/motionTokens';
 
 export interface DialogProps {
+  /** Controls modal visibility */
   open: boolean;
+  /** Callback fired on backdrop click, close button, or Escape key */
   onClose: () => void;
+  /** Header title text */
   title?: string;
   children: React.ReactNode;
+  /** Optional bottom action buttons */
   footer?: React.ReactNode;
+  /** Max modal container width CSS value (default: '540px') */
   maxWidth?: string;
 }
 
+/**
+ * Accessible animated modal dialog with backdrop blur, focus trapping, and Escape key dismissal.
+ */
 export function Dialog({ open, onClose, title, children, footer, maxWidth = '540px' }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -33,7 +41,7 @@ export function Dialog({ open, onClose, title, children, footer, maxWidth = '540
       ).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
     };
 
-    // Focus first focusable only if focus is not already inside the dialog (e.g. from an autoFocus element)
+    // Auto-focus initial focusable target if child did not specify autoFocus
     const timer = setTimeout(() => {
       if (!dialogRef.current?.contains(document.activeElement)) {
         const focusables = getFocusableElements();
@@ -49,6 +57,7 @@ export function Dialog({ open, onClose, title, children, footer, maxWidth = '540
         return;
       }
 
+      // Accessibility focus trap: wrap focus between first and last focusable elements
       if (e.key === 'Tab') {
         const currentFocusables = getFocusableElements();
         if (currentFocusables.length === 0) return;

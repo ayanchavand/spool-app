@@ -371,7 +371,7 @@ function QuickLookModal({
               onClick={() => setIsFlippedH((prev) => !prev)}
               title="Flip Horizontal (H)"
               className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                isFlippedH ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+                isFlippedH ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-white/70 hover:text-white"
               }`}
             >
               <FlipHorizontal className="h-3.5 w-3.5" />
@@ -381,7 +381,7 @@ function QuickLookModal({
               onClick={() => setIsFlippedV((prev) => !prev)}
               title="Flip Vertical (V)"
               className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                isFlippedV ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+                isFlippedV ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-white/70 hover:text-white"
               }`}
             >
               <FlipVertical className="h-3.5 w-3.5" />
@@ -391,7 +391,7 @@ function QuickLookModal({
               onClick={() => setIsGrayscale((prev) => !prev)}
               title="Toggle Grayscale (G)"
               className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                isGrayscale ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+                isGrayscale ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-white/70 hover:text-white"
               }`}
             >
               <Contrast className="h-3.5 w-3.5" />
@@ -401,7 +401,7 @@ function QuickLookModal({
               onClick={() => setIsHighContrast((prev) => !prev)}
               title="Toggle High Contrast (C)"
               className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                isHighContrast ? "bg-[rgba(251,191,36,0.2)] text-[var(--accent)]" : "text-white/70 hover:text-white"
+                isHighContrast ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-white/70 hover:text-white"
               }`}
             >
               <SunMedium className="h-3.5 w-3.5" />
@@ -418,7 +418,7 @@ function QuickLookModal({
               }
               title={`Grid Overlay (O): ${gridOverlay.toUpperCase()}`}
               className={`p-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                gridOverlay !== "none" ? "bg-[rgba(56,189,248,0.2)] text-[#38bdf8]" : "text-white/70 hover:text-white"
+                gridOverlay !== "none" ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-white/70 hover:text-white"
               }`}
             >
               <Grid className="h-3.5 w-3.5" />
@@ -1564,13 +1564,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {selectedVideoTags.map((tag) => (
               <span
                 key={`active-v-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-muted)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent)] font-medium"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
               >
                 <span>+{tag}</span>
                 <button
                   type="button"
                   onClick={() => toggleVideoTag(tag, false)}
-                  className="rounded-full p-0.5 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-[var(--accent)] transition cursor-pointer"
+                  className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                   aria-label={`Remove filter ${tag}`}
                 >
                   <X className="h-2.5 w-2.5" />
@@ -1582,13 +1582,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {excludedVideoTags.map((tag) => (
               <span
                 key={`active-ev-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-medium line-through"
+                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
               >
                 <span>-{tag}</span>
                 <button
                   type="button"
                   onClick={() => toggleVideoTag(tag, true)}
-                  className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-400 transition cursor-pointer"
+                  className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                   aria-label={`Remove exclusion ${tag}`}
                 >
                   <X className="h-2.5 w-2.5" />
@@ -1600,13 +1600,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {selectedClipTags.map((tag) => (
               <span
                 key={`active-c-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan-muted)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-cyan)] font-medium"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
               >
                 <span>+{tag}</span>
                 <button
                   type="button"
                   onClick={() => toggleClipTag(tag, false)}
-                  className="rounded-full p-0.5 hover:bg-[var(--accent-cyan)] hover:text-black text-[var(--accent-cyan)] transition cursor-pointer"
+                  className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                   aria-label={`Remove filter ${tag}`}
                 >
                   <X className="h-2.5 w-2.5" />
@@ -1618,13 +1618,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {excludedClipTags.map((tag) => (
               <span
                 key={`active-ec-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-medium line-through"
+                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
               >
                 <span>-{tag}</span>
                 <button
                   type="button"
                   onClick={() => toggleClipTag(tag, true)}
-                  className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-400 transition cursor-pointer"
+                  className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                   aria-label={`Remove exclusion ${tag}`}
                 >
                   <X className="h-2.5 w-2.5" />
@@ -1637,14 +1637,14 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               vals.map((val) => (
                 <span
                   key={`active-cat-${category}-${val}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-violet)]/40 bg-[var(--accent-violet-muted)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-violet)] font-medium"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-violet)]/50 bg-[var(--accent-violet)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
                 >
-                  <span className="opacity-75">{category}:</span>
-                  <span className="font-semibold">+{val}</span>
+                  <span className="opacity-80">{category}:</span>
+                  <span>+{val}</span>
                   <button
                     type="button"
                     onClick={() => toggleCategoryValue(category, val, false)}
-                    className="rounded-full p-0.5 hover:bg-[var(--accent-violet)] hover:text-[var(--accent-text)] text-[var(--accent-violet)] transition cursor-pointer"
+                    className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                     aria-label={`Remove filter ${val}`}
                   >
                     <X className="h-2.5 w-2.5" />
@@ -1658,14 +1658,14 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               vals.map((val) => (
                 <span
                   key={`active-ecat-${category}-${val}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-medium line-through"
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
                 >
-                  <span className="opacity-75">{category}:</span>
-                  <span className="font-semibold">-{val}</span>
+                  <span className="opacity-80">{category}:</span>
+                  <span>-{val}</span>
                   <button
                     type="button"
                     onClick={() => toggleCategoryValue(category, val, true)}
-                    className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-400 transition cursor-pointer"
+                    className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                     aria-label={`Remove exclusion ${val}`}
                   >
                     <X className="h-2.5 w-2.5" />
@@ -1807,15 +1807,15 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                             onClick={(e) => toggleVideoTag(tag, e.altKey)}
                             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
                               isSelected
-                                ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] font-semibold"
+                                ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
                                 : isExcluded
-                                ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through font-semibold"
+                                ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
                                 : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
                             }`}
                             title="Click to include, Alt+Click to exclude (NOT)"
                           >
                             <span>{tag}</span>
-                            <span className="opacity-45 font-mono text-[10px]">
+                            <span className="opacity-60 font-mono text-[10px]">
                               ({videoTagCounts[tag] || 0})
                             </span>
                           </button>
@@ -1839,12 +1839,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                   Clip Tags
                 </span>
                 {selectedClipTags.length > 0 && (
-                  <span className="rounded bg-[var(--accent-cyan-muted)] border border-[var(--accent-cyan)]/30 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-cyan)]">
+                  <span className="rounded bg-[var(--accent-cyan)] border border-[var(--accent-cyan-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
                     +{selectedClipTags.length}
                   </span>
                 )}
                 {excludedClipTags.length > 0 && (
-                  <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                  <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
                     -{excludedClipTags.length}
                   </span>
                 )}
@@ -1896,15 +1896,15 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                             onClick={(e) => toggleClipTag(tag, e.altKey)}
                             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
                               isSelected
-                                ? "border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)] font-semibold"
+                                ? "border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] text-[var(--accent-text)] font-semibold shadow-xs"
                                 : isExcluded
-                                ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through font-semibold"
+                                ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
                                 : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
                             }`}
                             title="Click to include, Alt+Click to exclude (NOT)"
                           >
                             <span>{tag}</span>
-                            <span className="opacity-45 font-mono text-[10px]">
+                            <span className="opacity-60 font-mono text-[10px]">
                               ({clipTagCounts[tag] || 0})
                             </span>
                           </button>
@@ -1941,12 +1941,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                       ({field.type})
                     </span>
                     {activeCount > 0 && (
-                      <span className="rounded bg-[var(--accent-violet-muted)] border border-[var(--accent-violet)]/30 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-violet)]">
+                      <span className="rounded bg-[var(--accent-violet)] border border-[var(--accent-violet)]/50 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
                         +{activeCount}
                       </span>
                     )}
                     {excludedCount > 0 && (
-                      <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                      <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
                         -{excludedCount}
                       </span>
                     )}
@@ -1990,15 +1990,15 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                               onClick={(e) => toggleCategoryValue(field.name, val, e.altKey)}
                               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
                                 isSelected
-                                  ? "border-[var(--accent-violet)]/40 bg-[var(--accent-violet-muted)] text-[var(--accent-violet)] font-semibold"
+                                  ? "border-[var(--accent-violet)]/50 bg-[var(--accent-violet)] text-[var(--accent-text)] font-semibold shadow-xs"
                                   : isExcluded
-                                  ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through font-semibold"
+                                  ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
                                   : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
                               }`}
                               title="Click to include, Alt+Click to exclude (NOT)"
                             >
                               <span>{val}</span>
-                              <span className="opacity-45 font-mono text-[10px]">
+                              <span className="opacity-60 font-mono text-[10px]">
                                 ({valuesCount[val] || 0})
                               </span>
                             </button>

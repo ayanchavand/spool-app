@@ -5,7 +5,9 @@ export type ThemeId =
   | "cyber-neon"
   | "midnight-amber"
   | "crimson-dusk"
-  | "titanium-minimal";
+  | "titanium-minimal"
+  | "monochrome-light"
+  | "monochrome-dark";
 
 export interface ThemeMeta {
   id: ThemeId;
@@ -57,6 +59,22 @@ export const THEME_PRESETS: ThemeMeta[] = [
     accentGradient: "linear-gradient(135deg, #60A5FA 0%, #2563EB 100%)",
     bgPreview: "#111318",
   },
+  {
+    id: "monochrome-light",
+    name: "Monochrome Light",
+    description: "Classic high-clarity black and white minimal light theme with zero color accents.",
+    primaryColor: "#000000",
+    accentGradient: "linear-gradient(135deg, #000000 0%, #222222 50%, #444444 100%)",
+    bgPreview: "#FFFFFF",
+  },
+  {
+    id: "monochrome-dark",
+    name: "Monochrome Dark",
+    description: "Classic obsidian black and white minimal dark theme with crisp silver-white contrast.",
+    primaryColor: "#FFFFFF",
+    accentGradient: "linear-gradient(135deg, #FFFFFF 0%, #F0F0F2 50%, #D4D4D8 100%)",
+    bgPreview: "#000000",
+  },
 ];
 
 const STORAGE_KEY = "reference-vault.theme-id";
@@ -77,7 +95,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         return saved as ThemeId;
       }
     } catch {
-      // Ignore localStorage errors
+      // Safe fallback: private browsing or strict cookies may block localStorage access
     }
     return "obsidian-violet";
   });
@@ -87,7 +105,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(STORAGE_KEY, newTheme);
     } catch {
-      // Ignore localStorage errors
+      // Non-critical: theme will remain in React state for the current session
     }
   };
 

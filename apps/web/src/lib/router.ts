@@ -1,6 +1,9 @@
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useCallback, useMemo } from "react";
 
+/**
+ * Unified application route descriptors across desktop hash mode and browser history mode.
+ */
 export type Route =
   | { view: "SELECT_LIBRARY" }
   | { view: "BROWSE_LIBRARY" }
@@ -14,6 +17,9 @@ export type Route =
   | { view: "STATS" }
   | { view: "SETTINGS" };
 
+/**
+ * Serializes a Route object into its corresponding URL pathname and query string.
+ */
 export function routeToPath(route: Route): string {
   switch (route.view) {
     case "ORGANIZE_MEDIA":
@@ -48,6 +54,10 @@ export function routeToPath(route: Route): string {
   }
 }
 
+/**
+ * Imperative navigation helper supporting both hash router and HTML5 pushState.
+ * Dispatches popstate event to ensure non-React listeners synchronize immediately.
+ */
 export function navigate(route: Route) {
   const path = routeToPath(route);
   if (window.location.hash.startsWith("#")) {
@@ -58,6 +68,9 @@ export function navigate(route: Route) {
   }
 }
 
+/**
+ * React hook returning a typed navigation function for routing within the vault.
+ */
 export function useVaultNavigate() {
   const navigateFn = useNavigate();
   return useCallback(
@@ -68,6 +81,10 @@ export function useVaultNavigate() {
   );
 }
 
+/**
+ * React hook resolving current URL path and query parameters into a typed Route object.
+ * Automatically gates access to SELECT_LIBRARY when no root folder is selected (unless on SETTINGS).
+ */
 export function useVaultRoute(hasActiveLibrary: boolean): Route {
   const location = useLocation();
   const [searchParams] = useSearchParams();

@@ -475,6 +475,164 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   THEME 6: MONOCHROME LIGHT
+   Classic high-clarity black and white minimal light theme with zero color accents.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-theme="monochrome-light"] {
+  --surface-0: #FFFFFF;
+  --surface-1: #F4F5F7;
+  --surface-2: #ECEEF1;
+  --surface-3: #DFE2E6;
+  --surface-4: #D0D4DC;
+  --surface-5: #C0C5CF;
+
+  --mesh-1: rgba(0, 0, 0, 0.025);
+  --mesh-2: rgba(0, 0, 0, 0.018);
+  --mesh-3: rgba(0, 0, 0, 0.012);
+
+  --text-primary:   #000000;
+  --text-secondary: #2B2F38;
+  --text-tertiary:  #525763;
+  --text-ghost:     #7C8290;
+  --text-disabled:  #B0B5C0;
+
+  --border-subtle:  rgba(0, 0, 0, 0.08);
+  --border-default: rgba(0, 0, 0, 0.16);
+  --border-hover:   rgba(0, 0, 0, 0.35);
+  --border-strong:  rgba(0, 0, 0, 0.60);
+  --border-active:  #000000;
+
+  --ring-color:        #000000;
+  --ring-offset-color: #FFFFFF;
+  --ring-shadow: 0 0 0 2px var(--ring-offset-color), 0 0 0 4px var(--ring-color);
+
+  --accent:        #000000;
+  --accent-hover:  #1F1F1F;
+  --accent-active: #000000;
+  --accent-muted:  rgba(0, 0, 0, 0.08);
+  --accent-subtle: rgba(0, 0, 0, 0.04);
+  --accent-border: #000000;
+  --accent-text:   #FFFFFF;
+  --accent-glow:   0 0 16px rgba(0, 0, 0, 0.15);
+
+  --accent-cyan:        #2B2F38;
+  --accent-cyan-hover:  #000000;
+  --accent-cyan-muted:  rgba(0, 0, 0, 0.07);
+  --accent-cyan-border: rgba(0, 0, 0, 0.30);
+
+  --accent-emerald:        #2B2F38;
+  --accent-emerald-hover:  #000000;
+  --accent-emerald-muted:  rgba(0, 0, 0, 0.07);
+
+  --accent-rose:        #000000;
+  --accent-rose-hover:  #1F1F1F;
+  --accent-rose-muted:  rgba(0, 0, 0, 0.10);
+
+  --gradient-accent:      linear-gradient(135deg, #000000 0%, #1A1A1A 50%, #2A2A2A 100%);
+  --gradient-accent-soft: linear-gradient(135deg, rgba(0, 0, 0, 0.10) 0%, rgba(0, 0, 0, 0.04) 100%);
+  --gradient-card:        linear-gradient(180deg, #FFFFFF 0%, #F4F5F7 100%);
+  --gradient-glass:       linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(244, 245, 247, 0.85) 100%);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.07);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.09);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.12);
+  --shadow-xl: 0 18px 38px rgba(0, 0, 0, 0.15);
+
+  --shadow-glow-sm: 0 0 12px rgba(0, 0, 0, 0.08);
+  --shadow-glow-md: 0 0 24px rgba(0, 0, 0, 0.12);
+  --shadow-glow-lg: 0 0 36px rgba(0, 0, 0, 0.16);
+
+  /* Grayscale tags for Monochrome Light */
+  --tag-1-bg: rgba(0, 0, 0, 0.07); --tag-1-color: #000000; --tag-1-border: rgba(0, 0, 0, 0.20);
+  --tag-2-bg: rgba(0, 0, 0, 0.10); --tag-2-color: #000000; --tag-2-border: rgba(0, 0, 0, 0.28);
+  --tag-3-bg: rgba(0, 0, 0, 0.05); --tag-3-color: #1A1A1A; --tag-3-border: rgba(0, 0, 0, 0.18);
+  --tag-4-bg: rgba(0, 0, 0, 0.08); --tag-4-color: #000000; --tag-4-border: rgba(0, 0, 0, 0.24);
+  --tag-5-bg: rgba(0, 0, 0, 0.12); --tag-5-color: #000000; --tag-5-border: rgba(0, 0, 0, 0.32);
+  --tag-6-bg: rgba(0, 0, 0, 0.06); --tag-6-color: #1A1A1A; --tag-6-border: rgba(0, 0, 0, 0.18);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   THEME 7: MONOCHROME DARK
+   Classic obsidian black and white minimal dark theme with crisp silver-white contrast.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+[data-theme="monochrome-dark"] {
+  --surface-0: #000000;
+  --surface-1: #0A0A0C;
+  --surface-2: #121215;
+  --surface-3: #1B1B20;
+  --surface-4: #26262D;
+  --surface-5: #32323A;
+
+  --mesh-1: rgba(255, 255, 255, 0.04);
+  --mesh-2: rgba(255, 255, 255, 0.025);
+  --mesh-3: rgba(255, 255, 255, 0.015);
+
+  --text-primary:   #FFFFFF;
+  --text-secondary: #D4D4D8;
+  --text-tertiary:  #A1A1AA;
+  --text-ghost:     #71717A;
+  --text-disabled:  #44444C;
+
+  --border-subtle:  rgba(255, 255, 255, 0.10);
+  --border-default: rgba(255, 255, 255, 0.20);
+  --border-hover:   rgba(255, 255, 255, 0.42);
+  --border-strong:  rgba(255, 255, 255, 0.68);
+  --border-active:  #FFFFFF;
+
+  --ring-color:        #FFFFFF;
+  --ring-offset-color: #000000;
+  --ring-shadow: 0 0 0 2px var(--ring-offset-color), 0 0 0 4px var(--ring-color);
+
+  --accent:        #FFFFFF;
+  --accent-hover:  #F0F0F2;
+  --accent-active: #E4E4E7;
+  --accent-muted:  rgba(255, 255, 255, 0.16);
+  --accent-subtle: rgba(255, 255, 255, 0.08);
+  --accent-border: #FFFFFF;
+  --accent-text:   #000000;
+  --accent-glow:   0 0 24px rgba(255, 255, 255, 0.40);
+
+  --accent-cyan:        #D4D4D8;
+  --accent-cyan-hover:  #FFFFFF;
+  --accent-cyan-muted:  rgba(255, 255, 255, 0.16);
+  --accent-cyan-border: rgba(255, 255, 255, 0.40);
+
+  --accent-emerald:        #D4D4D8;
+  --accent-emerald-hover:  #FFFFFF;
+  --accent-emerald-muted:  rgba(255, 255, 255, 0.16);
+
+  --accent-rose:        #FFFFFF;
+  --accent-rose-hover:  #F0F0F2;
+  --accent-rose-muted:  rgba(255, 255, 255, 0.18);
+
+  --gradient-accent:      linear-gradient(135deg, #FFFFFF 0%, #F4F4F5 50%, #E4E4E7 100%);
+  --gradient-accent-soft: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.12) 100%);
+  --gradient-card:        linear-gradient(180deg, rgba(20, 20, 24, 0.9) 0%, rgba(12, 12, 15, 0.95) 100%);
+  --gradient-glass:       linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%);
+
+  --shadow-xs: 0 2px 4px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 4px 10px rgba(0, 0, 0, 0.65);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.75);
+  --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.88);
+  --shadow-xl: 0 24px 50px rgba(0, 0, 0, 0.95);
+
+  --shadow-glow-sm: 0 0 16px rgba(255, 255, 255, 0.20);
+  --shadow-glow-md: 0 0 30px rgba(255, 255, 255, 0.32);
+  --shadow-glow-lg: 0 0 50px rgba(255, 255, 255, 0.45);
+
+  /* Grayscale tags for Monochrome Dark */
+  --tag-1-bg: rgba(255, 255, 255, 0.12); --tag-1-color: #FFFFFF; --tag-1-border: rgba(255, 255, 255, 0.30);
+  --tag-2-bg: rgba(255, 255, 255, 0.18); --tag-2-color: #FFFFFF; --tag-2-border: rgba(255, 255, 255, 0.40);
+  --tag-3-bg: rgba(255, 255, 255, 0.09); --tag-3-color: #F4F4F5; --tag-3-border: rgba(255, 255, 255, 0.24);
+  --tag-4-bg: rgba(255, 255, 255, 0.15); --tag-4-color: #FFFFFF; --tag-4-border: rgba(255, 255, 255, 0.35);
+  --tag-5-bg: rgba(255, 255, 255, 0.20); --tag-5-color: #FFFFFF; --tag-5-border: rgba(255, 255, 255, 0.45);
+  --tag-6-bg: rgba(255, 255, 255, 0.11); --tag-6-color: #F4F4F5; --tag-6-border: rgba(255, 255, 255, 0.28);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    BACKWARD COMPATIBILITY ALIASES
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -485,6 +643,10 @@
   --color-accent-muted:  var(--accent-muted);
   --color-accent-subtle: var(--accent-subtle);
   --color-accent-text:   var(--accent-text);
+
+  --gradient-amber:      var(--gradient-accent);
+  --gradient-amber-soft: var(--gradient-accent-soft);
+  --gradient-aurora:     var(--gradient-accent);
 
   --accent-amber:        var(--accent);
   --accent-amber-hover:  var(--accent-hover);

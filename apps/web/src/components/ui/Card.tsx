@@ -1,12 +1,21 @@
 import React, { forwardRef } from 'react';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Enables hover elevation, cursor pointer, and keyboard activation */
   interactive?: boolean;
+  /** Applies depth shadow styling */
   elevated?: boolean;
+  /** Translucent frosted glass backdrop-filter styling */
   glass?: boolean;
+  /** Accents card with a prominent decorative top/side border strip */
   featured?: boolean;
+  /** Internal padding presets */
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }
+
+/**
+ * Surface container card supporting hover dynamics, frosted glass, and keyboard focusability.
+ */
 
 export const Card = forwardRef<HTMLDivElement, CardProps>(
   ({ interactive, elevated, glass, featured, padding = 'md', className = '', style, onClick, onKeyDown, children, ...props }, ref) => {

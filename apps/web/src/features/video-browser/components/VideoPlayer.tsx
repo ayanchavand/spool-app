@@ -250,7 +250,12 @@ export function VideoPlayer({
     }
   }
 
-  // Shuttle logic (J/K/L)
+  // ─── NLE Shuttle Control (J/K/L) ──────────────────────────────────────────
+  // Standard non-linear editor shuttle control:
+  // - Forward (L): Cycles playback speed (1x -> 2x -> 4x -> 1x). Unpauses if stopped.
+  // - Reverse (J): Decreases playback speed into slow-motion (1x -> 0.5x -> 0.25x -> 0.1x).
+  // - Pause (K): Stops playback and resets rate to standard 1x.
+
   function handleShuttleForward() {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
@@ -726,7 +731,6 @@ export function VideoPlayer({
 
           {/* Action Tools: Loop, Capture, PiP, Fullscreen, Keyboard Help */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Loop Toggle */}
             <button
               type="button"
               onClick={() => setIsLooping(!isLooping)}
@@ -740,7 +744,6 @@ export function VideoPlayer({
               <span className="hidden sm:inline">Loop: {isLooping ? 'ON' : 'OFF'}</span>
             </button>
 
-            {/* Frame Capture Button */}
             <button
               type="button"
               onClick={handleCaptureFrame}
@@ -752,7 +755,6 @@ export function VideoPlayer({
               <span>{isCapturing ? 'Saving…' : 'Capture (C)'}</span>
             </button>
 
-            {/* Picture in Picture */}
             <button
               type="button"
               onClick={handleTogglePiP}
@@ -767,7 +769,6 @@ export function VideoPlayer({
               <PictureInPicture2 className="h-3.5 w-3.5" />
             </button>
 
-            {/* Fullscreen */}
             <button
               type="button"
               onClick={handleToggleFullscreen}
@@ -778,7 +779,6 @@ export function VideoPlayer({
               {isFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
             </button>
 
-            {/* Keyboard Shortcuts Dialog */}
             <button
               type="button"
               onClick={() => setShowKeyboardHelp(true)}

@@ -64,9 +64,9 @@ export function DisplaySettingsTab() {
   };
 
   return (
-    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-      <div className="border-b border-white/10 pb-5">
-        <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-[var(--border-default)] shadow-2xl backdrop-blur-2xl">
+      <div className="border-b border-[var(--border-subtle)] pb-5">
+        <h3 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2.5">
           <Eye className="h-5 w-5 text-[var(--accent)]" />
           Display & Visual Preferences
         </h3>
@@ -76,10 +76,10 @@ export function DisplaySettingsTab() {
       </div>
 
       {/* Visual Theme Presets Section */}
-      <div className="space-y-3 pb-6 border-b border-white/10">
+      <div className="space-y-3 pb-6 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
           <Palette className="h-4 w-4 text-[var(--accent)]" />
-          <h4 className="text-sm font-bold text-white">Visual Theme & Color Preset</h4>
+          <h4 className="text-sm font-bold text-[var(--text-primary)]">Visual Theme & Color Preset</h4>
         </div>
         <p className="text-xs text-[var(--text-tertiary)]">
           Choose your studio aesthetic theme. Presets dynamically adjust primary accents, surface contrast, glass layers, and tag colors.
@@ -91,11 +91,11 @@ export function DisplaySettingsTab() {
         {/* Setting Switches Controls */}
         <div className="lg:col-span-3 space-y-4">
           {/* Setting 1: List View Titles */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
-                <LayoutList className="h-4 w-4 text-amber-400" />
-                <p className="text-xs font-bold text-white">Show Title in List View</p>
+                <LayoutList className="h-4 w-4 text-[var(--accent)]" />
+                <p className="text-xs font-bold text-[var(--text-primary)]">Show Title in List View</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
                 Display video folder title directly underneath thumbnail in the compact list view.
@@ -106,11 +106,11 @@ export function DisplaySettingsTab() {
               onClick={handleToggleTitleInList}
               aria-pressed={showTitleInList}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                showTitleInList ? "bg-amber-400" : "bg-white/10"
+                showTitleInList ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
               }`}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
                   showTitleInList ? "translate-x-5" : "translate-x-0"
                 }`}
               />
@@ -118,11 +118,11 @@ export function DisplaySettingsTab() {
           </div>
 
           {/* Setting 2: Board View Titles */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
-                <Kanban className="h-4 w-4 text-amber-400" />
-                <p className="text-xs font-bold text-white">Show Title in Board View</p>
+                <Kanban className="h-4 w-4 text-[var(--accent)]" />
+                <p className="text-xs font-bold text-[var(--text-primary)]">Show Title in Board View</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
                 Display video folder title in hover overlay cards on Kanban & Board grids.
@@ -133,11 +133,11 @@ export function DisplaySettingsTab() {
               onClick={handleToggleTitleInBoard}
               aria-pressed={showTitleInBoard}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                showTitleInBoard ? "bg-amber-400" : "bg-white/10"
+                showTitleInBoard ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
               }`}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
                   showTitleInBoard ? "translate-x-5" : "translate-x-0"
                 }`}
               />
@@ -145,11 +145,11 @@ export function DisplaySettingsTab() {
           </div>
 
           {/* Setting 3: Focus Mode (Blur) */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition">
+          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
-                <EyeOff className="h-4 w-4 text-purple-400" />
-                <p className="text-xs font-bold text-white">Focus Mode (Blur Media Thumbnails)</p>
+                <EyeOff className="h-4 w-4 text-[var(--accent)]" />
+                <p className="text-xs font-bold text-[var(--text-primary)]">Focus Mode (Blur Media Thumbnails)</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
                 Blurs all video & clip thumbnails across the application until hovered to minimize visual distraction during tagging.
@@ -160,11 +160,11 @@ export function DisplaySettingsTab() {
               onClick={handleToggleFocusBlur}
               aria-pressed={focusBlurEnabled}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                focusBlurEnabled ? "bg-purple-400" : "bg-white/10"
+                focusBlurEnabled ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
               }`}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
                   focusBlurEnabled ? "translate-x-5" : "translate-x-0"
                 }`}
               />
@@ -173,9 +173,9 @@ export function DisplaySettingsTab() {
         </div>
 
         {/* Live Interactive Preview Card Mockup */}
-        <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-black/40 p-4 space-y-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+        <div className="lg:col-span-2 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-4 space-y-3 flex flex-col justify-between">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5" />
               Live Preview Mockup
             </span>
@@ -185,9 +185,9 @@ export function DisplaySettingsTab() {
           </div>
 
           {/* Simulated Card Component */}
-          <div className="group relative overflow-hidden rounded-xl border border-white/15 bg-surface-2 p-3 space-y-2">
+          <div className="group relative overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3 space-y-2">
             {/* Media Container with Focus Mode Effect */}
-            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gradient-to-br from-amber-500/20 via-purple-900/40 to-slate-900 flex items-center justify-center">
+            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-[var(--surface-3)] flex items-center justify-center">
               <div
                 className={`absolute inset-0 bg-cover bg-center transition-all duration-300 ${
                   focusBlurEnabled
@@ -195,11 +195,11 @@ export function DisplaySettingsTab() {
                     : ""
                 }`}
                 style={{
-                  backgroundImage: `radial-gradient(circle at 30% 30%, rgba(245,158,11,0.4), transparent 60%), radial-gradient(circle at 70% 70%, rgba(139,92,246,0.5), transparent 60%)`,
+                  background: "var(--gradient-accent)",
                 }}
               />
               {focusBlurEnabled && (
-                <div className="relative z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-mono text-purple-300 backdrop-blur-md group-hover:opacity-0 transition-opacity">
+                <div className="relative z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-mono text-white backdrop-blur-md group-hover:opacity-0 transition-opacity">
                   <EyeOff className="h-3 w-3" />
                   <span>Focus Blur Active</span>
                 </div>
@@ -214,19 +214,19 @@ export function DisplaySettingsTab() {
             {/* Card Title Label (List Mode) */}
             {showTitleInList ? (
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-white truncate">Cyberpunk Street Walk</span>
+                <span className="font-bold text-[var(--text-primary)] truncate">Cyberpunk Street Walk</span>
                 <Badge variant="accent" className="text-[9px] font-mono">
                   4K
                 </Badge>
               </div>
             ) : (
-              <div className="py-1 text-center border border-dashed border-white/10 rounded text-[10px] font-mono text-white/30 italic">
+              <div className="py-1 text-center border border-dashed border-[var(--border-default)] rounded text-[10px] font-mono text-[var(--text-tertiary)] italic">
                 Title hidden in List view
               </div>
             )}
           </div>
 
-          <p className="text-[10px] text-white/40 text-center font-mono">
+          <p className="text-[10px] text-[var(--text-tertiary)] text-center font-mono">
             Hover over the mockup above to test Focus Blur & Board overlay behavior!
           </p>
         </div>

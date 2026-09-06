@@ -403,7 +403,6 @@ export function CensorModal({
 
             {/* Right: Controls panel */}
             <div className="md:col-span-5 space-y-4 overflow-y-auto max-h-[500px] pr-1">
-              {/* Preset Selector */}
               <div className="p-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]">
                 <CensorPresetPicker
                   currentConfig={currentConfig}
@@ -411,7 +410,6 @@ export function CensorModal({
                 />
               </div>
 
-              {/* 1. Style Picker */}
               <div>
                 <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">
                   1. Censoring Style ({CENSOR_STYLES.length} Styles)
@@ -440,7 +438,6 @@ export function CensorModal({
                 </div>
               </div>
 
-              {/* Fine-Tuning Style Customizer Panel */}
               <CensorStyleCustomizer
                 style={selectedStyle}
                 options={styleOptions}
@@ -448,7 +445,6 @@ export function CensorModal({
                 compact
               />
 
-              {/* 2. Target Anatomy */}
               <div>
                 <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider block mb-2">
                   2. Target Regions
@@ -480,7 +476,6 @@ export function CensorModal({
                 </div>
               </div>
 
-              {/* 3. Shape & Sliders */}
               <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[var(--text-secondary)]">Boundary Shape</span>
@@ -500,7 +495,6 @@ export function CensorModal({
                   </div>
                 </div>
 
-                {/* Adaptive Areola Checkbox */}
                 <label className="flex items-center gap-2 cursor-pointer text-xs text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
@@ -511,7 +505,6 @@ export function CensorModal({
                   <span>Smart Shape &amp; Contour Fitting</span>
                 </label>
 
-                {/* Scale Slider */}
                 <div>
                   <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
                     <span>Boundary Scale</span>
@@ -528,7 +521,6 @@ export function CensorModal({
                   />
                 </div>
 
-                {/* Feather Slider */}
                 <div>
                   <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
                     <span>Soft Edge Feathering</span>

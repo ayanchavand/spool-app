@@ -577,7 +577,7 @@ export function CategoriesSettingsTab({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
-                        <span className="text-[9px] font-mono text-white/40">
+                        <span className="text-[9px] font-mono text-[var(--text-ghost)]">
                           {pack.fields.length} attributes
                         </span>
 
@@ -586,7 +586,7 @@ export function CategoriesSettingsTab({
                           variant={isInstalled ? "ghost" : "secondary"}
                           onClick={() => handleAddPresetPack(pack)}
                           disabled={isSeedingPresets}
-                          className={`text-xs py-1 h-7 cursor-pointer ${isInstalled ? "text-white/60 hover:text-white" : "text-amber-300 border-amber-400/30"}`}
+                          className={`text-xs py-1 h-7 cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-amber-400 border-amber-400/30"}`}
                         >
                           {isInstalled ? "Re-sync Pack" : "+ Install Pack"}
                         </Button>
@@ -600,8 +600,8 @@ export function CategoriesSettingsTab({
 
           {/* If completely empty */}
           {libraryConfig.fields.length === 0 && groups.length === 0 && !editingField ? (
-            <div className="py-12 text-center text-xs font-mono text-white/40 border border-dashed border-white/10 rounded-2xl space-y-4">
-              <Sliders className="h-10 w-10 text-white/20 mx-auto" />
+            <div className="py-12 text-center text-xs font-mono text-[var(--text-tertiary)] border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] rounded-2xl space-y-4">
+              <Sliders className="h-10 w-10 text-[var(--text-ghost)] mx-auto" />
               <p>No custom categories or attribute groups defined yet for this project.</p>
               <div className="flex items-center justify-center gap-3">
                 <Button variant="secondary" size="sm" onClick={handleOpenNewGroup}>
@@ -631,17 +631,17 @@ export function CategoriesSettingsTab({
                         key={group.id}
                         className={`rounded-2xl border transition-all shadow-md overflow-hidden ${
                           isEnabled
-                            ? "border-white/15 bg-gradient-to-b from-surface-2/95 to-surface-1/90"
-                            : "border-white/5 bg-surface-2/40 opacity-75"
+                            ? "border-[var(--border-default)] bg-[var(--surface-2)]"
+                            : "border-[var(--border-subtle)] bg-[var(--surface-1)] opacity-75"
                         }`}
                       >
                         {/* Group Header Bar */}
-                        <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-white/10 bg-white/[0.02]">
+                        <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-3)]/40">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <button
                               type="button"
                               onClick={() => toggleGroupCollapse(group.id)}
-                              className="p-1 text-white/50 hover:text-white transition-colors cursor-pointer"
+                              className="p-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                               title={isCollapsed ? "Expand group" : "Collapse group"}
                             >
                               {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
@@ -678,11 +678,11 @@ export function CategoriesSettingsTab({
                               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono border transition-all cursor-pointer ${
                                 isEnabled
                                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold"
-                                  : "bg-white/5 border-white/10 text-white/40 hover:text-white"
+                                  : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               }`}
                               title={isEnabled ? "Click to disable this attribute group" : "Click to activate this attribute group"}
                             >
-                              <Power size={12} className={isEnabled ? "text-emerald-400" : "text-white/40"} />
+                              <Power size={12} className={isEnabled ? "text-emerald-400" : "text-[var(--text-ghost)]"} />
                               <span>{isEnabled ? "Active" : "Disabled"}</span>
                             </button>
 
@@ -700,7 +700,7 @@ export function CategoriesSettingsTab({
                             <button
                               type="button"
                               onClick={() => handleOpenEditGroup(group)}
-                              className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
                               title="Edit group details"
                             >
                               <Edit size={14} />
@@ -871,11 +871,11 @@ export function CategoriesSettingsTab({
                                 className={`flex flex-col items-center justify-center gap-1.5 rounded-xl p-2.5 text-xs font-mono border transition-all cursor-pointer ${
                                   isSelected
                                     ? opt.value === "folder"
-                                      ? "border-emerald-400 bg-emerald-400/10 text-emerald-300 font-bold shadow-sm shadow-emerald-400/10"
+                                      ? "border-emerald-400 bg-emerald-400/15 text-emerald-300 font-bold shadow-xs"
                                       : opt.value === "video"
-                                      ? "border-amber-400 bg-amber-400/10 text-amber-300 font-bold shadow-sm shadow-amber-400/10"
-                                      : "border-purple-400 bg-purple-400/10 text-purple-300 font-bold shadow-sm shadow-purple-400/10"
-                                    : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                      ? "border-amber-400 bg-amber-400/15 text-amber-300 font-bold shadow-xs"
+                                      : "border-purple-400 bg-purple-400/15 text-purple-300 font-bold shadow-xs"
+                                    : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                                 }`}
                               >
                                 <Icon className="h-4 w-4" />
@@ -888,7 +888,7 @@ export function CategoriesSettingsTab({
 
                       {/* Selection Mode Selection */}
                       <div className="space-y-2">
-                        <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-tertiary)] font-semibold block">
                           Selection Mode
                         </span>
                         <div className="grid grid-cols-2 gap-2">
@@ -906,8 +906,8 @@ export function CategoriesSettingsTab({
                                 onClick={() => setEditingField({ ...editingField, isMulti: opt.value })}
                                 className={`flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-mono border transition-all cursor-pointer ${
                                   isSelected
-                                    ? "border-purple-400 bg-purple-400/10 text-purple-300 font-bold shadow-sm shadow-purple-400/10"
-                                    : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs"
+                                    : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                                 }`}
                               >
                                 <Icon className="h-4 w-4" />
@@ -932,15 +932,15 @@ export function CategoriesSettingsTab({
                             onClick={() => setEditingField({ ...editingField, leafOnly: true })}
                             className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer ${
                               editingField.leafOnly !== false
-                                ? "border-emerald-400 bg-emerald-400/15 text-white shadow-sm"
-                                : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                ? "border-emerald-400 bg-emerald-400/20 text-emerald-200 font-semibold shadow-xs"
+                                : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
                               <span>🌿 Item Folders Only (Recommended)</span>
                               {editingField.leafOnly !== false && <Check className="h-3.5 w-3.5 text-emerald-400" />}
                             </div>
-                            <p className="text-[10px] text-white/50 mt-1">
+                            <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
                               Only applies to subfolders that directly hold images and videos (no nested subfolders).
                             </p>
                           </button>
@@ -951,15 +951,15 @@ export function CategoriesSettingsTab({
                             onClick={() => setEditingField({ ...editingField, leafOnly: false })}
                             className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer ${
                               editingField.leafOnly === false
-                                ? "border-cyan-400 bg-cyan-400/15 text-white shadow-sm"
-                                : "border-white/10 bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.05]"
+                                ? "border-cyan-400 bg-cyan-400/20 text-cyan-200 font-semibold shadow-xs"
+                                : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
                               <span>📁 All Folders</span>
                               {editingField.leafOnly === false && <Check className="h-3.5 w-3.5 text-cyan-400" />}
                             </div>
-                            <p className="text-[10px] text-white/50 mt-1">
+                            <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
                               Applies to any folder across your project structure.
                             </p>
                           </button>
@@ -970,11 +970,11 @@ export function CategoriesSettingsTab({
                     {/* Predefined Values Tag Builder */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+                        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                           Predefined Options (At least one required)
                         </span>
-                        <span className="text-[10px] font-mono text-white/40">
-                          Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 text-white">Enter ↵</kbd> to add
+                        <span className="text-[10px] font-mono text-[var(--text-ghost)]">
+                          Press <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-primary)]">Enter ↵</kbd> to add
                         </span>
                       </div>
                       <div className="flex gap-2">
@@ -989,7 +989,7 @@ export function CategoriesSettingsTab({
                           }}
                           placeholder="Type option name (e.g. Daylight) and press Enter"
                           disabled={isSavingField}
-                          className="flex-1 font-mono text-xs bg-black/30 border-white/15"
+                          className="flex-1 font-mono text-xs bg-[var(--surface-2)] border-[var(--border-default)]"
                         />
                         <Button
                           type="button"
@@ -1003,15 +1003,15 @@ export function CategoriesSettingsTab({
                       </div>
 
                       {/* Display value chips */}
-                      <div className="flex flex-wrap gap-2 min-h-[3.5rem] p-3.5 rounded-xl bg-black/30 border border-white/10 items-center">
+                      <div className="flex flex-wrap gap-2 min-h-[3.5rem] p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)] items-center">
                         {editingField.values.length === 0 ? (
-                          <span className="text-xs font-mono text-white/30 italic">No options added yet.</span>
+                          <span className="text-xs font-mono text-[var(--text-ghost)] italic">No options added yet.</span>
                         ) : (
                           editingField.values.map((val) => (
                             <Badge
                               key={val}
                               variant="accent"
-                              className="font-mono text-xs py-1 px-3 flex items-center gap-2 bg-amber-400/10 text-amber-300 border-amber-400/30"
+                              className="font-mono text-xs py-1 px-3 flex items-center gap-2 bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)] font-semibold"
                             >
                               <span>{val}</span>
                               <button

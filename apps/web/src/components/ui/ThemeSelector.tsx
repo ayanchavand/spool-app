@@ -68,15 +68,15 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
               {/* Color Swatches */}
               <div className="flex items-center gap-1.5 mb-2.5">
                 <div
-                  className="h-2 rounded-full flex-1 border border-white/10"
+                  className="h-2 rounded-full flex-1 border border-[var(--border-default)]"
                   style={{ background: preset.bgPreview }}
                 />
                 <div
-                  className="h-2 rounded-full flex-2 border border-white/10"
+                  className="h-2 rounded-full flex-2 border border-[var(--border-default)]"
                   style={{ background: preset.accentGradient }}
                 />
                 <div
-                  className="h-2 rounded-full flex-1 border border-white/10"
+                  className="h-2 rounded-full flex-1 border border-[var(--border-default)]"
                   style={{ background: preset.primaryColor }}
                 />
               </div>
@@ -102,7 +102,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
         aria-label="Switch Visual Theme"
       >
         <div
-          className="w-3 h-3 rounded-full shadow-xs ring-1 ring-white/20 transition-transform group-hover:scale-110 flex-shrink-0"
+          className="w-3 h-3 rounded-full shadow-xs ring-1 ring-[var(--border-strong)] transition-transform group-hover:scale-110 flex-shrink-0"
           style={{ background: themeMeta.accentGradient }}
         />
         {showLabel && (
@@ -138,18 +138,18 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
                     isActive
-                      ? "bg-[var(--accent-muted)] text-[var(--text-primary)] font-semibold border border-[var(--accent-border)]"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <div
-                      className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-xs flex-shrink-0"
+                      className="w-3.5 h-3.5 rounded-full border border-[var(--border-strong)] shadow-xs flex-shrink-0"
                       style={{ background: preset.accentGradient }}
                     />
                     <span>{preset.name}</span>
                   </div>
-                  {isActive && <Check size={14} className="text-[var(--accent)]" />}
+                  {isActive && <Check size={14} className="text-[var(--accent-text)]" />}
                 </button>
               );
             })}

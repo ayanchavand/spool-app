@@ -579,7 +579,7 @@ export const FeedCard = memo(function FeedCard({
                           </button>
                         ))}
                         {customTags.length > 2 && (
-                          <span className="rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-white/50 border border-white/10">
+                          <span className="rounded-md bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
                             +{customTags.length - 2}
                           </span>
                         )}

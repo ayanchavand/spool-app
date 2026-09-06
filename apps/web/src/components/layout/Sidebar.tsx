@@ -217,7 +217,6 @@ export function Sidebar({
           userSelect: "none",
         }}
       >
-        {/* Sidebar Header & Brand */}
         <div className="rv-sidebar-header">
         <div className="rv-sidebar-brand">
           <SpoolIcon size={26} glow />
@@ -237,7 +236,6 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Project Selector — always rendered, CSS hides when collapsed */}
         {projects.length > 0 && onSelectProject && onProjectCreated && (
           <div
             className="rv-sidebar-expanded-only"
@@ -252,7 +250,6 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Command Palette Trigger — expanded version */}
         {onOpenCommandPalette && (
           <button
             type="button"
@@ -305,7 +302,6 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Navigation Links */}
       <nav
         style={{
           display: "flex",
@@ -318,7 +314,6 @@ export function Sidebar({
         }}
         aria-label="Main navigation"
       >
-        {/* Workspace group */}
         <div
           className="rv-sidebar-section"
           style={{ marginBottom: "4px", paddingLeft: "4px" }}
@@ -337,7 +332,6 @@ export function Sidebar({
           />
         ))}
 
-        {/* Divider */}
         <div
           style={{
             height: "1px",
@@ -347,7 +341,6 @@ export function Sidebar({
           role="separator"
         />
 
-        {/* System group */}
         <div
           className="rv-sidebar-section"
           style={{ marginBottom: "4px", paddingLeft: "4px" }}
@@ -367,9 +360,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Footer: Theme Selector & Version Tag */}
       <div className="rv-sidebar-footer">
-        {/* Search icon — collapsed only */}
         {onOpenCommandPalette && (
           <button
             type="button"

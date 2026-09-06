@@ -583,9 +583,9 @@ export function MetadataPanel({
                         setStructuredFields(nextStruct);
                         triggerAutoSave(tags, artist, notes, rating, nextStruct);
                       }}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
                         isSelected
-                          ? 'border-[var(--color-accent)] bg-[var(--color-accent-subtle)] text-[var(--color-accent)]'
+                          ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--accent-text)] shadow-xs'
                           : 'border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--color-text-secondary)] hover:bg-[var(--surface-4)]'
                       }`}
                     >

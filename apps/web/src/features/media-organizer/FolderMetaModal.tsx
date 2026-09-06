@@ -318,7 +318,7 @@ export function FolderMetaModal({
                   className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all cursor-pointer ${
                     isSelected
                       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400 font-bold shadow-xs scale-[1.02]"
-                      : "bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-white hover:bg-[var(--surface-4)]"
+                      : "bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                   }`}
                 >
                   {val} {isSelected && "✓"}
@@ -335,7 +335,7 @@ export function FolderMetaModal({
             >
               <option value="">Select {field.name}…</option>
               {field.values.map((val) => (
-                <option key={val} value={val} className="bg-[var(--surface-3)] text-white">
+                <option key={val} value={val} className="bg-[var(--surface-3)] text-[var(--text-primary)]">
                   {val}
                 </option>
               ))}
@@ -388,9 +388,9 @@ export function FolderMetaModal({
 
           {/* Attribute Group Activation Pills */}
           {groups.length > 0 && (
-            <div className="space-y-1.5 p-2.5 rounded-xl bg-white/[0.02] border border-white/10">
+            <div className="space-y-1.5 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)]">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono uppercase text-white/50">
+                <span className="text-[10px] font-mono uppercase text-[var(--text-tertiary)]">
                   Active Category Groups in this Folder:
                 </span>
               </div>
@@ -406,11 +406,11 @@ export function FolderMetaModal({
                       className={`px-2.5 py-1 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer border ${
                         isActive
                           ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold shadow-xs"
-                          : "bg-white/[0.03] border-white/10 text-white/50 hover:text-white hover:bg-white/[0.08]"
+                          : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                       }`}
                       title={isActive ? `Disable ${grp.name} for this folder` : `Enable ${grp.name} for this folder`}
                     >
-                      <Icon size={12} className={isActive ? "text-emerald-400" : "text-white/40"} />
+                      <Icon size={12} className={isActive ? "text-emerald-400" : "text-[var(--text-tertiary)]"} />
                       <span>{grp.name}</span>
                       <span className="text-[10px]">{isActive ? "✓" : "+"}</span>
                     </button>
@@ -421,7 +421,7 @@ export function FolderMetaModal({
           )}
 
           {folderFields.length === 0 ? (
-            <div className="p-3 rounded-xl border border-dashed border-white/10 bg-white/[0.02] text-[11px] text-[var(--text-tertiary)] flex items-center gap-2">
+            <div className="p-3 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] text-[11px] text-[var(--text-tertiary)] flex items-center gap-2">
               <Sparkles size={13} className="text-amber-400/70 shrink-0" />
               <span>
                 No folder-level categories configured yet. You can create attributes (e.g. <em>Body Type</em>, <em>Pose Type</em>, <em>Height</em>) in <strong>Settings → Custom Categories</strong>.
@@ -439,9 +439,9 @@ export function FolderMetaModal({
                   return (
                     <div
                       key={group.id}
-                      className="p-2.5 rounded-xl border border-dashed border-white/10 bg-white/[0.01] flex items-center justify-between gap-2"
+                      className="p-2.5 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] flex items-center justify-between gap-2"
                     >
-                      <div className="flex items-center gap-2 text-xs text-white/40">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
                         <Icon size={14} />
                         <span className="font-semibold">{group.name}</span>
                         <span className="text-[10px] font-mono">({fields.length} attributes deactivated)</span>

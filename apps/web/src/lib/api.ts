@@ -106,6 +106,10 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Validates that the specified absolute directory path exists and is accessible.
+ * @throws {ApiError} If the path is invalid or unreadable.
+ */
 export async function validateLibraryRoot(
   rootPath: string,
 ): Promise<ValidateLibraryRootResponse> {
@@ -124,6 +128,10 @@ export async function validateLibraryRoot(
   return payload as ValidateLibraryRootResponse;
 }
 
+/**
+ * Scans the video reference library for video folders, source files, clips, and sidecars.
+ * Supports pagination, query search filtering, and sorting options.
+ */
 export async function scanLibrary(
   rootPath: string,
   signalOrOptions?: AbortSignal | { page?: number; pageSize?: number; query?: string; sortBy?: string; force?: boolean; signal?: AbortSignal }
@@ -158,6 +166,9 @@ export async function scanLibrary(
   return payload as ScanLibraryResponse;
 }
 
+/**
+ * Fetches comprehensive detail, clip hierarchy, and sidecar metadata for a single video.
+ */
 export async function getVideoDetail(
   request: GetVideoDetailRequest,
 ): Promise<GetVideoDetailResponse> {
@@ -176,6 +187,9 @@ export async function getVideoDetail(
   return payload as GetVideoDetailResponse;
 }
 
+/**
+ * Persists updated metadata (tags, ratings, notes, custom attributes) for a video clip.
+ */
 export async function putClipMetadata(
   request: PutClipMetadataRequest,
 ): Promise<PutClipMetadataResponse> {
@@ -194,6 +208,9 @@ export async function putClipMetadata(
   return payload as PutClipMetadataResponse;
 }
 
+/**
+ * Persists updated metadata (title, artist, tags, rating, attributes) for a main video.
+ */
 export async function putVideoMetadata(
   request: PutVideoMetadataRequest,
 ): Promise<PutVideoMetadataResponse> {
@@ -212,6 +229,9 @@ export async function putVideoMetadata(
   return payload as PutVideoMetadataResponse;
 }
 
+/**
+ * Saves a multi-segment video split plan to the video folder sidecar.
+ */
 export async function saveSplitPlan(
   request: SaveSplitPlanRequest,
 ): Promise<SaveSplitPlanResponse> {
@@ -230,6 +250,9 @@ export async function saveSplitPlan(
   return payload as SaveSplitPlanResponse;
 }
 
+/**
+ * Scans loose media assets (images, gifs, webm) located under `refvault_media`.
+ */
 export async function scanMedia(
   rootPath: string,
   signalOrOptions?: AbortSignal | { force?: boolean; signal?: AbortSignal }
@@ -260,6 +283,9 @@ export async function scanMedia(
   return payload as ScanMediaResponse;
 }
 
+/**
+ * Permanently deletes a sub-clip file and cleans up its sidecar reference.
+ */
 export async function deleteClip(
   request: DeleteClipRequest,
 ): Promise<DeleteClipResponse> {
@@ -278,6 +304,9 @@ export async function deleteClip(
   return payload as DeleteClipResponse;
 }
 
+/**
+ * Creates an empty video directory structure with default metadata before uploading video files.
+ */
 export async function createVideoPlaceholder(
   request: CreateVideoPlaceholderRequest,
 ): Promise<CreateVideoPlaceholderResponse> {
@@ -296,6 +325,9 @@ export async function createVideoPlaceholder(
   return payload as CreateVideoPlaceholderResponse;
 }
 
+/**
+ * Uploads a video file using XMLHttpRequest for real-time upload progress tracking.
+ */
 export function uploadVideo(
   rootPath: string,
   videoRelativePath: string,
@@ -334,7 +366,7 @@ export function uploadVideo(
           const error = JSON.parse(xhr.responseText) as ApiErrorResponse;
           errorMessage = error.message || errorMessage;
         } catch {
-          // Keep default
+          // Non-JSON response: retain generic fallback upload error message
         }
         reject(new ApiError(errorMessage));
       }
@@ -348,6 +380,9 @@ export function uploadVideo(
   });
 }
 
+/**
+ * Deletes a video directory or its primary video stream file.
+ */
 export async function deleteVideo(
   request: DeleteVideoRequest,
 ): Promise<DeleteVideoResponse> {
@@ -366,6 +401,9 @@ export async function deleteVideo(
   return payload as DeleteVideoResponse;
 }
 
+/**
+ * Deletes an individual loose media asset from disk.
+ */
 export async function deleteMedia(
   request: DeleteMediaRequest,
 ): Promise<DeleteMediaResponse> {
@@ -384,6 +422,9 @@ export async function deleteMedia(
   return payload as DeleteMediaResponse;
 }
 
+/**
+ * Categorizes a loose media asset into a subfolder bucket.
+ */
 export async function categorizeMedia(
   request: CategorizeMediaRequest,
 ): Promise<CategorizeMediaResponse> {
@@ -402,6 +443,9 @@ export async function categorizeMedia(
   return payload as CategorizeMediaResponse;
 }
 
+/**
+ * Updates sidecar tags for a media asset.
+ */
 export async function updateMediaTags(
   request: UpdateMediaTagsRequest,
 ): Promise<UpdateMediaTagsResponse> {
@@ -420,6 +464,9 @@ export async function updateMediaTags(
   return payload as UpdateMediaTagsResponse;
 }
 
+/**
+ * Uploads a loose media file to the specified library root and target folder with progress tracking.
+ */
 export function uploadMediaFile(
   rootPath: string,
   fileName: string,
@@ -472,7 +519,7 @@ export function uploadMediaFile(
           const error = JSON.parse(xhr.responseText) as ApiErrorResponse;
           errorMessage = error.message || errorMessage;
         } catch {
-          // Keep default
+          // Non-JSON response: retain generic fallback upload error message
         }
         reject(new ApiError(errorMessage));
       }
@@ -486,6 +533,9 @@ export function uploadMediaFile(
   });
 }
 
+/**
+ * Downloads and imports an external web image/media URL directly into the local vault.
+ */
 export async function importMediaFromUrl(
   request: ImportMediaFromUrlRequest,
 ): Promise<ImportMediaFromUrlResponse> {
@@ -504,6 +554,9 @@ export async function importMediaFromUrl(
   return payload as ImportMediaFromUrlResponse;
 }
 
+/**
+ * Captures a still snapshot frame from a video at the specified timestamp.
+ */
 export async function captureFrame(
   request: CaptureFrameRequest,
 ): Promise<CaptureFrameResponse> {
@@ -522,6 +575,9 @@ export async function captureFrame(
   return payload as CaptureFrameResponse;
 }
 
+/**
+ * Initializes a new reference vault directory structure with root subfolders.
+ */
 export async function initLibrary(
   request: InitLibraryRequest,
 ): Promise<InitLibraryResponse> {
@@ -540,6 +596,9 @@ export async function initLibrary(
   return payload as InitLibraryResponse;
 }
 
+/**
+ * Retrieves the custom metadata schema configuration (fields, options, attribute groups).
+ */
 export async function getLibraryConfig(
   request: GetLibraryConfigRequest,
 ): Promise<GetLibraryConfigResponse> {
@@ -558,6 +617,9 @@ export async function getLibraryConfig(
   return payload as GetLibraryConfigResponse;
 }
 
+/**
+ * Persists changes to the custom metadata schema configuration.
+ */
 export async function putLibraryConfig(
   request: PutLibraryConfigRequest,
 ): Promise<PutLibraryConfigResponse> {
@@ -576,6 +638,9 @@ export async function putLibraryConfig(
   return payload as PutLibraryConfigResponse;
 }
 
+/**
+ * Lists all known project workspaces within the vault repository.
+ */
 export async function getProjects(): Promise<GetProjectsResponse> {
   const response = await fetch("/api/projects");
   const payload: unknown = await response.json();
@@ -588,6 +653,9 @@ export async function getProjects(): Promise<GetProjectsResponse> {
   return payload as GetProjectsResponse;
 }
 
+/**
+ * Creates a new isolated project workspace directory.
+ */
 export async function createProject(name: string): Promise<CreateProjectResponse> {
   const response = await fetch("/api/projects/create", {
     method: "POST",
@@ -604,6 +672,9 @@ export async function createProject(name: string): Promise<CreateProjectResponse
   return payload as CreateProjectResponse;
 }
 
+/**
+ * Renames an existing project folder and updates internal path references.
+ */
 export async function renameProject(
   request: RenameProjectRequest
 ): Promise<RenameProjectResponse> {
@@ -622,6 +693,9 @@ export async function renameProject(
   return payload as RenameProjectResponse;
 }
 
+/**
+ * Fetches storage breakdown statistics (total size, file count, media breakdown, largest files).
+ */
 export async function getLibraryStats(
   rootPath: string,
 ): Promise<GetLibraryStatsResponse> {
@@ -640,6 +714,9 @@ export async function getLibraryStats(
   return payload as GetLibraryStatsResponse;
 }
 
+/**
+ * Triggers server-side regeneration of video poster thumbnails.
+ */
 export async function regenerateThumbnails(
   rootPath: string,
   videoRelativePath?: string
@@ -661,6 +738,9 @@ export async function regenerateThumbnails(
 
 // ─── Canvas / Board API Methods ───────────────────────────────────────────────
 
+/**
+ * Lists all moodboards/canvas boards saved within the current library root.
+ */
 export async function fetchBoards(rootPath: string): Promise<GetBoardsResponse> {
   const response = await fetch(`/api/boards?rootPath=${encodeURIComponent(rootPath)}`);
   const payload: unknown = await response.json();
@@ -671,6 +751,9 @@ export async function fetchBoards(rootPath: string): Promise<GetBoardsResponse> 
   return payload as GetBoardsResponse;
 }
 
+/**
+ * Retrieves the complete board state (nodes, viewport camera, groups) for a canvas board ID.
+ */
 export async function fetchBoard(rootPath: string, boardId: string): Promise<GetBoardResponse> {
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}?rootPath=${encodeURIComponent(rootPath)}`);
   const payload: unknown = await response.json();
@@ -681,6 +764,9 @@ export async function fetchBoard(rootPath: string, boardId: string): Promise<Get
   return payload as GetBoardResponse;
 }
 
+/**
+ * Persists a canvas board (nodes layout, viewport zoom/pan, groups) to disk.
+ */
 export async function saveBoard(rootPath: string, board: CanvasBoard): Promise<SaveBoardResponse> {
   const response = await fetch("/api/boards/save", {
     method: "POST",
@@ -695,6 +781,9 @@ export async function saveBoard(rootPath: string, board: CanvasBoard): Promise<S
   return payload as SaveBoardResponse;
 }
 
+/**
+ * Deletes a canvas board JSON file from disk.
+ */
 export async function deleteBoard(rootPath: string, boardId: string): Promise<DeleteBoardResponse> {
   const response = await fetch("/api/boards/delete", {
     method: "POST",
@@ -711,6 +800,9 @@ export async function deleteBoard(rootPath: string, boardId: string): Promise<De
 
 // ─── EraX NSFW Censor API Functions ──────────────────────────────────────────
 
+/**
+ * Queries the hardware/daemon availability status of the EraX censoring engine (CUDA/GPU, model files).
+ */
 export async function fetchCensorStatus(): Promise<CensorStatusResponse> {
   const response = await fetch("/api/censor/status");
   const payload: unknown = await response.json();
@@ -721,6 +813,9 @@ export async function fetchCensorStatus(): Promise<CensorStatusResponse> {
   return payload as CensorStatusResponse;
 }
 
+/**
+ * Executes NSFW detection and applies visual masking to a single image.
+ */
 export async function applyCensor(request: CensorImageRequest): Promise<CensorImageResponse> {
   const response = await fetch("/api/censor/apply", {
     method: "POST",
@@ -735,6 +830,9 @@ export async function applyCensor(request: CensorImageRequest): Promise<CensorIm
   return payload as CensorImageResponse;
 }
 
+/**
+ * Generates an 11-style comparison showcase grid for a single image.
+ */
 export async function generateCensorShowcase(
   request: GenerateShowcaseRequest
 ): Promise<GenerateShowcaseResponse> {
@@ -751,6 +849,9 @@ export async function generateCensorShowcase(
   return payload as GenerateShowcaseResponse;
 }
 
+/**
+ * Executes batch censoring across multiple media files sequentially with aggregate detection counts.
+ */
 export async function batchCensorMedia(
   request: BatchCensorRequest
 ): Promise<BatchCensorResponse> {
@@ -767,6 +868,9 @@ export async function batchCensorMedia(
   return payload as BatchCensorResponse;
 }
 
+/**
+ * Purges all generated `*_censored.*` files from the library root, freeing disk space.
+ */
 export async function purgeCensoredMedia(
   request: PurgeCensoredMediaRequest
 ): Promise<PurgeCensoredMediaResponse> {
@@ -783,6 +887,9 @@ export async function purgeCensoredMedia(
   return payload as PurgeCensoredMediaResponse;
 }
 
+/**
+ * Fetches real-time frame progress, FPS, and ETA telemetry for an ongoing video censor job.
+ */
 export async function fetchCensorVideoProgress(
   jobId: string
 ): Promise<CensorVideoProgress> {
@@ -795,6 +902,9 @@ export async function fetchCensorVideoProgress(
   return payload as CensorVideoProgress;
 }
 
+/**
+ * Triggers video censoring with an optional progress polling interval callback.
+ */
 export async function censorVideo(
   request: CensorVideoRequest,
   onProgress?: (progress: CensorVideoProgress) => void
@@ -814,7 +924,7 @@ export async function censorVideo(
           onProgress(prog);
         }
       } catch {
-        // Ignore background polling errors
+        // Transient poll network failure: keep main request active and retry next tick
       }
     }, 250);
   }
@@ -855,6 +965,9 @@ export async function censorVideo(
   }
 }
 
+/**
+ * Generates sample censored frame previews across a video timeline before full processing.
+ */
 export async function sampleVideoCensor(
   request: SampleVideoCensorRequest
 ): Promise<SampleVideoCensorResponse> {
@@ -871,6 +984,9 @@ export async function sampleVideoCensor(
   return payload as SampleVideoCensorResponse;
 }
 
+/**
+ * Automates organizing media into anatomy/aspect folders based on AI classifier detections.
+ */
 export async function sortMediaByAspects(
   request: SortMediaByAspectsRequest
 ): Promise<SortMediaByAspectsResponse> {
@@ -887,6 +1003,9 @@ export async function sortMediaByAspects(
   return payload as SortMediaByAspectsResponse;
 }
 
+/**
+ * Re-indexes media files and regenerates metadata sidecars across the library root.
+ */
 export async function rebuildSidecars(
   request: RebuildSidecarsRequest
 ): Promise<RebuildSidecarsResponse> {
@@ -905,6 +1024,9 @@ export async function rebuildSidecars(
 
 // ─── Media Organizer & Folder Management API Methods ─────────────────────────
 
+/**
+ * Retrieves the hierarchical folder tree under `refvault_media`.
+ */
 export async function getMediaFolders(rootPath: string): Promise<GetMediaFoldersResponse> {
   const response = await fetch(`/api/media/folders?rootPath=${encodeURIComponent(rootPath)}`);
   const payload: unknown = await response.json();
@@ -915,6 +1037,9 @@ export async function getMediaFolders(rootPath: string): Promise<GetMediaFolders
   return payload as GetMediaFoldersResponse;
 }
 
+/**
+ * Creates a new subdirectory in the media organization hierarchy.
+ */
 export async function createMediaFolder(
   request: CreateMediaFolderRequest
 ): Promise<CreateMediaFolderResponse> {
@@ -931,6 +1056,9 @@ export async function createMediaFolder(
   return payload as CreateMediaFolderResponse;
 }
 
+/**
+ * Renames an existing folder and updates relative paths for all contained assets.
+ */
 export async function renameMediaFolder(
   request: RenameMediaFolderRequest
 ): Promise<RenameMediaFolderResponse> {
@@ -947,6 +1075,9 @@ export async function renameMediaFolder(
   return payload as RenameMediaFolderResponse;
 }
 
+/**
+ * Relocates a media folder to a new parent directory in the folder tree.
+ */
 export async function moveMediaFolder(
   request: MoveMediaFolderRequest
 ): Promise<MoveMediaFolderResponse> {
@@ -963,6 +1094,9 @@ export async function moveMediaFolder(
   return payload as MoveMediaFolderResponse;
 }
 
+/**
+ * Recursively deletes a folder and its contents from the media vault.
+ */
 export async function deleteMediaFolder(
   request: DeleteMediaFolderRequest
 ): Promise<DeleteMediaFolderResponse> {
@@ -979,6 +1113,9 @@ export async function deleteMediaFolder(
   return payload as DeleteMediaFolderResponse;
 }
 
+/**
+ * Retrieves folder-level metadata (description, author, sources, custom attribute assignments).
+ */
 export async function getFolderMeta(
   rootPath: string,
   folderPath: string
@@ -994,6 +1131,9 @@ export async function getFolderMeta(
   return payload as GetFolderMetaResponse;
 }
 
+/**
+ * Persists updated folder-level metadata to the folder's `.folder.json` sidecar.
+ */
 export async function updateFolderMeta(
   request: UpdateFolderMetaRequest
 ): Promise<UpdateFolderMetaResponse> {
@@ -1010,6 +1150,9 @@ export async function updateFolderMeta(
   return payload as UpdateFolderMetaResponse;
 }
 
+/**
+ * Moves multiple media files to a destination folder in a single atomic operation.
+ */
 export async function batchMoveMedia(
   request: BatchMoveMediaRequest
 ): Promise<BatchMoveMediaResponse> {
@@ -1026,6 +1169,9 @@ export async function batchMoveMedia(
   return payload as BatchMoveMediaResponse;
 }
 
+/**
+ * Transfers media files across projects to another project workspace.
+ */
 export async function moveMediaToProject(
   request: MoveMediaToProjectRequest
 ): Promise<MoveMediaToProjectResponse> {
@@ -1042,6 +1188,9 @@ export async function moveMediaToProject(
   return payload as MoveMediaToProjectResponse;
 }
 
+/**
+ * Permanently deletes multiple media files and their sidecar metadata.
+ */
 export async function batchDeleteMedia(
   request: BatchDeleteMediaRequest
 ): Promise<BatchDeleteMediaResponse> {
@@ -1058,6 +1207,9 @@ export async function batchDeleteMedia(
   return payload as BatchDeleteMediaResponse;
 }
 
+/**
+ * Cleans up empty folders and removes dangling tag references throughout the library.
+ */
 export async function cleanOrphanMedia(
   request: CleanOrphansRequest
 ): Promise<CleanOrphansResponse> {
@@ -1076,6 +1228,9 @@ export async function cleanOrphanMedia(
 
 // ─── Pinterest Import API ────────────────────────────────────────────────────
 
+/**
+ * Previews pins and metadata from a public Pinterest board URL before scraping.
+ */
 export async function previewPinterestBoard(
   url: string
 ): Promise<PinterestPreviewResponse> {
@@ -1092,6 +1247,9 @@ export async function previewPinterestBoard(
   return payload as PinterestPreviewResponse;
 }
 
+/**
+ * Starts an asynchronous background job to scrape and download Pinterest board images.
+ */
 export async function startPinterestImport(
   request: PinterestImportRequest
 ): Promise<PinterestImportResponse> {
@@ -1108,6 +1266,9 @@ export async function startPinterestImport(
   return payload as PinterestImportResponse;
 }
 
+/**
+ * Fetches real-time status and download counts for an ongoing Pinterest scrape job.
+ */
 export async function getPinterestImportProgress(
   jobId: string
 ): Promise<PinterestImportProgress> {
@@ -1120,6 +1281,9 @@ export async function getPinterestImportProgress(
   return payload as PinterestImportProgress;
 }
 
+/**
+ * Cancels a running Pinterest download job.
+ */
 export async function cancelPinterestImport(
   jobId: string
 ): Promise<{ success: boolean }> {
@@ -1138,6 +1302,9 @@ export async function cancelPinterestImport(
 
 // ─── Blender Bridge API Functions ───────────────────────────────────────────
 
+/**
+ * Dispatches an image, cropped bounding box, or video timestamp reference directly into Blender 3D.
+ */
 export async function sendToBlender(
   request: BlenderSendRequest
 ): Promise<BlenderSendResponse> {
@@ -1154,6 +1321,9 @@ export async function sendToBlender(
   return payload as BlenderSendResponse;
 }
 
+/**
+ * Checks connection liveness to the running local Blender addon daemon server.
+ */
 export async function fetchBlenderStatus(): Promise<BlenderStatusResponse> {
   const response = await fetch("/api/blender/status");
   const payload: unknown = await response.json();
@@ -1164,6 +1334,9 @@ export async function fetchBlenderStatus(): Promise<BlenderStatusResponse> {
   return payload as BlenderStatusResponse;
 }
 
+/**
+ * Clears any pending reference dispatch items queued for Blender.
+ */
 export async function clearBlenderQueue(): Promise<{ success: boolean }> {
   const response = await fetch("/api/blender/clear", {
     method: "POST",

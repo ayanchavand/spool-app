@@ -255,7 +255,6 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             </div>
           )}
 
-          {/* Hover Play Button Overlay */}
           <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px] z-10">
             <motion.div
               whileHover={{ scale: 1.15 }}
@@ -266,7 +265,6 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             </motion.div>
           </div>
 
-          {/* Top-Left: Star Rating Badge */}
           {rating > 0 && (
             <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-400 backdrop-blur-xs shadow-xs border border-white/10">
               <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
@@ -274,7 +272,6 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             </div>
           )}
 
-          {/* Top-Right: Clips Count Badge */}
           <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 rounded-lg bg-black/75 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white backdrop-blur-xs shadow-xs border border-white/10">
             <Film className="h-3 w-3 text-[var(--accent)]" />
             <span>{video.clips.length} {video.clips.length === 1 ? 'clip' : 'clips'}</span>
@@ -285,7 +282,6 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             )}
           </div>
 
-          {/* Bottom Gradient Overlay with Title and Artist inside the thumbnail */}
           <div className="absolute inset-x-0 bottom-0 z-20 pt-10 pb-3 px-3.5 bg-gradient-to-t from-black/95 via-black/65 to-transparent flex flex-col gap-0.5 text-left">
             {showTitle && (
               <h3
@@ -304,7 +300,6 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             )}
           </div>
 
-          {/* Opening Spinner */}
           {isOpening && (
             <div className="absolute inset-0 bg-black/75 z-30 flex items-center justify-center gap-2 text-white text-xs font-mono">
               <span className="h-4 w-4 border-2 border-white/30 border-t-[var(--accent)] rounded-full animate-spin" />
@@ -555,7 +550,6 @@ export function VideoList({
       {/* ── Page Header & Controls ──────────────────────────────────── */}
       <div className="flex flex-col gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Title & Count */}
           <div className="flex items-baseline gap-3">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">Videos</h1>
             <span className="font-mono text-xs text-[var(--text-secondary)]">
@@ -563,9 +557,7 @@ export function VideoList({
             </span>
           </div>
 
-          {/* Search, Sort, Density & Rescan controls */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Search Input */}
             <div className="relative w-48 sm:w-64">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)] pointer-events-none" />
               <input
@@ -580,18 +572,17 @@ export function VideoList({
                 <button
                   type="button"
                   onClick={() => {
-                    setSearchInput("");
-                    setSearchQuery("");
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                  title="Clear search"
-                >
-                  <X size={12} />
-                </button>
-              )}
+                  setSearchInput("");
+                  setSearchQuery("");
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                title="Clear search"
+              >
+                <X size={12} />
+              </button>
+            )}
             </div>
 
-            {/* Sort Selector */}
             <div className="relative inline-flex items-center">
               <select
                 value={sortBy}
@@ -611,7 +602,6 @@ export function VideoList({
               </div>
             </div>
 
-            {/* Density toggle (3-across vs 4-across) */}
             <div className="hidden sm:inline-flex items-center h-8 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] p-0.5">
               <button
                 type="button"
@@ -639,7 +629,6 @@ export function VideoList({
               </button>
             </div>
 
-            {/* Rescan Button */}
             {onRescan && (
               <button
                 type="button"

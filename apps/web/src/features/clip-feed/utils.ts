@@ -1,13 +1,24 @@
 import type { FeedMediaType } from "./types";
 
+/**
+ * Builds the API streaming endpoint URL for a given media file in a vault project.
+ */
 export function buildMediaUrl(rootPath: string, relativePath: string): string {
   return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
 }
 
+/**
+ * Builds the API thumbnail endpoint URL for a given media file.
+ */
 export function buildThumbnailUrl(rootPath: string, relativePath: string): string {
   return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
 }
 
+/**
+ * Calculates display dimensions clamped to `maxSize` while strictly preserving
+ * the natural aspect ratio, with a minimum dimension clamp of 60px.
+ * Falls back to 16:9 if original dimensions are missing or non-positive.
+ */
 export function calculateStandardizedDimensions(
   originalWidth?: number,
   originalHeight?: number,
@@ -29,6 +40,10 @@ export function calculateStandardizedDimensions(
   }
 }
 
+/**
+ * Randomizes an array in-place using the Fisher-Yates (Knuth) algorithm
+ * and returns a new shallow-copied shuffled array.
+ */
 export function shuffleArray<T>(array: T[]): T[] {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
@@ -38,6 +53,12 @@ export function shuffleArray<T>(array: T[]): T[] {
   return arr;
 }
 
+/**
+ * Derives an initial aspect ratio (width / height) before media metadata loads
+ * to avoid Cumulative Layout Shift (CLS). Evaluates explicit metadata, filename
+ * keywords (portrait, vertical, 9x16, square, 4x3), media type defaults (16:9 for video),
+ * and finally a deterministic hash over canonical photo/video aspect ratios.
+ */
 export function getInitialAspectRatio(item: { mediaPath: string; mediaType: string; aspectRatio?: number }): number {
   if (item.aspectRatio && typeof item.aspectRatio === "number" && item.aspectRatio > 0) {
     return item.aspectRatio;
@@ -85,6 +106,10 @@ export function getInitialAspectRatio(item: { mediaPath: string; mediaType: stri
   return choices[Math.abs(hash) % choices.length]!;
 }
 
+/**
+ * Formats a numeric aspect ratio into standard human-readable ratio notation
+ * (e.g. "16:9", "9:16", "4:3", "3:4", "1:1") or rounded decimal notation (e.g. "2.4:1").
+ */
 export function formatAspectRatio(ratio: number): string {
   if (Math.abs(ratio - 16 / 9) < 0.05) return "16:9";
   if (Math.abs(ratio - 9 / 16) < 0.05) return "9:16";

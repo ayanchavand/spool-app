@@ -25,13 +25,13 @@ import {
   FolderTree,
 } from "lucide-react";
 
-// Layout components (Wave 1)
+// Layout components
 import { Sidebar } from "./components/layout/Sidebar";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Breadcrumb } from "./components/layout/Breadcrumb";
 import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
 
-// UI components (Wave 1)
+// UI components
 import { LoadingBar } from "./components/ui/LoadingBar";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
@@ -40,7 +40,6 @@ import { ThemeProvider } from "./lib/themeContext";
 import { FeaturesProvider } from "./lib/featuresContext";
 import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
 
-// Command palette (Wave 1)
 import { CommandPalette } from "./components/CommandPalette";
 
 // Lazy-loaded feature components
@@ -470,12 +469,9 @@ function AppContent() {
         fontFamily: "var(--font-sans)",
       }}
     >
-      {/* Global loading bar */}
       <LoadingBar visible={isBusy} />
 
-      {/* Body: Sidebar + Main */}
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
-        {/* Sidebar */}
         <Sidebar
           activeRoute={activeRoute}
           hasActiveProject={!!activeRootPath}
@@ -487,7 +483,6 @@ function AppContent() {
           isBusy={isBusy}
         />
 
-        {/* Main content */}
         <main
           style={{
             flex: 1,
@@ -635,13 +630,11 @@ function AppContent() {
         </main>
       </div>
 
-      {/* Status Bar */}
       <StatusBar
         videoCount={scanResult?.videos?.length ?? 0}
         clipCount={totalClips}
       />
 
-      {/* Mobile Bottom Tab Bar */}
       <nav className="rv-mobile-tabbar sm:hidden" aria-label="Main navigation">
         {mobileTabItems.map((item) => {
           const isDisabled = item.requiresProject && !activeRootPath;
@@ -684,7 +677,6 @@ function AppContent() {
         })}
       </nav>
 
-      {/* Command Palette */}
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

@@ -577,7 +577,7 @@ export function FeedFilterBar({
                     activeCountInGroup > 0
                       ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40 font-semibold shadow-xs"
                       : isOpen
-                      ? "bg-[var(--surface-3)] text-white border-[var(--accent)]"
+                      ? "bg-[var(--surface-3)] text-[var(--text-primary)] border-[var(--accent)]"
                       : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                   }`}
                 >
@@ -602,7 +602,7 @@ export function FeedFilterBar({
                       className="absolute left-0 top-full mt-1.5 z-40 w-72 sm:w-80 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-3 shadow-2xl backdrop-blur-xl space-y-3 max-h-[360px] flex flex-col"
                     >
                       <div className="flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)] shrink-0">
-                        <div className="flex items-center gap-1.5 font-semibold text-xs text-white">
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
                           <GroupIcon size={13} className="text-emerald-400" />
                           <span>{group.name} Filter</span>
                         </div>
@@ -648,7 +648,7 @@ export function FeedFilterBar({
                                       className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-all cursor-pointer border ${
                                         isSelected
                                           ? "bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold shadow-xs scale-[1.02]"
-                                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-white hover:bg-[var(--surface-3)]"
+                                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                                       }`}
                                     >
                                       {val} {isSelected && "✓"}
@@ -747,7 +747,7 @@ export function FeedFilterBar({
                       onResetVisibleLimit();
                     }}
                     aria-label={`Remove filter ${attrKey}: ${val}`}
-                    className="hover:text-white ml-0.5 cursor-pointer"
+                    className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer"
                   >
                     <X className="h-3 w-3" />
                   </button>

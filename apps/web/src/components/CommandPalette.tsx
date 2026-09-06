@@ -60,7 +60,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       try {
         localStorage.setItem(RECENT_KEY, JSON.stringify(updated));
       } catch {
-        // Ignore storage errors
+        // Safe to ignore: recent commands cache failure does not impede command execution
       }
       return updated;
     });
@@ -263,7 +263,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           exit="exit"
           onClick={onClose}
         >
-          {/* Container */}
           <motion.div
             className="rv-command-container shadow-2xl"
             variants={modalContentVariants}
@@ -276,7 +275,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             aria-modal="true"
             aria-label="Command Palette"
           >
-            {/* Search input header */}
             <div className="flex items-center gap-3 px-5 py-1 border-b border-[var(--border-default)] bg-[var(--surface-2)]">
               <Search className="w-5 h-5 text-[var(--accent-amber)] shrink-0 animate-pulse" />
               <input
@@ -294,7 +292,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               </kbd>
             </div>
 
-            {/* Results */}
             <div className="rv-command-list p-2 max-h-[380px] overflow-y-auto">
               {filtered.length === 0 && (
                 <div className="py-12 text-center text-[var(--text-ghost)] text-sm font-mono flex flex-col items-center gap-2">
@@ -371,7 +368,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               })}
             </div>
 
-            {/* Command palette footer shortcut legend */}
             <div className="flex items-center justify-between px-4 py-2 bg-[var(--surface-1)] border-t border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-ghost)]">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">

@@ -73,7 +73,7 @@ func LoadConfig() (*AppConfig, error) {
 		return &AppConfig{
 			LastLibraryRoot: "",
 			RecentLibraries: []string{},
-			Port:            4310,
+			Port:            4320,
 			Theme:           "system",
 		}, nil
 	}
@@ -83,7 +83,7 @@ func LoadConfig() (*AppConfig, error) {
 		return &AppConfig{
 			LastLibraryRoot: "",
 			RecentLibraries: []string{},
-			Port:            4310,
+			Port:            4320,
 			Theme:           "system",
 		}, nil
 	}
@@ -92,7 +92,7 @@ func LoadConfig() (*AppConfig, error) {
 		cfg.RecentLibraries = []string{}
 	}
 	if cfg.Port == 0 {
-		cfg.Port = 4310
+		cfg.Port = 4320
 	}
 
 	return &cfg, nil
@@ -126,7 +126,7 @@ func SetLastLibraryRoot(libraryRoot string) error {
 
 	cfg, err := LoadConfig()
 	if err != nil {
-		cfg = &AppConfig{Port: 4310}
+		cfg = &AppConfig{Port: 4320}
 	}
 
 	cfg.LastLibraryRoot = cleanPath

@@ -10,7 +10,7 @@ class ReferenceVaultPreferences(AddonPreferences):
     server_url: StringProperty(
         name="Server URL",
         description="URL of your running Reference Vault instance (local or remote)",
-        default="http://localhost:4310",
+        default="http://localhost:4320",
     ) # type: ignore
 
     def _on_mode_update(self, context):

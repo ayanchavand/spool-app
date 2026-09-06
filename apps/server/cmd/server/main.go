@@ -20,7 +20,7 @@ func getEnv(key, fallback string) string {
 }
 
 func main() {
-	port := getEnv("PORT", "4310")
+	port := getEnv("PORT", "4320")
 	host := getEnv("HOST", "0.0.0.0")
 
 	executableDir, _ := os.Executable()

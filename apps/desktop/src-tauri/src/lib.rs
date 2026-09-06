@@ -11,9 +11,9 @@ struct AppState {
     always_on_top: AtomicBool,
 }
 
-/// Checks if port 4310 is currently listening on localhost.
+/// Checks if port 4320 is currently listening on localhost.
 fn is_server_listening() -> bool {
-    TcpStream::connect("127.0.0.1:4310").is_ok()
+    TcpStream::connect("127.0.0.1:4320").is_ok()
 }
 
 /// Locates the Go server executable.
@@ -62,7 +62,7 @@ fn find_server_executable() -> Option<PathBuf> {
 /// Spawns the backend Go server process if not already running.
 fn start_backend_server() -> Option<Child> {
     if is_server_listening() {
-        println!("[Desktop] Go server already responding on port 4310.");
+        println!("[Desktop] Go server already responding on port 4320.");
         return None;
     }
 
@@ -77,7 +77,7 @@ fn start_backend_server() -> Option<Child> {
     println!("[Desktop] Spawning Go server from: {:?}", server_bin);
 
     let mut cmd = Command::new(&server_bin);
-    cmd.env("PORT", "4310")
+    cmd.env("PORT", "4320")
         .env("HOST", "127.0.0.1");
 
     // On Windows, suppress the console window popup for child processes
@@ -95,7 +95,7 @@ fn start_backend_server() -> Option<Child> {
             // Wait for server to become responsive (up to 10 seconds)
             for _ in 0..50 {
                 if is_server_listening() {
-                    println!("[Desktop] Go server is ready and listening on port 4310.");
+                    println!("[Desktop] Go server is ready and listening on port 4320.");
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(200));

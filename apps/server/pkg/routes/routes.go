@@ -235,21 +235,9 @@ func randomShortUUID() string {
 }
 
 func getProjectsBaseDir() string {
-	if val := os.Getenv("LIBRARY_PATH"); val != "" {
-		return val
-	}
-	// Try /library
-	if err := os.MkdirAll("/library", 0755); err == nil {
-		return "/library"
-	}
-	// Fallback to ./library if /library isn't writable
-	cwd, err := os.Getwd()
-	if err == nil {
-		fallback := filepath.Join(cwd, "library")
-		_ = os.MkdirAll(fallback, 0755)
-		return fallback
-	}
-	return "/library"
+	baseDir := services.GetDefaultLibraryRoot()
+	_ = os.MkdirAll(baseDir, 0755)
+	return baseDir
 }
 
 func scanProjects() (string, []models.ProjectInfo, error) {
@@ -337,10 +325,55 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
+	// Liveness check for root
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		sendJSON(w, http.StatusOK, services.GetSystemHealth())
+	})
+
 	r.Route("/api", func(r chi.Router) {
 		// Compress JSON API responses (scoped to /api to avoid interfering with http.ServeFile media streaming)
 		r.Use(middleware.Compress(5, "application/json"))
 
+		// GET /api/health
+		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			sendJSON(w, http.StatusOK, services.GetSystemHealth())
+		})
+
+		// ─── /api/system ───────────────────────────────────────────────────
+		r.Route("/system", func(r chi.Router) {
+			// GET /api/system/health
+			r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+				sendJSON(w, http.StatusOK, services.GetSystemHealth())
+			})
+
+			// GET /api/system/config
+			r.Get("/config", func(w http.ResponseWriter, r *http.Request) {
+				cfg, err := services.LoadConfig()
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "CONFIG_LOAD_FAILED", err.Error(), "")
+					return
+				}
+				sendJSON(w, http.StatusOK, cfg)
+			})
+
+			// POST /api/system/config
+			r.Post("/config", func(w http.ResponseWriter, r *http.Request) {
+				var req services.AppConfig
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_BODY", "Invalid config body", "")
+					return
+				}
+				if req.LastLibraryRoot != "" {
+					_ = services.SetLastLibraryRoot(req.LastLibraryRoot)
+				}
+				cfg, _ := services.LoadConfig()
+				if req.Theme != "" {
+					cfg.Theme = req.Theme
+					_ = services.SaveConfig(cfg)
+				}
+				sendJSON(w, http.StatusOK, cfg)
+			})
+		})
 
 		// ─── /api/projects ─────────────────────────────────────────────────
 		r.Route("/projects", func(r chi.Router) {

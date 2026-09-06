@@ -63,7 +63,7 @@ func ProbeVideo(filePath string) (ProbeResult, error) {
 
 	cmd := exec.CommandContext(
 		ctx,
-		"ffprobe",
+		GetFFprobePath(),
 		"-v", "error",
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,r_frame_rate",
@@ -106,7 +106,7 @@ func GetVideoDuration(filePath string) (float64, error) {
 
 	cmd := exec.CommandContext(
 		ctx,
-		"ffprobe",
+		GetFFprobePath(),
 		"-v", "error",
 		"-show_entries", "format=duration",
 		"-of", "csv=p=0",
@@ -160,7 +160,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	// Try seeking to the calculated random timestamp
 	cmd := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		GetFFmpegPath(),
 		"-y",
 		"-ss", targetSeek,
 		"-i", videoPath,
@@ -179,7 +179,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	// Fallback: Seek to 1 second if random seek fails
 	cmdFallback := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		GetFFmpegPath(),
 		"-y",
 		"-ss", "00:00:01",
 		"-i", videoPath,
@@ -218,7 +218,7 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	}
 	args = append(args, "-vframes", "1", "-q:v", "2", outputPath)
 
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd := exec.CommandContext(ctx, GetFFmpegPath(), args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
@@ -257,7 +257,7 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		outputPath,
 	}
 
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd := exec.CommandContext(ctx, GetFFmpegPath(), args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[allow(dead_code)]
 struct AppState {
     server_process: Arc<Mutex<Option<Child>>>,
     always_on_top: AtomicBool,

@@ -737,20 +737,12 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 
 		if IsSidecarFile(d.Name()) {
-			if strings.Contains(d.Name(), "_censored") {
-				_ = os.Remove(path)
-			}
 			return nil
 		}
 
 		mType := inferMediaType(d.Name())
 		if mType == "" {
 			return nil
-		}
-
-		isCensored := IsCensoredFile(path)
-		if isCensored {
-			PurgeCensoredSidecar(path)
 		}
 
 		relPath, _ := filepath.Rel(libraryRoot, path)
@@ -768,25 +760,14 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 
 		var tags []string
-		if isCensored {
-			// Inherit tags from parent original sidecar or folder structure
-			sidecarMeta, err := ReadSidecar(path)
-			if err == nil && sidecarMeta != nil {
-				tags = sidecarMeta.Tags
-			} else {
-				tags = ExtractTagsFromPath(forwardRel)
-			}
-			// NEVER call WriteSidecar for censored copies
+		sidecarMeta, err := ReadSidecar(path)
+		if err == nil && sidecarMeta != nil {
+			tags = sidecarMeta.Tags
 		} else {
-			sidecarMeta, err := ReadSidecar(path)
-			if err == nil && sidecarMeta != nil {
-				tags = sidecarMeta.Tags
-			} else {
-				tags = ExtractTagsFromPath(forwardRel)
-				_ = WriteSidecar(path, &SidecarMetadata{
-					Tags: tags,
-				})
-			}
+			tags = ExtractTagsFromPath(forwardRel)
+			_ = WriteSidecar(path, &SidecarMetadata{
+				Tags: tags,
+			})
 		}
 		tagsBytes, _ := json.Marshal(tags)
 

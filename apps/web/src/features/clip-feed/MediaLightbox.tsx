@@ -16,7 +16,6 @@ import {
   RotateCcw,
   Tag,
   Plus,
-  Shield,
   FlipHorizontal,
   FlipVertical,
   Contrast,
@@ -32,7 +31,6 @@ import {
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
 import { splitFolderAndCustomTags } from "./utils";
-import { CensorModal } from "../censor/CensorModal";
 import { GestureGridOverlay } from "../gesture-drawing/GestureGridOverlay";
 import type { GridOverlayType } from "../gesture-drawing/types";
 import { fetchBoards, fetchBoard, saveBoard } from "../../lib/api";
@@ -64,27 +62,6 @@ interface MediaLightboxProps {
   onOpenTagEditor?: (item: FeedMediaItem) => void;
 }
 
-function isCensoredPath(path: string): boolean {
-  const ext = path.split(".").pop() || "";
-  const stem = path.slice(0, -(ext.length + 1));
-  return stem.toLowerCase().endsWith("_censored");
-}
-
-function getOriginalCompanionPath(path: string): string {
-  if (!isCensoredPath(path)) return path;
-  const ext = path.split(".").pop() || "";
-  const stem = path.slice(0, -(ext.length + 1));
-  const cleanStem = stem.replace(/(_censored)+$/i, "");
-  return `${cleanStem}.${ext}`;
-}
-
-function getCensoredCompanionPath(path: string): string {
-  const ext = path.split(".").pop() || "";
-  const stem = path.slice(0, -(ext.length + 1));
-  const cleanStem = stem.replace(/(_censored)+$/i, "");
-  return `${cleanStem}_censored.${ext}`;
-}
-
 const PLAYBACK_RATES = [0.5, 1, 1.25, 1.5, 2];
 
 export function MediaLightbox({
@@ -110,10 +87,8 @@ export function MediaLightbox({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const [isCensorOpen, setIsCensorOpen] = useState(false);
-  const censoringEnabled = useFeature("censoring");
-  const [activeMediaPath, setActiveMediaPath] = useState(item.mediaPath);
-  const [activeMediaUrl, setActiveMediaUrl] = useState(item.mediaUrl);
+  const activeMediaPath = item.mediaPath;
+  const activeMediaUrl = item.mediaUrl;
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Artist inspection states (matching gesture practice HUD)
@@ -150,25 +125,9 @@ export function MediaLightbox({
   const isImage = item.mediaType === "image" || item.mediaType === "gif";
 
   useEffect(() => {
-    if (!censoringEnabled && isCensoredPath(item.mediaPath)) {
-      const origPath = getOriginalCompanionPath(item.mediaPath);
-      setActiveMediaPath(origPath);
-      const origUrl = item.mediaUrl.replace(/_censored(?=\.[^.]+$)/i, "");
-      setActiveMediaUrl(origUrl);
-    } else {
-      setActiveMediaPath(item.mediaPath);
-      setActiveMediaUrl(item.mediaUrl);
-    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [item.mediaPath, item.mediaUrl, censoringEnabled]);
-
-  const isCurrentCensored = isCensoredPath(activeMediaPath);
-  const originalCompanionPath = getOriginalCompanionPath(activeMediaPath);
-  const censoredCompanionPath = getCensoredCompanionPath(activeMediaPath);
-
-  const originalUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(originalCompanionPath)}`;
-  const censoredUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(censoredCompanionPath)}`;
+  }, [item.mediaPath, item.mediaUrl]);
 
   const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(item.mediaPath, item.tags);
 
@@ -475,47 +434,8 @@ export function MediaLightbox({
           </div>
         </div>
 
-        {/* Center: In-Line Tags, Breadcrumbs & Censored Companion */}
+        {/* Center: In-Line Tags & Breadcrumbs */}
         <div className="flex items-center justify-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar py-0.5 max-w-[48vw]">
-          {/* Censored Companion Switcher (when available and censoring is enabled) */}
-          {censoringEnabled && (
-            <div className="flex items-center rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] p-1 font-mono text-xs backdrop-blur-xl shadow-lg shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMediaPath(originalCompanionPath);
-                  setActiveMediaUrl(originalUrl);
-                }}
-                className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                  !isCurrentCensored
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-sm"
-                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Original
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (isCurrentCensored) {
-                    setActiveMediaPath(censoredCompanionPath);
-                    setActiveMediaUrl(censoredUrl);
-                  } else {
-                    setIsCensorOpen(true);
-                  }
-                }}
-                className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
-                  isCurrentCensored
-                    ? "bg-cyan-500 text-white font-bold shadow-sm"
-                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Shield className="h-3 w-3 text-cyan-200" />
-                <span>{isCurrentCensored ? "Censored" : "Censor"}</span>
-              </button>
-            </div>
-          )}
-
           {/* Folder breadcrumb pill */}
           {folderBreadcrumbs.length > 0 && (
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
@@ -864,7 +784,7 @@ export function MediaLightbox({
 
         <div className="w-[1px] h-5 bg-white/12" />
 
-        {/* Feature Actions Group (Blender, Palette, Moodboard, Practice, Censor, Copy, Favorite, Delete, Link) */}
+        {/* Feature Actions Group (Blender, Palette, Moodboard, Practice, Copy, Favorite, Delete, Link) */}
         <div className="flex items-center gap-1">
           {/* Send to Blender */}
           <HudTooltip label="Send to Blender (Shift+B)">
@@ -945,20 +865,6 @@ export function MediaLightbox({
             </HudTooltip>
           )}
 
-          {/* Censor Studio */}
-          {censoringEnabled && (
-            <HudTooltip label="Censor Studio">
-              <button
-                type="button"
-                onClick={() => setIsCensorOpen(true)}
-                aria-label="Open Censor Studio"
-                className="flex items-center justify-center h-8 w-8 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 transition cursor-pointer"
-              >
-                <Shield className="h-4 w-4" />
-              </button>
-            </HudTooltip>
-          )}
-
           {/* Copy Path */}
           <HudTooltip label="Copy Path">
             <button
@@ -1034,17 +940,6 @@ export function MediaLightbox({
             onClose={() => setIsDrawMode(false)}
           />
         </div>
-      )}
-
-      {/* Censor Studio Modal */}
-      {censoringEnabled && isCensorOpen && (
-        <CensorModal
-          isOpen={isCensorOpen}
-          onClose={() => setIsCensorOpen(false)}
-          rootPath={rootPath}
-          mediaRelativePath={item.mediaPath}
-          mediaUrl={item.mediaUrl}
-        />
       )}
     </div>,
     document.body

@@ -4,10 +4,9 @@ import type {
   LibraryConfigFieldType,
   AttributeGroup,
   ProjectInfo,
-  SortMediaAspectPreset,
 } from "@reference-vault/shared";
 
-export type TabType = "all" | "features" | "project" | "metadata" | "display" | "media-wall" | "censor";
+export type TabType = "all" | "features" | "project" | "metadata" | "display" | "media-wall";
 
 export interface SettingsProps {
   videoLibraryPath: string;
@@ -37,12 +36,3 @@ export interface PresetGroupPack {
   fields: PresetSchema[];
 }
 
-export interface SortPresetOption {
-  id: SortMediaAspectPreset;
-  title: string;
-  badge: string;
-  defaultFolder: string;
-  icon: string;
-  description: string;
-  ruleSummary: string;
-}

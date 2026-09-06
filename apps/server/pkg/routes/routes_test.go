@@ -439,8 +439,6 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	// 2. Add sample media files into refvault_media/
 	img1 := filepath.Join(tempDir, "refvault_media", "hero.jpg")
 	_ = os.WriteFile(img1, []byte("hero image data"), 0644)
-	img1Censored := filepath.Join(tempDir, "refvault_media", "hero_censored.jpg")
-	_ = os.WriteFile(img1Censored, []byte("hero censored image data"), 0644)
 	_ = services.WriteSidecar(img1, &services.SidecarMetadata{Tags: []string{"hero", "warrior"}})
 
 	img2 := filepath.Join(tempDir, "refvault_media", "villain.png")
@@ -467,11 +465,11 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 		t.Fatalf("Expected folders in tree response")
 	}
 
-	// 3.5 Create a moodboard referencing hero.jpg and hero_censored.jpg to verify board updates
+	// 3.5 Create a moodboard referencing hero.jpg and villain.png to verify board updates
 	boardsDir := filepath.Join(tempDir, "boards")
 	_ = os.MkdirAll(boardsDir, 0755)
 	boardHeroPath := "refvault_media/hero.jpg"
-	boardHeroCensoredPath := "refvault_media/hero_censored.jpg"
+	boardVillainPath := "refvault_media/villain.png"
 	boardData, _ := json.MarshalIndent(models.CanvasBoard{
 		ID:        "test_board",
 		Name:      "Test Board",
@@ -479,16 +477,16 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 		UpdatedAt: "2026-01-01T00:00:00Z",
 		Nodes: []models.CanvasNode{
 			{ID: "node-hero", Type: "image", RelativePath: &boardHeroPath},
-			{ID: "node-censored", Type: "image", RelativePath: &boardHeroCensoredPath},
+			{ID: "node-villain", Type: "image", RelativePath: &boardVillainPath},
 		},
 	}, "", "  ")
 	_ = os.WriteFile(filepath.Join(boardsDir, "test_board.json"), boardData, 0644)
 
-	// 4. Test POST /api/media/batch-move (moving hero_censored.jpg should move hero.jpg and hero_censored.jpg and sidecar)
+	// 4. Test POST /api/media/batch-move
 	moveBody, _ := json.Marshal(models.BatchMoveMediaRequest{
 		RootPath: tempDir,
 		MediaRelativePaths: []string{
-			"refvault_media/hero_censored.jpg",
+			"refvault_media/hero.jpg",
 			"refvault_media/villain.png",
 		},
 		TargetCategory: "character_designs",
@@ -507,14 +505,10 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 		t.Errorf("Expected 2 moved items, got %d", moveResp.MovedCount)
 	}
 
-	// Verify both hero.jpg and hero_censored.jpg moved on disk to character_designs
+	// Verify hero.jpg moved on disk to character_designs
 	destHero := filepath.Join(tempDir, "refvault_media", "character_designs", "hero.jpg")
-	destHeroCensored := filepath.Join(tempDir, "refvault_media", "character_designs", "hero_censored.jpg")
 	if _, err := os.Stat(destHero); err != nil {
 		t.Errorf("hero.jpg not found in character_designs")
-	}
-	if _, err := os.Stat(destHeroCensored); err != nil {
-		t.Errorf("hero_censored.jpg not found in character_designs")
 	}
 	if _, err := os.Stat(services.GetSidecarPath(destHero)); err != nil {
 		t.Errorf("hero sidecar not found in character_designs: %v", err)
@@ -527,8 +521,8 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	if *boardPostMove.Nodes[0].RelativePath != "refvault_media/character_designs/hero.jpg" {
 		t.Errorf("Expected board hero node updated to character_designs/hero.jpg, got %s", *boardPostMove.Nodes[0].RelativePath)
 	}
-	if *boardPostMove.Nodes[1].RelativePath != "refvault_media/character_designs/hero_censored.jpg" {
-		t.Errorf("Expected board censored node updated to character_designs/hero_censored.jpg, got %s", *boardPostMove.Nodes[1].RelativePath)
+	if *boardPostMove.Nodes[1].RelativePath != "refvault_media/character_designs/villain.png" {
+		t.Errorf("Expected board villain node updated to character_designs/villain.png, got %s", *boardPostMove.Nodes[1].RelativePath)
 	}
 
 	// 5. Test POST /api/media/folder/rename
@@ -556,8 +550,8 @@ func TestMediaOrganizerEndpoints(t *testing.T) {
 	if *boardPostRename.Nodes[0].RelativePath != "refvault_media/characters/hero.jpg" {
 		t.Errorf("Expected board hero node updated to characters/hero.jpg, got %s", *boardPostRename.Nodes[0].RelativePath)
 	}
-	if *boardPostRename.Nodes[1].RelativePath != "refvault_media/characters/hero_censored.jpg" {
-		t.Errorf("Expected board censored node updated to characters/hero_censored.jpg, got %s", *boardPostRename.Nodes[1].RelativePath)
+	if *boardPostRename.Nodes[1].RelativePath != "refvault_media/characters/villain.png" {
+		t.Errorf("Expected board villain node updated to characters/villain.png, got %s", *boardPostRename.Nodes[1].RelativePath)
 	}
 
 	// 6. Test POST /api/media/folder/delete with "move_to_parent"

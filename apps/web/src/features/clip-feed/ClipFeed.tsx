@@ -6,7 +6,7 @@ import { TagInput, getTagColorClass } from "../../components/ui/TagInput";
 import { Dialog } from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { PaletteViewerModal } from "./PaletteViewerModal";
-import { Film, Loader2, ArrowUp, Shield } from "lucide-react";
+import { Film, Loader2, ArrowUp } from "lucide-react";
 import { motionPhysics, mediaCardVariants } from "../../lib/motionTokens";
 
 // ── Decomposed components ──────────────────────────────────────────────
@@ -18,13 +18,11 @@ import { FeedSkeleton } from "./FeedSkeleton";
 import { ImmersiveFeedView } from "./ImmersiveFeedView";
 import { MediaLightbox } from "./MediaLightbox";
 import { ToastStack } from "./ToastStack";
-import { CensorModal } from "../censor/CensorModal";
 
 // ── Hooks ──────────────────────────────────────────────────────────────
 import { useMediaFeed, INITIAL_BATCH_SIZE } from "./hooks/useMediaFeed";
 import { useToastQueue } from "./hooks/useToastQueue";
 import { useSendToBlender } from "../../lib/useSendToBlender";
-import { useFeature } from "../../lib/featuresContext";
 
 // ── Types & utilities ──────────────────────────────────────────────────
 import type { FeedMediaItem } from "./types";
@@ -47,7 +45,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   // ── Data & filter state (extracted into hook) ──
   const feed = useMediaFeed({ rootPath });
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
-  const censoringEnabled = useFeature("censoring");
 
   // ── Toast system ──
   const { toasts, addToast, dismissToast } = useToastQueue();
@@ -55,7 +52,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
   // ── Modal / UI state ──
   const [activeModalItem, setActiveModalItem] = useState<FeedMediaItem | null>(null);
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
-  const [censorModalItem, setCensorModalItem] = useState<FeedMediaItem | null>(null);
   const [globalMuted, setGlobalMuted] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -143,10 +139,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
 
   const handleClickPalette = useCallback((item: FeedMediaItem) => {
     setPaletteModalItem(item);
-  }, []);
-
-  const handleClickCensor = useCallback((item: FeedMediaItem) => {
-    setCensorModalItem(item);
   }, []);
 
   const handleCardSelectTag = useCallback((tag: string) => {
@@ -254,19 +246,11 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
     (item: FeedMediaItem) => {
       if (pendingDeletionsRef.current.has(item.id)) return;
 
-      const targetBase = item.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "");
-      let companionItems: FeedMediaItem[] = [];
       let itemIndex = 0;
 
       feed.setItems((prev) => {
         itemIndex = prev.findIndex((i) => i.id === item.id);
-        companionItems = prev.filter(
-          (i) => i.id !== item.id && i.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "") === targetBase
-        );
-        return prev.filter((i) => {
-          if (i.id === item.id) return false;
-          return i.mediaPath.replace(/_censored(?=\.[^.]+$)/i, "") !== targetBase;
-        });
+        return prev.filter((i) => i.id !== item.id);
       });
 
       if (activeModalItem?.id === item.id) {
@@ -279,7 +263,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         }
       }
       if (paletteModalItem?.id === item.id) setPaletteModalItem(null);
-      if (censorModalItem?.id === item.id) setCensorModalItem(null);
 
       const timer = setTimeout(() => {
         commitBackendDelete(item);
@@ -293,7 +276,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
 
       pendingDeletionsRef.current.set(item.id, {
         item,
-        companionItems,
+        companionItems: [],
         index: itemIndex >= 0 ? itemIndex : 0,
         timer,
         toastId,
@@ -303,7 +286,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       feed,
       activeModalItem,
       paletteModalItem,
-      censorModalItem,
       activeModalIndex,
       addToast,
       handleUndoDelete,
@@ -368,18 +350,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         libraryConfig={feed.libraryConfig}
       />
 
-      {/* Active Privacy Shield Banner (Configured in Settings) */}
-      {censoringEnabled && feed.onlyCensored && (
-        <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-cyan-300 text-xs font-mono shadow-[0_0_15px_rgba(6,182,212,0.15)] animate-[rv-fade-in_0.2s_ease-out]">
-          <div className="flex items-center gap-2.5">
-            <Shield className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>
-              <strong>Strict Privacy Mode Active:</strong> Displaying only AI-censored protected images ({feed.censoredCount} total). Uncensored originals are hidden (configured in Settings).
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* Filter bar */}
       <FeedFilterBar
         filterType={feed.filterType}
@@ -428,12 +398,10 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
       {/* Empty state */}
       {!feed.isLoading && !feed.error && feed.filteredItems.length === 0 && (
         <EmptyState
-          icon={censoringEnabled && feed.onlyCensored ? <Shield className="text-cyan-400" /> : <Film />}
-          title={censoringEnabled && feed.onlyCensored ? "No censored images found" : "No media items found"}
+          icon={<Film />}
+          title="No media items found"
           description={
-            censoringEnabled && feed.onlyCensored
-              ? "No protected image copies were found in this library. Open any image in Lightbox to apply Censor Studio protection, or configure automatic filters in Settings."
-              : feed.hasActiveFilters
+            feed.hasActiveFilters
               ? "No items match your current filter or search criteria."
               : "No media items or clips were found in this library."
           }
@@ -481,7 +449,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                       onToggleGlobalMute={handleToggleGlobalMute}
                       onClickCard={handleClickCard}
                       onClickPalette={handleClickPalette}
-                      onClickCensor={censoringEnabled ? handleClickCensor : undefined}
                       onSelectTag={handleCardSelectTag}
                       onCopyPath={handleCopyPath}
                       onOpenTagEditor={handleOpenTagEditor}
@@ -539,17 +506,6 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onSelectTag={(tag) => feed.setSelectedTag(tag)}
           onSetPlaybackRate={setPlaybackRate}
           onOpenTagEditor={handleOpenTagEditor}
-        />
-      )}
-
-      {/* Censor Studio Modal */}
-      {censoringEnabled && censorModalItem && (
-        <CensorModal
-          isOpen={!!censorModalItem}
-          onClose={() => setCensorModalItem(null)}
-          rootPath={rootPath}
-          mediaRelativePath={censorModalItem.mediaPath}
-          mediaUrl={censorModalItem.mediaUrl}
         />
       )}
 

@@ -1,11 +1,10 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
-import { Shield, Flame, Box, Pin, type LucideIcon } from "lucide-react";
+import { Flame, Box, Pin, type LucideIcon } from "lucide-react";
 
 /**
  * App Feature Toggles Context & Event Bus.
  *
  * Manages runtime enablement of high-level application modules:
- * - censoring: AI NSFW detection & masking studio
  * - gestureDrawing: Timed gesture sketching practice HUD & sequences
  * - blenderBridge: Real-time 3D reference pusher to Blender
  * - pinterestImport: Web pinboard scraper and downloader
@@ -14,13 +13,13 @@ import { Shield, Flame, Box, Pin, type LucideIcon } from "lucide-react";
  * across tabs via `storage` events and across decoupled components
  * via the `rv-feature-change` CustomEvent.
  */
-export type FeatureId = "censoring" | "gestureDrawing" | "blenderBridge" | "pinterestImport";
+export type FeatureId = "gestureDrawing" | "blenderBridge" | "pinterestImport";
 
 export interface FeatureMeta {
   id: FeatureId;
   name: string;
   badge?: string;
-  category: "AI & Privacy" | "Studio & Practice" | "Integrations";
+  category: "Studio & Practice" | "Integrations";
   description: string;
   disappliedEffect: string;
   icon: LucideIcon;
@@ -28,16 +27,6 @@ export interface FeatureMeta {
 }
 
 export const APP_FEATURES: FeatureMeta[] = [
-  {
-    id: "censoring",
-    name: "AI Privacy Shield & NSFW Censoring",
-    badge: "AI Privacy",
-    category: "AI & Privacy",
-    description: "Automatic AI & manual visual privacy tools, Censor Studio, video filter tools, and sensitive content shields.",
-    disappliedEffect: "When disabled, all censor buttons, badges, modals, and privacy filter toggles are completely hidden across the app, and protected copies are hidden.",
-    icon: Shield,
-    defaultEnabled: true,
-  },
   {
     id: "gestureDrawing",
     name: "Gesture Drawing Practice Studio",

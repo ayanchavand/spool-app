@@ -2,13 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   VideoDetail as VideoDetailType,
   LibraryConfig,
-  CensorVideoProgress,
-  CensorStyle,
-  CensorShape,
-  CensorTarget,
-  CensorStyleOptions,
 } from '@reference-vault/shared';
-import { CensorVideoModal } from '../censor/CensorVideoModal';
 import { VideoPlayer } from './components/VideoPlayer';
 import { MetadataPanel } from './components/MetadataPanel';
 import { ClipCard } from './components/ClipCard';
@@ -31,16 +25,14 @@ import {
   SlidersHorizontal,
   RefreshCw,
   VideoOff,
-  Shield,
   Star,
   Tag,
   User,
 } from 'lucide-react';
-import { getVideoDetail, putVideoMetadata, regenerateThumbnails, censorVideo } from '../../lib/api';
+import { getVideoDetail, putVideoMetadata, regenerateThumbnails } from '../../lib/api';
 import { useToast } from '../../components/ui';
 import { BlenderIcon } from '../../components/ui/BlenderIcon';
 import { useSendToBlender } from '../../lib/useSendToBlender';
-import { useFeature } from '../../lib/featuresContext';
 
 interface VideoDetailProps {
   rootPath: string;
@@ -66,27 +58,6 @@ function formatSeconds(sec: number): string {
   const s = Math.floor(sec % 60);
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
-}
-
-function isCensoredPath(path: string): boolean {
-  const ext = path.split('.').pop() || '';
-  const stem = path.slice(0, -(ext.length + 1));
-  return stem.toLowerCase().endsWith('_censored');
-}
-
-function getOriginalCompanionPath(path: string): string {
-  if (!isCensoredPath(path)) return path;
-  const ext = path.split('.').pop() || '';
-  const stem = path.slice(0, -(ext.length + 1));
-  const cleanStem = stem.replace(/(_censored)+$/i, '');
-  return `${cleanStem}.${ext}`;
-}
-
-function getCensoredCompanionPath(path: string): string {
-  const ext = path.split('.').pop() || '';
-  const stem = path.slice(0, -(ext.length + 1));
-  const cleanStem = stem.replace(/(_censored)+$/i, '');
-  return `${cleanStem}_censored.${ext}`;
 }
 
 export function VideoDetail({
@@ -140,103 +111,11 @@ export function VideoDetail({
 
   const { showToast } = useToast();
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
-  const censoringEnabled = useFeature("censoring");
-  const [isCensoringClip, setIsCensoringClip] = useState(false);
-  const [censorProgress, setCensorProgress] = useState<CensorVideoProgress | null>(null);
-  const [isCensorConfigModalOpen, setIsCensorConfigModalOpen] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedRanges, setBufferedRanges] = useState<Array<{ start: number; end: number }>>([]);
-
-  const isCurrentCensored = isCensoredPath(selectedMediaPath);
-  const originalCompanionPath = getOriginalCompanionPath(selectedMediaPath);
-  const censoredCompanionPath = getCensoredCompanionPath(selectedMediaPath);
-
-  useEffect(() => {
-    if (!censoringEnabled && isCensoredPath(selectedMediaPath)) {
-      setSelectedMediaPath(getOriginalCompanionPath(selectedMediaPath));
-    }
-  }, [selectedMediaPath, censoringEnabled]);
-
-  const companionCensoredExists = useMemo(() => {
-    if (!censoringEnabled) return false;
-    if (isCurrentCensored) return true;
-    return video.clips.some((c) => c.mediaPath.toLowerCase() === censoredCompanionPath.toLowerCase());
-  }, [video.clips, isCurrentCensored, censoredCompanionPath, censoringEnabled]);
-
-  const handleOpenCensorModal = () => {
-    if (!selectedMediaPath || isCensoringClip) return;
-    setIsCensorConfigModalOpen(true);
-  };
-
-  const handleStartCensorWithConfig = async (config: {
-    style: CensorStyle;
-    shape: CensorShape;
-    targets: CensorTarget[];
-    scale: number;
-    margin: number;
-    feather: number;
-    adaptive: boolean;
-    styleOptions: CensorStyleOptions;
-  }) => {
-    if (!selectedMediaPath || isCensoringClip) return;
-    setIsCensoringClip(true);
-    setCensorProgress({
-      jobId: '',
-      status: 'processing',
-      phase: 'starting',
-      currentFrame: 0,
-      totalFrames: 0,
-      percent: 0,
-      detectionsCount: 0,
-      fps: 0,
-      elapsedSec: 0,
-      etaSec: 0,
-    });
-    try {
-      const res = await censorVideo(
-        {
-          rootPath,
-          mediaRelativePath: selectedMediaPath,
-          style: config.style,
-          shape: config.shape,
-          targets: config.targets,
-          scale: config.scale,
-          margin: config.margin,
-          feather: config.feather,
-          adaptive: config.adaptive,
-          styleOptions: config.styleOptions,
-        },
-        (progress) => {
-          setCensorProgress(progress);
-        }
-      );
-      const refreshed = await getVideoDetail({
-        rootPath,
-        videoRelativePath: video.relativePath,
-      });
-      onUpdateVideoDetail(refreshed.video);
-      if (res.censoredRelativePath) {
-        setSelectedMediaPath(res.censoredRelativePath);
-      }
-      showToast({
-        type: 'success',
-        title: 'Clip Censored',
-        message: `Protected video created (${res.detectionsCount} sensitive frames censored in ${(res.elapsedMs / 1000).toFixed(1)}s).`,
-      });
-    } catch (err: any) {
-      showToast({
-        type: 'error',
-        title: 'Video Censor Failed',
-        message: err?.message || 'Failed to censor clip.',
-      });
-    } finally {
-      setIsCensoringClip(false);
-      setTimeout(() => setCensorProgress(null), 3000);
-    }
-  };
 
   const mediaUrl = useMemo(() => {
     return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
@@ -484,28 +363,6 @@ export function VideoDetail({
               <span className="font-mono text-[11px] hidden sm:inline">New Cover</span>
             </button>
 
-            {censoringEnabled && (
-              <button
-                type="button"
-                disabled={isCensoringClip}
-                onClick={handleOpenCensorModal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--accent-cyan-muted)] text-xs font-medium text-[var(--accent-cyan)] transition-all cursor-pointer disabled:opacity-50"
-                title="Configure and run AI censor detection on this video / active clip"
-              >
-                {isCensoringClip ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span className="font-mono text-[11px]">Censoring…</span>
-                  </>
-                ) : (
-                  <>
-                    <Shield className="h-3.5 w-3.5" />
-                    <span className="font-mono text-[11px]">{isCurrentCensored ? 'Re-Censor' : 'Censor'}</span>
-                  </>
-                )}
-              </button>
-            )}
-
             {/* ── Metadata Drawer Open Button ── */}
             <button
               type="button"
@@ -637,79 +494,9 @@ export function VideoDetail({
         </div>
       </div>
 
-      {/* ── Active Video Censor Live Progress Banner (if active) ─────────────── */}
-      {censoringEnabled && isCensoringClip && (
-        <div className="relative overflow-hidden rounded-2xl p-4 bg-[var(--surface-2)] shadow-[var(--shadow-lg)] backdrop-blur-xl animate-[rv-fade-up_0.25s_ease-out]">
-          <div className="relative z-10 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)] shadow-sm">
-                  <Shield className="h-4 w-4 animate-pulse" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                      EraX NSFW Censor Engine
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]">
-                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                      {censorProgress?.phase || 'Processing'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] truncate max-w-md">
-                    Censoring: <span className="font-mono text-[var(--accent-cyan)]">{selectedMediaPath.split('/').pop()}</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Telemetry Pills */}
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                {censorProgress && censorProgress.fps > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-3)] text-[var(--text-primary)]">
-                    ⚡ {censorProgress.fps.toFixed(1)} FPS
-                  </span>
-                )}
-                {censorProgress && censorProgress.detectionsCount > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
-                    🛡️ {censorProgress.detectionsCount} Detections
-                  </span>
-                )}
-                {censorProgress && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)]">
-                    ⏱️ Elapsed: {formatSeconds(censorProgress.elapsedSec)}
-                    {censorProgress.etaSec > 0 ? ` · ETA: ${formatSeconds(censorProgress.etaSec)}` : ''}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Progress Bar Track */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-[var(--text-secondary)] font-medium">
-                  {censorProgress?.totalFrames && censorProgress.totalFrames > 0
-                    ? `Frame ${censorProgress.currentFrame} of ${censorProgress.totalFrames}`
-                    : 'Extracting video frames & initializing model…'}
-                </span>
-                <span className="text-[var(--accent-cyan)] font-bold text-sm">
-                  {(censorProgress?.percent || 0).toFixed(1)}%
-                </span>
-              </div>
-
-              <div className="h-2 w-full rounded-full bg-[var(--surface-4)] p-0.5 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[var(--accent-cyan)] shadow-[0_0_12px_rgba(6,182,212,0.8)] transition-all duration-250 ease-out"
-                  style={{ width: `${Math.max(2, Math.min(100, censorProgress?.percent || 0))}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ── Main Hero Video Player (Clean, Borderless Centerpiece) ─────────── */}
       <div className="flex flex-col gap-2 group">
-        {/* Stream status indicator & Censored toggle */}
+        {/* Stream status indicator */}
         <div className="flex flex-wrap items-center justify-between px-1 text-xs font-mono text-[var(--text-secondary)] gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
@@ -720,59 +507,6 @@ export function VideoDetail({
               ({selectedMediaPath.split('/').pop()})
             </span>
           </div>
-
-          {/* Censored vs Original Tabs / Censor Action */}
-          {censoringEnabled && (
-            <div className="flex items-center gap-2 shrink-0">
-              {companionCensoredExists ? (
-                <div className="flex items-center rounded-lg bg-[var(--surface-2)] p-0.5 font-mono text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMediaPath(originalCompanionPath)}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                      !isCurrentCensored
-                        ? 'bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs'
-                        : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Original
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMediaPath(censoredCompanionPath)}
-                    className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all cursor-pointer ${
-                      isCurrentCensored
-                        ? 'bg-[var(--accent-cyan)] text-black font-bold shadow-xs'
-                        : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Shield className="h-3 w-3" />
-                    <span>Censored</span>
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isCensoringClip}
-                  onClick={handleOpenCensorModal}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--accent-cyan-muted)] hover:text-[var(--accent-cyan)] text-[var(--text-secondary)] text-[11px] font-mono font-medium transition-all cursor-pointer disabled:opacity-50"
-                  title="Configure and generate a protected censored copy of this clip"
-                >
-                  {isCensoringClip ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Censoring…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Shield className="h-3.5 w-3.5" />
-                      <span>Censor Clip</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Video Player Viewport */}
@@ -1018,31 +752,11 @@ export function VideoDetail({
             onDeleteVideo={onDeleteVideo}
             onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
             libraryConfig={libraryConfig}
-            onCensorClip={censoringEnabled ? handleOpenCensorModal : undefined}
-            isCensoringClip={censoringEnabled ? isCensoringClip : false}
-            censorProgress={censoringEnabled ? censorProgress : null}
             className="border-0 bg-transparent p-0 shadow-none"
             onClose={() => setIsMetadataDrawerOpen(false)}
           />
         </div>
       </div>
-
-      {/* ── Censor Video Configuration Modal ────────────────────────────────── */}
-      {censoringEnabled && isCensorConfigModalOpen && (
-        <CensorVideoModal
-          isOpen={isCensorConfigModalOpen}
-          onClose={() => setIsCensorConfigModalOpen(false)}
-          rootPath={rootPath}
-          mediaRelativePath={selectedMediaPath}
-          videoTitle={videoDisplayTitle}
-          posterUrl={posterUrl}
-          duration={duration}
-          width={video.width}
-          height={video.height}
-          framerate={video.framerate}
-          onStartCensor={handleStartCensorWithConfig}
-        />
-      )}
     </div>
   );
 }

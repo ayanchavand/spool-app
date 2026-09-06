@@ -27,7 +27,7 @@ export interface VaultEventMap {
   "rv-thumbnails-regenerated": CustomEvent<void>;
 
   /**
-   * Dispatched when a top-level application feature (censoring, gesture, blender, pinterest) is toggled.
+   * Dispatched when a top-level application feature (gesture, blender, pinterest) is toggled.
    * Listeners: Sidebar, Settings, FeaturesContext subscribers.
    */
   "rv-feature-change": CustomEvent<{ id: FeatureId; enabled: boolean }>;

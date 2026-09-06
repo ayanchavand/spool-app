@@ -67,7 +67,6 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
         {APP_FEATURES.map((feature) => {
           const isEnabled = isFeatureEnabled(feature.id);
           const Icon = feature.icon;
-          const isCensoring = feature.id === "censoring";
 
           return (
             <div
@@ -84,9 +83,7 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
                   <div
                     className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                       isEnabled
-                        ? isCensoring
-                          ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
-                          : "bg-[var(--accent-subtle)] border-[var(--border-default)] text-[var(--accent)]"
+                        ? "bg-[var(--accent-subtle)] border-[var(--border-default)] text-[var(--accent)]"
                         : "bg-white/[0.03] border-white/10 text-white/40"
                     }`}
                   >
@@ -124,31 +121,12 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
                     </p>
 
                     {/* Disapplied / Active explanation note */}
-                    {!isEnabled ? (
+                    {!isEnabled && (
                       <div className="flex items-start gap-2 pt-1 text-[11px] text-amber-300/90 font-mono bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
                         <EyeOff className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-400" />
                         <span>{feature.disappliedEffect}</span>
                       </div>
-                    ) : isCensoring ? (
-                      <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-cyan-300/90 bg-cyan-950/30 border border-cyan-500/20 rounded-xl px-3 py-2">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                          <span>
-                            Censor buttons active across Media Wall, Lightbox, Video Browser, and Organizer.
-                          </span>
-                        </div>
-                        {onNavigateTab && (
-                          <button
-                            type="button"
-                            onClick={() => onNavigateTab("censor")}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-white underline underline-offset-2 shrink-0 cursor-pointer"
-                          >
-                            <span>Configure AI Censor Tab</span>
-                            <ArrowRight className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    ) : null}
+                    )}
                   </div>
                 </div>
 
@@ -161,9 +139,7 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
                     aria-label={`Toggle ${feature.name}`}
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                       isEnabled
-                        ? isCensoring
-                          ? "bg-cyan-500 shadow-[0_0_12px_rgba(6,182,212,0.5)]"
-                          : "bg-[var(--accent)]"
+                        ? "bg-[var(--accent)]"
                         : "bg-white/10 hover:bg-white/20"
                     }`}
                   >

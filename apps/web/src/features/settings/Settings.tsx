@@ -18,12 +18,7 @@ import {
   showTitleInListKey,
   showTitleInBoardKey,
   focusBlurEnabledKey,
-  defaultCensorStyleKey,
-  censorStyleOptionsKey,
-  onlyCensoredKey,
-  featureCensoringKey,
   PRESET_SCHEMAS,
-  SORT_PRESET_OPTIONS,
   HOVER_DELAY_OPTIONS,
 } from "./constants";
 import type { TabType, SettingsProps } from "./types";
@@ -32,7 +27,6 @@ import { ProjectSettingsTab } from "./components/ProjectSettingsTab";
 import { CategoriesSettingsTab } from "./components/CategoriesSettingsTab";
 import { DisplaySettingsTab } from "./components/DisplaySettingsTab";
 import { MediaWallSettingsTab } from "./components/MediaWallSettingsTab";
-import { PrivacySettingsTab } from "./components/PrivacySettingsTab";
 import { useFeatures, APP_FEATURES } from "../../lib/featuresContext";
 import { Input } from "../../components/ui";
 
@@ -41,12 +35,7 @@ export {
   showTitleInListKey,
   showTitleInBoardKey,
   focusBlurEnabledKey,
-  defaultCensorStyleKey,
-  censorStyleOptionsKey,
-  onlyCensoredKey,
-  featureCensoringKey,
   PRESET_SCHEMAS,
-  SORT_PRESET_OPTIONS,
   HOVER_DELAY_OPTIONS,
 };
 export type { TabType, SettingsProps };
@@ -72,8 +61,7 @@ export function Settings({
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const { isFeatureEnabled, features } = useFeatures();
-  const censoringEnabled = isFeatureEnabled("censoring");
+  const { features } = useFeatures();
 
   const videoCategoriesCount = useMemo(
     () => libraryConfig.fields.filter((f) => f.type === "video").length,
@@ -96,8 +84,7 @@ export function Settings({
     return Object.values(features).filter(Boolean).length;
   }, [features]);
 
-  // If user disables censoring while on the censor tab, reset to features tab
-  const currentTab = !censoringEnabled && activeTab === "censor" ? "features" : activeTab;
+  const currentTab = activeTab;
 
   const tabList = useMemo(() => {
     const items: Array<{
@@ -114,11 +101,8 @@ export function Settings({
       { id: "display", label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount, shortcutKey: "5" },
       { id: "media-wall", label: "Media Wall", icon: Play, shortcutKey: "6" },
     ];
-    if (censoringEnabled) {
-      items.push({ id: "censor", label: "AI Privacy & Sorter", icon: Shield, shortcutKey: "7" });
-    }
     return items;
-  }, [activeFeaturesCount, libraryConfig.fields.length, activeDisplayTweaksCount, censoringEnabled]);
+  }, [activeFeaturesCount, libraryConfig.fields.length, activeDisplayTweaksCount]);
 
   // Comprehensive Search Index across all setting items
   const allSearchableItems: SearchResultItem[] = useMemo(() => {
@@ -237,30 +221,8 @@ export function Settings({
       icon: Play,
     });
 
-    // 6. Privacy & Sorter
-    if (censoringEnabled) {
-      items.push({
-        id: "censor-engine",
-        tab: "censor",
-        tabLabel: "AI Privacy & Sorter",
-        title: "AI Detection Engine Status",
-        description: "Local AI censor service running on your computer for private frame scanning.",
-        tags: ["ai", "censor", "status", "python", "service"],
-        icon: Shield,
-      });
-      items.push({
-        id: "censor-auto-sorter",
-        tab: "censor",
-        tabLabel: "AI Privacy & Sorter",
-        title: "AI Media Sorter & Filter Rules",
-        description: "Filter and auto-organize reference media based on AI detection rules.",
-        tags: ["sorter", "rules", "filter", "auto-sort", "organize"],
-        icon: Shield,
-      });
-    }
-
     return items;
-  }, [libraryConfig.fields, censoringEnabled]);
+  }, [libraryConfig.fields]);
 
   // Filtered search results
   const searchResults = useMemo(() => {
@@ -504,7 +466,7 @@ export function Settings({
             {searchResults.length === 0 ? (
               <div className="py-6 text-center text-xs text-white/40 space-y-1">
                 <p>No matching settings found for "{searchQuery}".</p>
-                <p className="text-[11px]">Try searching for "theme", "tags", "hover", "blur", or "censor".</p>
+                <p className="text-[11px]">Try searching for "theme", "tags", "hover", or "blur".</p>
               </div>
             ) : (
               searchResults.map((res) => {
@@ -625,12 +587,6 @@ export function Settings({
 
           {(currentTab === "all" || currentTab === "media-wall") && (
             <MediaWallSettingsTab
-              videoLibraryPath={videoLibraryPath}
-            />
-          )}
-
-          {(currentTab === "all" || currentTab === "censor") && censoringEnabled && (
-            <PrivacySettingsTab
               videoLibraryPath={videoLibraryPath}
             />
           )}

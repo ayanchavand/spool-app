@@ -39,8 +39,6 @@ import { useSendToBlender } from "../../lib/useSendToBlender";
 import { MediaLightbox } from "../clip-feed/MediaLightbox";
 import { PaletteViewerModal } from "../clip-feed/PaletteViewerModal";
 import type { FeedMediaItem } from "../clip-feed/types";
-import { isCensoredMediaItem } from "../clip-feed/hooks/useMediaFeed";
-import { useFeature } from "../../lib/featuresContext";
 
 import { FolderTree } from "./FolderTree";
 import { MediaCard } from "./MediaCard";
@@ -84,17 +82,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
   const [mediaImportModalOpen, setMediaImportModalOpen] = useState(false);
-  const censoringEnabled = useFeature("censoring");
 
   // ─── Filter & Navigation State ─────────────────────────────────────────────
-  const [onlyCensored, setOnlyCensored] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("rv_clip_feed_only_censored") === "true";
-    } catch {
-      return false;
-    }
-  });
-
   const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>("all");
   const [activeFolderPath, setActiveFolderPath] = useState<string | null>(null);
   const [activeSmartBucket, setActiveSmartBucket] = useState<SmartBucketFilter>("all");
@@ -154,30 +143,6 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     if (!activeFolderNode) return true;
     return !activeFolderNode.subfolders || activeFolderNode.subfolders.length === 0;
   }, [activeFolderNode]);
-
-  // Sync onlyCensored across tabs and Settings
-  useEffect(() => {
-    const onStorage = () => {
-      try {
-        const current = localStorage.getItem("rv_clip_feed_only_censored") === "true";
-        setOnlyCensored(current);
-      } catch {}
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  const handleToggleOnlyCensored = () => {
-    setOnlyCensored((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("rv_clip_feed_only_censored", String(next));
-        window.dispatchEvent(new Event("storage"));
-      } catch {}
-      return next;
-    });
-    setSelectedIds(new Set());
-  };
 
   // ─── Debounced Search ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -293,22 +258,9 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     } catch {}
   };
 
-  // ─── Base Visible Items (Strict Privacy: Censored vs Uncensored) ───────────
-  const visibleMediaItems = useMemo(() => {
-    return mediaItems.filter((item) => {
-      const isCensored = isCensoredMediaItem({
-        mediaPath: item.relativePath,
-        tags: item.tags,
-        title: item.title,
-      });
-      if (!censoringEnabled) {
-        return !isCensored;
-      }
-      return onlyCensored ? isCensored : !isCensored;
-    });
-  }, [mediaItems, onlyCensored, censoringEnabled]);
+  const visibleMediaItems = mediaItems;
 
-  // ─── Dynamic Folder Tree Counts (matching active censor mode) ───────────────
+  // ─── Dynamic Folder Tree Counts ─────────────────────────────────────────────
   // O(n) approach: build a Map of folderPath → count in one pass over items,
   // crediting all ancestor paths so parent folder counts include subfolder items.
   const folderCountMap = useMemo(() => {
@@ -1036,27 +988,6 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
               </button>
             ))}
           </div>
-
-          {/* Privacy Mode Toggle (Censored vs Uncensored) */}
-          {censoringEnabled && (
-            <button
-              type="button"
-              onClick={handleToggleOnlyCensored}
-              title={
-                onlyCensored
-                  ? "Currently showing censored copies only (*_censored.*). Click to show uncensored originals."
-                  : "Currently showing uncensored originals. Click to show censored copies only."
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-mono transition-all ${
-                onlyCensored
-                  ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
-                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
-              }`}
-            >
-              <Shield size={13} className={onlyCensored ? "text-cyan-400" : "text-[var(--text-tertiary)]"} />
-              <span>{onlyCensored ? "Censored Only" : "Uncensored"}</span>
-            </button>
-          )}
         </div>
 
         {/* Global Toolbar Actions */}

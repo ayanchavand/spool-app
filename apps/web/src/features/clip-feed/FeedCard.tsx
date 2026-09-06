@@ -16,7 +16,6 @@ import {
   Palette,
   Tag,
   Plus,
-  Shield,
   Folder,
 } from "lucide-react";
 import type { FeedMediaItem } from "./types";
@@ -24,7 +23,6 @@ import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
 import { getInitialAspectRatio, feedAspectRatioCache, splitFolderAndCustomTags } from "./utils";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
-import { useFeature } from "../../lib/featuresContext";
 import { motionPhysics, staggerContainerVariants, actionButtonVariants } from "../../lib/motionTokens";
 
 interface FeedCardProps {
@@ -35,7 +33,6 @@ interface FeedCardProps {
   onToggleGlobalMute: () => void;
   onClickCard: (item: FeedMediaItem) => void;
   onClickPalette: (item: FeedMediaItem) => void;
-  onClickCensor?: (item: FeedMediaItem) => void;
   onSelectTag: (tag: string) => void;
   onCopyPath: (path: string) => void;
   onOpenTagEditor?: (item: FeedMediaItem) => void;
@@ -61,7 +58,6 @@ export const FeedCard = memo(function FeedCard({
   onToggleGlobalMute,
   onClickCard,
   onClickPalette,
-  onClickCensor,
   onSelectTag,
   onCopyPath,
   onOpenTagEditor,
@@ -70,7 +66,6 @@ export const FeedCard = memo(function FeedCard({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const censoringEnabled = useFeature("censoring");
 
   const [isInView, setIsInView] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -464,24 +459,6 @@ export const FeedCard = memo(function FeedCard({
                     <Palette className="h-3.5 w-3.5" />
                   </motion.button>
 
-                  {/* Censor Shield */}
-                  {censoringEnabled && onClickCensor && (item.mediaType === "image" || item.mediaType === "gif") && (
-                    <motion.button
-                      variants={actionButtonVariants}
-                      whileHover={{ scale: 1.15 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onClickCensor(item);
-                      }}
-                      title="Censor / Privacy Shield"
-                      aria-label="Censor image"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-cyan-300 border border-cyan-400/30 hover:bg-cyan-500 hover:text-black shadow-md cursor-pointer"
-                    >
-                      <Shield className="h-3.5 w-3.5" />
-                    </motion.button>
-                  )}
-
                   {/* Mute toggle */}
                   {isVideoOrClip && (
                     <motion.button
@@ -620,7 +597,6 @@ export const FeedCard = memo(function FeedCard({
     prev.globalMuted === next.globalMuted &&
     prev.onClickCard === next.onClickCard &&
     prev.onClickPalette === next.onClickPalette &&
-    prev.onClickCensor === next.onClickCensor &&
     prev.onToggleFavorite === next.onToggleFavorite &&
     prev.onToggleGlobalMute === next.onToggleGlobalMute &&
     prev.onSelectTag === next.onSelectTag &&

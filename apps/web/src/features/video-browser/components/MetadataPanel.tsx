@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { VideoDetail as VideoDetailType, JsonObject, LibraryConfig, LibraryConfigField, CensorVideoProgress } from '@reference-vault/shared';
+import type { VideoDetail as VideoDetailType, JsonObject, LibraryConfig, LibraryConfigField } from '@reference-vault/shared';
 import { putClipMetadata, putVideoMetadata, deleteClip, deleteVideo, getVideoDetail, ApiError } from '../../../lib/api';
 import { TagInput } from '../../../components/ui/TagInput';
 import { StarRating } from '../../../components/ui/StarRating';
@@ -7,8 +7,7 @@ import { Input } from '../../../components/ui/Input';
 import { Textarea } from '../../../components/ui/Textarea';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
-import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff, Shield, X, User, Check } from 'lucide-react';
-import { useFeature } from '../../../lib/featuresContext';
+import { Save, Trash2, CheckCircle2, AlertCircle, Loader2, VideoOff, X, User, Check } from 'lucide-react';
 
 interface MetadataPanelProps {
   rootPath: string;
@@ -20,9 +19,6 @@ interface MetadataPanelProps {
   onDeleteVideo(): void;
   onSelectMainVideo(): void;
   libraryConfig?: LibraryConfig;
-  onCensorClip?: () => void;
-  isCensoringClip?: boolean;
-  censorProgress?: CensorVideoProgress | null;
   className?: string;
   onClose?: () => void;
 }
@@ -215,9 +211,6 @@ export function MetadataPanel({
   onDeleteVideo,
   onSelectMainVideo,
   libraryConfig,
-  onCensorClip,
-  isCensoringClip,
-  censorProgress,
   className = '',
   onClose,
 }: MetadataPanelProps) {
@@ -234,8 +227,6 @@ export function MetadataPanel({
     const fieldType = isMainVideo ? 'video' : 'clip';
     return libraryConfig?.fields.filter((f: LibraryConfigField) => f.type === fieldType) ?? [];
   }, [libraryConfig, isMainVideo]);
-
-  const censoringEnabled = useFeature("censoring");
 
   // Form State
   const [title, setTitle] = useState<string>('');
@@ -639,55 +630,7 @@ export function MetadataPanel({
             <Save className="h-3.5 w-3.5" />
             <span>Save Now</span>
           </Button>
-
-          {censoringEnabled && onCensorClip && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isCensoringClip}
-              onClick={onCensorClip}
-              className="border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
-              title="Run AI censor detection on this video/clip"
-            >
-              {isCensoringClip ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Censoring ({(censorProgress?.percent || 0).toFixed(0)}%)...</span>
-                </>
-              ) : (
-                <>
-                  <Shield className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>Censor</span>
-                </>
-              )}
-            </Button>
-          )}
         </div>
-
-        {/* Censor mini-progressbar if active */}
-        {censoringEnabled && isCensoringClip && censorProgress && (
-          <div className="w-full mt-2 p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-xs font-mono space-y-1.5 animate-[rv-fade-up_0.2s_ease-out]">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-cyan-300 font-semibold uppercase flex items-center gap-1.5">
-                <Loader2 className="h-3 w-3 animate-spin text-cyan-400" />
-                {censorProgress.phase || 'Processing'}
-              </span>
-              <span className="text-slate-300 font-bold">
-                {(censorProgress.percent || 0).toFixed(1)}%
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-black/60 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-400 to-amber-400 transition-all duration-200"
-                style={{ width: `${Math.max(3, Math.min(100, censorProgress.percent || 0))}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
-              <span>Frame {censorProgress.currentFrame}/{censorProgress.totalFrames || '?'}</span>
-              <span>{censorProgress.fps ? `${censorProgress.fps.toFixed(1)} fps` : ''}</span>
-            </div>
-          </div>
-        )}
 
         {isMainVideo && video.hasMainVideo !== false ? (
           <div className="flex items-center gap-2">

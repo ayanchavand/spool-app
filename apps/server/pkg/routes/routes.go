@@ -1130,27 +1130,11 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 						database.Exec("DELETE FROM videos WHERE relative_path = ?", filepath.ToSlash(parentRel))
 					}
 				} else {
-					origRel := services.GetOriginalMediaPath(req.MediaRelativePath)
-					origAbs := filepath.Join(canonicalRoot, origRel)
+					_ = os.Remove(targetPath)
+					_ = services.RemoveSidecar(targetPath)
 
-					censoredRel := services.GetCensoredOutputPath(origRel)
-					censoredAbs := filepath.Join(canonicalRoot, censoredRel)
-
-					// 1. Delete original file & its sidecar
-					_ = os.Remove(origAbs)
-					_ = services.RemoveSidecar(origAbs)
-
-					// 2. Delete companion censored copy & any legacy sidecars
-					_ = os.Remove(censoredAbs)
-					services.PurgeCensoredSidecar(censoredAbs)
-					_ = services.RemoveSidecar(censoredAbs)
-
-					// 3. Clean up database records for both original and censored copy
 					if database, err := db.GetVaultDb(canonicalRoot); err == nil {
-						database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path = ?",
-							filepath.ToSlash(origRel),
-							filepath.ToSlash(censoredRel),
-						)
+						database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(req.MediaRelativePath))
 					}
 				}
 
@@ -1290,11 +1274,9 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					tags = sidecarMeta.Tags
 				} else {
 					tags = services.ExtractTagsFromPath(filepath.ToSlash(relNew))
-					if !services.IsCensoredFile(destPath) {
-						_ = services.WriteSidecar(destPath, &services.SidecarMetadata{
-							Tags: tags,
-						})
-					}
+					_ = services.WriteSidecar(destPath, &services.SidecarMetadata{
+						Tags: tags,
+					})
 				}
 
 				// Update SQLite cache
@@ -1376,17 +1358,14 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					return
 				}
 
-				// Update SQLite cache for both original and censored companion items
+				// Update SQLite cache
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					tagsBytes, _ := json.Marshal(meta.Tags)
-					origRel := services.GetOriginalMediaPath(req.MediaRelativePath)
-					censoredRel := services.GetCensoredOutputPath(origRel)
-
 					database.Exec(`
 						UPDATE media_items 
 						SET tags_json = ?
-						WHERE relative_path = ? OR relative_path = ?
-					`, string(tagsBytes), filepath.ToSlash(origRel), filepath.ToSlash(censoredRel))
+						WHERE relative_path = ?
+					`, string(tagsBytes), filepath.ToSlash(req.MediaRelativePath))
 				}
 
 				sendJSON(w, http.StatusOK, models.UpdateMediaTagsResponse{
@@ -2306,178 +2285,6 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 				}
 
 				sendJSON(w, http.StatusOK, models.DeleteClipResponse{Success: true})
-			})
-		})
-
-		// ─── /api/censor ───────────────────────────────────────────────────
-		r.Route("/censor", func(r chi.Router) {
-			// GET /api/censor/status
-			r.Get("/status", func(w http.ResponseWriter, r *http.Request) {
-				status, err := services.GetCensorStatus()
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "CENSOR_STATUS_FAILED", err.Error(), "")
-					return
-				}
-				sendJSON(w, http.StatusOK, status)
-			})
-
-			// POST /api/censor/apply
-			r.Post("/apply", func(w http.ResponseWriter, r *http.Request) {
-				var req models.CensorImageRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.CensorImage(canonicalRoot, req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "CENSOR_FAILED", err.Error(), req.MediaRelativePath)
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// POST /api/censor/showcase
-			r.Post("/showcase", func(w http.ResponseWriter, r *http.Request) {
-				var req models.GenerateShowcaseRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.GenerateShowcase(canonicalRoot, req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "SHOWCASE_FAILED", err.Error(), req.MediaRelativePath)
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// POST /api/censor/batch
-			r.Post("/batch", func(w http.ResponseWriter, r *http.Request) {
-				var req models.BatchCensorRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.BatchCensor(canonicalRoot, req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "BATCH_CENSOR_FAILED", err.Error(), "")
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// POST /api/censor/purge
-			r.Post("/purge", func(w http.ResponseWriter, r *http.Request) {
-				var req models.PurgeCensoredMediaRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.PurgeAllCensoredCopies(canonicalRoot)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "PURGE_CENSORED_FAILED", err.Error(), "")
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// POST /api/censor/sort
-			r.Post("/sort", func(w http.ResponseWriter, r *http.Request) {
-				var req models.SortMediaByAspectsRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_SORT_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.SortMediaByAspects(canonicalRoot, req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "SORT_MEDIA_FAILED", err.Error(), "")
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// GET /api/censor/video/progress
-			r.Get("/video/progress", func(w http.ResponseWriter, r *http.Request) {
-				jobId := r.URL.Query().Get("jobId")
-				if jobId == "" {
-					jobId = r.URL.Query().Get("job_id")
-				}
-				if jobId == "" {
-					sendError(w, http.StatusBadRequest, "INVALID_PROGRESS_REQUEST", "jobId is required", "")
-					return
-				}
-				prog, err := services.GetVideoCensorProgress(jobId)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "PROGRESS_QUERY_FAILED", err.Error(), jobId)
-					return
-				}
-				sendJSON(w, http.StatusOK, prog)
-			})
-
-			// POST /api/censor/video/sample
-			r.Post("/video/sample", func(w http.ResponseWriter, r *http.Request) {
-				var req models.SampleVideoCensorRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_SAMPLE_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				req.RootPath = canonicalRoot
-				res, err := services.SampleVideoCensor(req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "SAMPLE_VIDEO_FAILED", err.Error(), req.MediaRelativePath)
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
-			})
-
-			// POST /api/censor/video
-			r.Post("/video", func(w http.ResponseWriter, r *http.Request) {
-				var req models.CensorVideoRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					sendError(w, http.StatusBadRequest, "INVALID_CENSOR_REQUEST", "Invalid request body.", "")
-					return
-				}
-				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
-				if apiErr != nil {
-					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
-					return
-				}
-				res, err := services.CensorVideo(canonicalRoot, req)
-				if err != nil {
-					sendError(w, http.StatusInternalServerError, "VIDEO_CENSOR_FAILED", err.Error(), req.MediaRelativePath)
-					return
-				}
-				sendJSON(w, http.StatusOK, res)
 			})
 		})
 

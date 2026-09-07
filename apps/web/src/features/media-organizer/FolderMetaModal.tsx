@@ -25,6 +25,7 @@ import {
   Power,
   Package,
   FolderTree,
+  ChevronDown,
 } from "lucide-react";
 import type { FolderMetadata, FolderSource, LibraryConfig, LibraryConfigField, AttributeGroup } from "@reference-vault/shared";
 
@@ -327,19 +328,20 @@ export function FolderMetaModal({
             })}
           </div>
         ) : (
-          <div className="pt-0.5">
+          <div className="pt-0.5 relative flex items-center">
             <select
               value={(selectedVal as string) || ""}
               onChange={(e) => handleSetSingleAttribute(field.name, e.target.value)}
-              className="rv-input w-full text-xs font-mono bg-[var(--surface-3)] py-1.5"
+              className="rv-input w-full text-xs font-mono bg-[var(--surface-3)] py-1.5 pr-8 appearance-none cursor-pointer focus:border-[var(--accent)]"
             >
-              <option value="">Select {field.name}…</option>
+              <option value="" className="bg-[var(--surface-2)] text-[var(--text-tertiary)]">Select {field.name}…</option>
               {field.values.map((val) => (
-                <option key={val} value={val} className="bg-[var(--surface-3)] text-[var(--text-primary)]">
+                <option key={val} value={val} className="bg-[var(--surface-2)] text-[var(--text-primary)]">
                   {val}
                 </option>
               ))}
             </select>
+            <ChevronDown size={13} className="absolute right-2.5 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
           </div>
         )}
       </div>

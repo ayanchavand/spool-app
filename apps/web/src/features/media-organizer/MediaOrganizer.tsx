@@ -30,6 +30,7 @@ import {
   Shield,
   FileText,
   Upload,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -1102,13 +1103,14 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="h-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] pl-2 pr-7 py-1 text-xs font-mono text-[var(--text-secondary)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)]"
+                  className="appearance-none h-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] pl-2.5 pr-7 py-1 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
                 >
-                  <option value="name-asc">Name (A → Z)</option>
-                  <option value="name-desc">Name (Z → A)</option>
-                  <option value="size-desc">Size (Large → Small)</option>
-                  <option value="size-asc">Size (Small → Large)</option>
+                  <option value="name-asc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Name (A → Z)</option>
+                  <option value="name-desc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Name (Z → A)</option>
+                  <option value="size-desc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Size (Large → Small)</option>
+                  <option value="size-asc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Size (Small → Large)</option>
                 </select>
+                <ChevronDown size={12} className="absolute right-2 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
               </div>
 
               {/* View mode toggle */}

@@ -102,6 +102,36 @@ button, input, textarea, select {
   color: inherit;
 }
 
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  color-scheme: dark;
+  background-color: var(--surface-2);
+  color: var(--text-primary);
+}
+
+select option {
+  background-color: var(--surface-1);
+  color: var(--text-primary);
+}
+
+select optgroup {
+  background-color: var(--surface-1);
+  color: var(--text-secondary);
+}
+
+[data-theme="monochrome-light"] select {
+  color-scheme: light;
+  background-color: var(--surface-2);
+  color: var(--text-primary);
+}
+
+[data-theme="monochrome-light"] select option {
+  background-color: var(--surface-1);
+  color: var(--text-primary);
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -3292,8 +3322,11 @@ body.rv-zen-mode-active .rv-view-enter {
 }
 
 .rv-drawer-select {
-  background: var(--bg-card);
-  color: var(--text-primary);
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: var(--surface-2) !important;
+  color: var(--text-secondary) !important;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 2px 8px;
@@ -4258,7 +4291,10 @@ body.rv-zen-mode-active .rv-view-enter {
 }
 
 .rv-setup-select {
-  background: var(--surface-3);
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: var(--surface-3) !important;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 8px 12px;

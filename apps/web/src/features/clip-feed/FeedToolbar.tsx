@@ -7,6 +7,7 @@ import {
   Grid3x3,
   Grid2x2,
   SlidersHorizontal,
+  ChevronDown,
   Tv,
 } from "lucide-react";
 import type { GridDensity, SortOption } from "./types";
@@ -121,15 +122,16 @@ export function FeedToolbar({
             id="feed-sort-select"
             value={sortOption}
             onChange={(e) => setSortOption(e.target.value as SortOption)}
-            className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-8 pr-3 py-1.5 font-mono text-[0.72rem] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none backdrop-blur-md cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
+            className="appearance-none rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-8 pr-7 py-1.5 font-mono text-[0.72rem] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
           >
-            <option value="shuffle" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Shuffle / Random</option>
-            <option value="title-asc" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Title (A → Z)</option>
-            <option value="title-desc" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Title (Z → A)</option>
-            <option value="type" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Media Type</option>
-            <option value="aspect-wide" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Landscape First</option>
-            <option value="aspect-tall" className="bg-[var(--surface-2)] text-[var(--text-primary)]">Sort: Portrait First</option>
+            <option value="shuffle" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Shuffle / Random</option>
+            <option value="title-asc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Title (A → Z)</option>
+            <option value="title-desc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Title (Z → A)</option>
+            <option value="type" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Media Type</option>
+            <option value="aspect-wide" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Landscape First</option>
+            <option value="aspect-tall" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Portrait First</option>
           </select>
+          <ChevronDown className="absolute right-2 h-3.5 w-3.5 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
         </div>
 
         {/* View mode toggle with fluid sliding indicator */}

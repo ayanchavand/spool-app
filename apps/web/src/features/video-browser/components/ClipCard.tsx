@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Play } from 'lucide-react';
 import type { VideoDetail as VideoDetailType, LibraryConfig } from '@reference-vault/shared';
 import { useLazyThumbnail, usePrefetchOnHover } from '../Uselazythumbnail';
+import { apiUrl } from '../../../lib/api';
 
 interface ClipCardProps {
   rootPath: string;
@@ -38,15 +39,15 @@ export function ClipCard({
   onSelect,
 }: ClipCardProps) {
   const mediaUrl = useMemo(() => {
-    return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       clip.mediaPath,
-    )}`;
+    )}`);
   }, [rootPath, clip.mediaPath]);
 
   const posterUrl = useMemo(() => {
-    return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       clip.mediaPath,
-    )}`;
+    )}`);
   }, [rootPath, clip.mediaPath]);
 
   const { containerRef, poster } = useLazyThumbnail({ mediaUrl, posterUrl });
@@ -138,7 +139,7 @@ export function ClipCard({
         </span>
 
         {rating !== undefined && rating > 0 && (
-          <span className="shrink-0 font-mono text-[10px] text-amber-400 font-bold">
+          <span className="shrink-0 font-mono text-[10px] text-[var(--accent)] font-bold">
             ★ {rating}
           </span>
         )}

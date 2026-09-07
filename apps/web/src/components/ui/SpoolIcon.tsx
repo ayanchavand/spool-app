@@ -24,7 +24,7 @@ export function SpoolIcon({
         display: "inline-block",
         verticalAlign: "middle",
         flexShrink: 0,
-        filter: glow ? "drop-shadow(0 0 8px rgba(245, 158, 11, 0.45))" : undefined,
+        filter: glow ? "drop-shadow(0 0 8px var(--accent-glow, rgba(168, 85, 247, 0.4)))" : undefined,
         ...style,
       }}
       aria-hidden="true"

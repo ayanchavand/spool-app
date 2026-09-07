@@ -24,3 +24,13 @@ export function cn(...inputs: ClassValue[]): string {
   }
   return classes.join(" ");
 }
+
+export function getModKey(): string {
+  if (typeof window === "undefined") return "Ctrl+";
+  return /Mac|iPod|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
+}
+
+export function formatShortcut(shortcut: string): string {
+  const mod = getModKey();
+  return shortcut.replace(/⌘/g, mod);
+}

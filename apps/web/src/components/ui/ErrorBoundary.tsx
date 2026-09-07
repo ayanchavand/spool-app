@@ -83,7 +83,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={this.handleGoHome}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-black font-semibold transition-all cursor-pointer shadow-md"
+              className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-text)] font-semibold transition-all cursor-pointer shadow-md"
             >
               <Home size={14} />
               <span>Back to Library</span>

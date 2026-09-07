@@ -444,7 +444,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
                     <FeedCard
                       item={item}
                       globalMuted={globalMuted}
-                      isFavorite={feed.favorites.has(item.id)}
+                      isFavorite={feed.favorites.has(item.id) || feed.favorites.has(item.mediaPath)}
                       onToggleFavorite={feed.handleToggleFavorite}
                       onToggleGlobalMute={handleToggleGlobalMute}
                       onClickCard={handleClickCard}
@@ -493,7 +493,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           item={activeModalItem}
           itemIndex={activeModalIndex}
           totalItems={feed.filteredItems.length}
-          isFavorite={feed.favorites.has(activeModalItem.id)}
+          isFavorite={feed.favorites.has(activeModalItem.id) || feed.favorites.has(activeModalItem.mediaPath)}
           playbackRate={playbackRate}
           rootPath={rootPath}
           onClose={() => setActiveModalItem(null)}

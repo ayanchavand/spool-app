@@ -29,7 +29,7 @@ import {
   Tag,
   User,
 } from 'lucide-react';
-import { getVideoDetail, putVideoMetadata, regenerateThumbnails } from '../../lib/api';
+import { getVideoDetail, putVideoMetadata, regenerateThumbnails, apiUrl } from '../../lib/api';
 import { useToast } from '../../components/ui';
 import { BlenderIcon } from '../../components/ui/BlenderIcon';
 import { useSendToBlender } from '../../lib/useSendToBlender';
@@ -118,20 +118,20 @@ export function VideoDetail({
   const [bufferedRanges, setBufferedRanges] = useState<Array<{ start: number; end: number }>>([]);
 
   const mediaUrl = useMemo(() => {
-    return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       selectedMediaPath,
-    )}`;
+    )}`);
   }, [rootPath, selectedMediaPath]);
 
   const posterUrl = useMemo(() => {
     if (video.thumbnailPath) {
-      return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+      return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
         video.thumbnailPath,
-      )}`;
+      )}`);
     }
-    return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       video.mainVideoPath,
-    )}`;
+    )}`);
   }, [rootPath, video.thumbnailPath, video.mainVideoPath]);
 
   const videoDisplayTitle =
@@ -320,7 +320,7 @@ export function VideoDetail({
                   mediaType: isMainPlaying ? "video" : "clip",
                 });
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-400 border border-amber-500/30 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-subtle)] hover:bg-[var(--accent-muted)] text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] transition-all cursor-pointer"
               title="Send active video/clip to Blender 3D viewport"
             >
               <BlenderIcon size={14} />
@@ -414,10 +414,10 @@ export function VideoDetail({
             <button
               type="button"
               onClick={() => setIsMetadataDrawerOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-subtle)] text-[var(--accent)] hover:bg-[var(--accent-muted)] transition cursor-pointer"
               title="Click to edit rating in metadata panel"
             >
-              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+              <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
               <span>{videoRating} / 5</span>
             </button>
           )}

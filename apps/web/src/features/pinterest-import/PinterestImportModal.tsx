@@ -775,7 +775,7 @@ export function PinterestImportModal({
                           bottom: "2px",
                           right: "2px",
                           background: "var(--accent)",
-                          color: "#fff",
+                          color: "var(--accent-text)",
                           borderRadius: "50%",
                           width: "14px",
                           height: "14px",

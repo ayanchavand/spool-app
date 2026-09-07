@@ -1,6 +1,12 @@
 import { useState, useRef, useEffect } from "react";
 import type { ProjectInfo } from "@reference-vault/shared";
-import { Folder, ChevronDown, Plus, Check, Loader2 } from "lucide-react";
+import {
+  Folder,
+  ChevronDown,
+  Plus,
+  Check,
+  Loader2,
+} from "lucide-react";
 import { createProject } from "../../lib/api";
 import { Dialog } from "../../components/ui/Dialog";
 
@@ -77,7 +83,7 @@ export function ProjectSelector({
       {/* Dropdown Menu */}
       {isOpen && (
         <div
-          className="absolute left-0 mt-1.5 w-full min-w-[220px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-3)] p-1.5 shadow-[var(--shadow-xl)] backdrop-blur-[var(--glass-blur-lg)] z-[var(--z-dropdown)]"
+          className="absolute left-0 mt-1.5 w-full min-w-[240px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-3)] p-1.5 shadow-[var(--shadow-xl)] backdrop-blur-[var(--glass-blur-lg)] z-[var(--z-dropdown)]"
           style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
           role="listbox"
         >
@@ -86,7 +92,7 @@ export function ProjectSelector({
               Projects ({projects.length})
             </span>
             <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--accent)] font-semibold">
-              Library
+              Workspaces
             </span>
           </div>
 
@@ -201,4 +207,3 @@ export function ProjectSelector({
     </div>
   );
 }
-

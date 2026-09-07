@@ -192,7 +192,7 @@ export const MediaCard = memo(function MediaCard({
                           setShowMenu(false);
                           onSendToBlender(item);
                         }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-subtle)] cursor-pointer"
                       >
                         <BlenderIcon size={12} />
                         <span>Send to Blender</span>
@@ -207,7 +207,7 @@ export const MediaCard = memo(function MediaCard({
                       }}
                       className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
                     >
-                      <FolderInput size={12} className="text-amber-400" />
+                      <FolderInput size={12} className="text-[var(--accent)]" />
                       <span>Move to Folder…</span>
                     </button>
                     {onMoveToProjectSingle && (

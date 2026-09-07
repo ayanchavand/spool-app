@@ -76,8 +76,7 @@ function getGroupIcon(iconName?: string) {
 function normalizeFolderPath(p: string): string {
   if (!p) return "";
   let clean = p.replace(/\\/g, "/").trim();
-  clean = clean.replace(/^[/\\]*(refvault_media|refvault_videos|media)[/\\]*/i, "");
-  clean = clean.replace(/^(images|videos|gifs)[/\\]+/i, "");
+  clean = clean.replace(/^[/\\]*(refvault_media)[/\\]*/i, "");
   clean = clean.replace(/\/+$/, "");
   return clean.toLowerCase();
 }
@@ -899,8 +898,8 @@ export function ClipDrawer({
                         onClick={() => setSelectedCategory(cat)}
                         className={`px-2.5 py-1 rounded-lg capitalize transition-colors font-medium cursor-pointer ${
                           selectedCategory === cat
-                            ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5"
+                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                         }`}
                       >
                         {cat === "all" ? "All" : cat === "video" ? "Videos" : cat.toUpperCase()}
@@ -927,7 +926,7 @@ export function ClipDrawer({
               {(allFolders.length > 0 || uncategorizedCount > 0) && (
                 <div className="flex items-center gap-1.5 py-2 overflow-x-auto shrink-0 border-b border-[var(--border-subtle)]/40 no-scrollbar">
                   <span className="text-[11px] text-[var(--text-tertiary)] font-mono uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
-                    <Folder className="h-3 w-3 text-amber-400" />
+                    <Folder className="h-3 w-3 text-[var(--accent)]" />
                     Folders:
                   </span>
 
@@ -938,7 +937,7 @@ export function ClipDrawer({
                     className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono transition-colors cursor-pointer ${
                       selectedFolder === null
                         ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                        : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                        : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)]"
                     }`}
                   >
                     All
@@ -952,7 +951,7 @@ export function ClipDrawer({
                       className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono transition-colors cursor-pointer ${
                         selectedFolder === "Uncategorized"
                           ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                          : "bg-[var(--surface-2)] text-[var(--accent)] hover:bg-[var(--accent)]/10 border border-[var(--accent)]/30"
+                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)]"
                       }`}
                     >
                       Uncategorized ({uncategorizedCount})
@@ -979,7 +978,7 @@ export function ClipDrawer({
                       <button
                         type="button"
                         onClick={() => setSelectedFolder(null)}
-                        className="ml-1 p-0.5 rounded-full hover:bg-[var(--accent)] hover:text-black text-[var(--accent)] transition-colors cursor-pointer"
+                        className="ml-1 p-0.5 rounded-full hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-[var(--accent)] transition-colors cursor-pointer"
                       >
                         <X size={10} />
                       </button>
@@ -995,10 +994,10 @@ export function ClipDrawer({
                       className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer ${
                         selectedFolder === item.fullPath
                           ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)]"
                       }`}
                     >
-                      <Folder className="h-3 w-3 text-amber-400 shrink-0" />
+                      <Folder className={`h-3 w-3 shrink-0 ${selectedFolder === item.fullPath ? "text-inherit" : "text-[var(--text-secondary)]"}`} />
                       <span>{item.label}</span>
                       {item.count > 0 && <span className="opacity-60 text-[10px]">({item.count})</span>}
                     </button>
@@ -1017,8 +1016,8 @@ export function ClipDrawer({
                     onClick={() => setSelectedCustomTag(null)}
                     className={`text-[10px] font-mono px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
                       selectedCustomTag === null
-                        ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                        : "bg-[var(--surface-2)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                        ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
+                        : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)]"
                     }`}
                   >
                     All Tags
@@ -1030,8 +1029,10 @@ export function ClipDrawer({
                         key={tag}
                         type="button"
                         onClick={() => setSelectedCustomTag(isSelected ? null : tag)}
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${getTagColorClass(tag)} ${
-                          isSelected ? "ring-2 ring-[var(--accent)] scale-105 font-bold" : "opacity-75 hover:opacity-100"
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                          isSelected
+                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs border border-[var(--accent)] scale-105"
+                            : `${getTagColorClass(tag)} opacity-85 hover:opacity-100`
                         }`}
                       >
                         #{tag} {isSelected && "✓"}

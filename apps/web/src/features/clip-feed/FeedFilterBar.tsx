@@ -313,7 +313,11 @@ export function FeedFilterBar({
               setOnlyFavorites(!onlyFavorites);
               onResetVisibleLimit();
             }}
-            className="relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors text-[var(--accent)] hover:bg-[var(--accent-muted)] cursor-pointer"
+            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+              onlyFavorites
+                ? "text-[var(--accent-text)] font-semibold"
+                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
+            }`}
           >
             {onlyFavorites && (
               <motion.div
@@ -324,13 +328,13 @@ export function FeedFilterBar({
             )}
             <Star
               className={`h-3 w-3 relative z-10 ${
-                onlyFavorites ? "fill-[var(--accent-text)] text-[var(--accent-text)]" : "fill-[var(--accent)] text-[var(--accent)]"
+                onlyFavorites ? "fill-[var(--accent-text)] text-[var(--accent-text)]" : "fill-[var(--text-tertiary)] text-[var(--text-tertiary)]"
               }`}
               aria-hidden="true"
             />
             <span
               className={`relative z-10 transition-colors ${
-                onlyFavorites ? "text-[var(--accent-text)] font-semibold" : "text-[var(--accent)]"
+                onlyFavorites ? "text-[var(--accent-text)] font-semibold" : "text-inherit"
               }`}
             >
               Favorites ({counts.favorites})
@@ -358,7 +362,7 @@ export function FeedFilterBar({
             aria-label="Filter by folder category"
           >
             <span className="text-[0.65rem] font-mono text-[var(--text-ghost)] uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Folder className="h-3 w-3 text-amber-400" aria-hidden="true" />
+              <Folder className="h-3 w-3 text-[var(--text-tertiary)]" aria-hidden="true" />
               Folders:
             </span>
 
@@ -390,7 +394,7 @@ export function FeedFilterBar({
                 className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition cursor-pointer ${
                   selectedTag === "Uncategorized"
                     ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-[var(--shadow-glow-sm)]"
-                    : "bg-[var(--surface-2)] text-[var(--accent)] hover:bg-[var(--accent-muted)] border border-[var(--accent-border)]"
+                    : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
                 }`}
                 title="Show files located directly in the root folder"
               >
@@ -485,7 +489,7 @@ export function FeedFilterBar({
               className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-mono text-[0.65rem] transition-colors cursor-pointer"
               title="Browse all folders"
             >
-              <FolderOpen size={11} className="text-amber-400" />
+              <FolderOpen size={11} className="text-[var(--text-secondary)]" />
               <span>Tree ▾</span>
             </motion.button>
 
@@ -538,7 +542,7 @@ export function FeedFilterBar({
                         }`}
                       >
                         <span className="flex items-center gap-1.5 truncate">
-                          <Folder size={11} className={isSelected ? "text-inherit" : "text-amber-400 shrink-0"} />
+                          <Folder size={11} className={isSelected ? "text-inherit" : "text-[var(--text-secondary)] shrink-0"} />
                           <span className="truncate">{name}</span>
                         </span>
                         {isSelected && <Check size={12} className="shrink-0 ml-1" />}
@@ -721,7 +725,7 @@ export function FeedFilterBar({
                 exit={{ scale: 0.8, opacity: 0 }}
                 className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]"
               >
-                <Folder className="h-3 w-3 text-amber-400" />
+                <Folder className="h-3 w-3 text-[var(--accent)]" />
                 Folder: {selectedTag === "Uncategorized" ? "Uncategorized" : selectedTag.split("/").join(" › ")}
                 <button onClick={() => setSelectedTag(null)} aria-label={`Remove folder filter ${selectedTag}`} className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer">
                   <X className="h-3 w-3" />

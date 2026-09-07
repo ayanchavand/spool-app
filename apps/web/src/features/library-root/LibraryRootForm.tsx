@@ -59,7 +59,7 @@ export function LibraryRootForm({
             placeholder="/Volumes/References/ReferenceLibrary"
             autoComplete="off"
             spellCheck="false"
-            className="mt-2 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 font-mono text-sm text-white outline-none transition focus:border-amber-400/50 focus:ring-2 focus:ring-amber-400/10"
+            className="mt-2 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 font-mono text-sm text-white outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus-ring)]"
           />
           <p className="mt-2 text-xs leading-5 text-white/40">
             The path is saved only in this browser after validation.
@@ -75,7 +75,7 @@ export function LibraryRootForm({
         <button
           type="submit"
           disabled={isSubmitting || rootPath.trim().length === 0}
-          className="w-full rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#0A0B0D] transition active:scale-[0.98] hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+          className="w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-text)] transition active:scale-[0.98] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
         >
           {isSubmitting ? "Checking folder…" : "Open library"}
         </button>

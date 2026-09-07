@@ -55,16 +55,7 @@ export function PromptDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(0, 0, 0, 0.72)",
-            backdropFilter: "blur(4px)",
-          }}
+          className="rv-dialog-backdrop"
           variants={modalOverlayVariants}
           initial="hidden"
           animate="visible"
@@ -74,14 +65,10 @@ export function PromptDialog({
           }}
         >
           <motion.div
+            className="rv-dialog-content"
             style={{
-              background: "rgba(14, 15, 22, 0.98)",
-              border: "1px solid rgba(255,255,255,0.1)",
-              borderRadius: "12px",
               padding: "24px",
-              width: "100%",
               maxWidth: "380px",
-              boxShadow: "0 24px 64px rgba(0,0,0,0.8)",
             }}
             variants={modalContentVariants}
             initial="hidden"
@@ -93,7 +80,7 @@ export function PromptDialog({
                 style={{
                   fontSize: "15px",
                   fontWeight: 600,
-                  color: "var(--text-primary, #f3f4f6)",
+                  color: "var(--text-primary)",
                   margin: 0,
                 }}
               >
@@ -102,16 +89,8 @@ export function PromptDialog({
               <button
                 type="button"
                 onClick={onCancel}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "rgba(255,255,255,0.4)",
-                  cursor: "pointer",
-                  padding: "2px",
-                  borderRadius: "4px",
-                  display: "flex",
-                  alignItems: "center",
-                }}
+                className="rv-icon-btn rv-icon-btn-sm"
+                aria-label="Close"
               >
                 <X size={14} />
               </button>
@@ -119,12 +98,9 @@ export function PromptDialog({
 
             {label && (
               <label
+                className="rv-label"
                 style={{
-                  display: "block",
-                  fontSize: "12px",
-                  color: "rgba(255,255,255,0.5)",
                   marginBottom: "6px",
-                  fontFamily: "var(--font-mono, monospace)",
                 }}
               >
                 {label}
@@ -141,38 +117,17 @@ export function PromptDialog({
                 if (e.key === "Escape") onCancel();
               }}
               placeholder={placeholder}
+              className="rv-input"
               style={{
-                width: "100%",
-                padding: "9px 12px",
-                fontSize: "14px",
-                borderRadius: "7px",
-                border: "1px solid rgba(255,255,255,0.14)",
-                background: "rgba(255,255,255,0.06)",
-                color: "var(--text-primary, #f3f4f6)",
-                outline: "none",
-                fontFamily: "inherit",
-                boxSizing: "border-box",
                 marginBottom: "16px",
-                transition: "border-color 0.15s",
               }}
-              onFocus={(e) => (e.target.style.borderColor = "rgba(251,191,36,0.6)")}
-              onBlur={(e) => (e.target.style.borderColor = "rgba(255,255,255,0.14)")}
             />
 
             <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
               <button
                 type="button"
                 onClick={onCancel}
-                style={{
-                  padding: "7px 14px",
-                  fontSize: "13px",
-                  fontWeight: 500,
-                  borderRadius: "6px",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  background: "rgba(255,255,255,0.05)",
-                  color: "rgba(255,255,255,0.7)",
-                  cursor: "pointer",
-                }}
+                className="rv-btn rv-btn-secondary rv-btn-sm"
               >
                 {cancelLabel}
               </button>
@@ -180,17 +135,7 @@ export function PromptDialog({
                 type="button"
                 onClick={handleSubmit}
                 disabled={!value.trim()}
-                style={{
-                  padding: "7px 14px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  borderRadius: "6px",
-                  border: "none",
-                  background: value.trim() ? "var(--accent, #fbbf24)" : "rgba(255,255,255,0.1)",
-                  color: value.trim() ? "#000" : "rgba(255,255,255,0.3)",
-                  cursor: value.trim() ? "pointer" : "not-allowed",
-                  transition: "all 0.15s",
-                }}
+                className="rv-btn rv-btn-primary rv-btn-sm"
               >
                 {confirmLabel}
               </button>

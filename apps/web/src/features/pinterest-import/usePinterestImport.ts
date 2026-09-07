@@ -10,6 +10,7 @@ import {
   getPinterestImportProgress,
   cancelPinterestImport,
   ApiError,
+  apiUrl,
 } from "../../lib/api";
 
 export interface UsePinterestImportOptions {
@@ -123,7 +124,7 @@ export function usePinterestImport({ rootPath, onImportComplete }: UsePinterestI
 
       // Start SSE listening
       if (typeof window !== "undefined" && window.EventSource) {
-        const sseUrl = `/api/import/pinterest/progress?jobId=${encodeURIComponent(res.jobId)}`;
+        const sseUrl = apiUrl(`/api/import/pinterest/progress?jobId=${encodeURIComponent(res.jobId)}`);
         const es = new EventSource(sseUrl);
         eventSourceRef.current = es;
 

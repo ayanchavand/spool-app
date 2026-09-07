@@ -15,6 +15,26 @@ const queryClient = new QueryClient({
   },
 });
 
+// Prevent browser/WebView2 from navigating away if a file is dropped outside active dropzones
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "dragover",
+    (e) => {
+      e.preventDefault();
+    },
+    false
+  );
+  window.addEventListener(
+    "drop",
+    (e) => {
+      if (!e.defaultPrevented) {
+        e.preventDefault();
+      }
+    },
+    false
+  );
+}
+
 const rootElement = document.getElementById("root");
 
 if (!rootElement) {

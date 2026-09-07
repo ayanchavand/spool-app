@@ -145,7 +145,10 @@ func SetLastLibraryRoot(libraryRoot string) error {
 
 // GetDefaultLibraryRoot determines the library root based on env vars, saved config, or user home folder.
 func GetDefaultLibraryRoot() string {
-	// 1. Explicit environment variable
+	// 1. Explicit environment variables (Docker container or custom runtime)
+	if val := os.Getenv("DEFAULT_LIBRARY_PATH"); val != "" {
+		return filepath.ToSlash(filepath.Clean(val))
+	}
 	if val := os.Getenv("LIBRARY_PATH"); val != "" {
 		return filepath.ToSlash(filepath.Clean(val))
 	}

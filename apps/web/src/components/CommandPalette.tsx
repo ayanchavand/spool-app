@@ -19,9 +19,16 @@ import {
   Timer,
   FolderTree,
   DownloadCloud,
+  FolderOpen,
+  ExternalLink,
+  HardDrive,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
+import { isTauri, pickDirectory, revealInFileManager } from "../lib/desktop";
+import { useSystemConfig, useUpdateSystemConfig } from "../lib/queries";
+import { useToast } from "./ui/ToastProvider";
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../lib/motionTokens";
+import { formatShortcut } from "../lib/utils";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -42,6 +49,11 @@ const RECENT_KEY = "reference-vault.recent-commands";
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const navigate = useVaultNavigate();
+  const { showToast } = useToast();
+  const isDesktop = isTauri();
+  const { data: systemConfig } = useSystemConfig();
+  const updateConfigMutation = useUpdateSystemConfig();
+
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [recentIds, setRecentIds] = useState<string[]>(() => {
@@ -173,7 +185,55 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       accentVar: "var(--accent)",
       action: () => { navigate({ view: "SETTINGS" }); onClose(); },
     },
-  ], [navigate, onClose]);
+    ...(isDesktop
+      ? [
+          {
+            id: "desktop-switch-library",
+            label: "Switch Reference Library Folder…",
+            icon: FolderOpen,
+            group: "Desktop",
+            accentVar: "var(--accent)",
+            action: async () => {
+              onClose();
+              const selected = await pickDirectory({
+                title: "Select Reference Library Root",
+                defaultPath: systemConfig?.lastLibraryRoot,
+              });
+              if (selected) {
+                try {
+                  await updateConfigMutation.mutateAsync({ lastLibraryRoot: selected });
+                  const folderName = selected.split(/[\/\\]/).filter(Boolean).pop() || selected;
+                  showToast({
+                    type: "success",
+                    title: "📁 Library Root Updated",
+                    message: `Reference library is now pointing to "${folderName}".`,
+                  });
+                } catch (err: any) {
+                  showToast({
+                    type: "error",
+                    title: "Switch Failed",
+                    message: err?.message || "Failed to switch library folder.",
+                  });
+                }
+              }
+            },
+          },
+          {
+            id: "desktop-reveal-library",
+            label: "Open Reference Library in File Manager",
+            icon: ExternalLink,
+            group: "Desktop",
+            accentVar: "var(--accent-cyan)",
+            action: () => {
+              onClose();
+              if (systemConfig?.lastLibraryRoot) {
+                revealInFileManager(systemConfig.lastLibraryRoot);
+              }
+            },
+          },
+        ]
+      : []),
+  ], [navigate, onClose, isDesktop, systemConfig?.lastLibraryRoot, updateConfigMutation, showToast]);
 
   const filtered = useMemo(() => {
     if (!query.trim()) {
@@ -276,7 +336,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             aria-label="Command Palette"
           >
             <div className="flex items-center gap-3 px-5 py-1 border-b border-[var(--border-default)] bg-[var(--surface-2)]">
-              <Search className="w-5 h-5 text-[var(--accent-amber)] shrink-0 animate-pulse" />
+              <Search className="w-5 h-5 text-[var(--accent)] shrink-0 animate-pulse" />
               <input
                 ref={inputRef}
                 type="text"
@@ -295,7 +355,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             <div className="rv-command-list p-2 max-h-[380px] overflow-y-auto">
               {filtered.length === 0 && (
                 <div className="py-12 text-center text-[var(--text-ghost)] text-sm font-mono flex flex-col items-center gap-2">
-                  <Search className="w-8 h-8 opacity-40 text-[var(--accent-amber)]" />
+                  <Search className="w-8 h-8 opacity-40 text-[var(--accent)]" />
                   <span>No matching commands found</span>
                 </div>
               )}
@@ -307,7 +367,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   <div key={group} className="mb-2">
                     <div className="rv-command-group-label flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono text-[var(--text-ghost)] uppercase tracking-wider">
                       {isRecentGroup ? (
-                        <Clock size={11} className="text-[var(--accent-amber)]" />
+                        <Clock size={11} className="text-[var(--accent)]" />
                       ) : (
                         <Command size={11} className="text-[var(--accent-violet)]" />
                       )}
@@ -357,7 +417,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                           </span>
                           {item.shortcut && (
                             <span className="relative z-10 rv-command-shortcut font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">
-                              {item.shortcut}
+                              {formatShortcut(item.shortcut)}
                             </span>
                           )}
                         </button>
@@ -382,7 +442,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   <span>Select</span>
                 </span>
               </div>
-              <span className="text-[var(--accent-amber)] font-medium">Spool</span>
+              <span className="text-[var(--accent)] font-medium">Spool</span>
             </div>
           </motion.div>
         </motion.div>

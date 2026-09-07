@@ -70,10 +70,10 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
       <div className="border-b border-white/10 pb-5">
         <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
           <Play className="h-5 w-5 text-[var(--accent)]" />
-          Media Wall & Playback Preferences
+          Media Wall & Video Playback
         </h3>
         <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
-          Adjust hover preview delays and interactive preview behaviors for the media wall and library feeds.
+          Control how video references play and preview when browsing your Media Wall and library feeds.
         </p>
       </div>
 
@@ -83,7 +83,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold text-white flex items-center gap-2">
-                Video Hover-Preview Delay
+                Hover Video Playback Delay
               </p>
               <Badge variant="accent" className="font-mono text-[9px]">
                 {hoverDelayMs === 0
@@ -92,7 +92,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
               </Badge>
             </div>
             <p className="text-xs text-[var(--text-tertiary)]">
-              Controls how long you must hover over a media grid card before the video stream initializes.
+              How long your mouse needs to hover over a video card before it starts playing automatically.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
           <div className="flex items-center justify-between">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5" />
-              Interactive Hover Test Box
+              Hover Preview Test Area
             </span>
             <span className="text-[10px] font-mono text-white/40">
               Delay: <strong className="text-[var(--accent)]">{hoverDelayMs}ms</strong>
@@ -156,12 +156,12 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
             {hoverStreamStarted ? (
               <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs animate-pulse">
                 <Play className="h-4 w-4 fill-emerald-400" />
-                <span>Stream Activated! (Video playing)</span>
+                <span>▶ Video Playing!</span>
               </div>
             ) : hoverPreviewing ? (
               <div className="space-y-1 text-center">
                 <span className="text-xs font-mono text-[var(--accent)]">
-                  Waiting {hoverDelayMs / 1000}s hover threshold...
+                  Hovering... starting video in {hoverDelayMs / 1000}s
                 </span>
                 <div className="w-36 h-1.5 rounded-full bg-white/10 mx-auto overflow-hidden">
                   <div
@@ -175,7 +175,7 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
               </div>
             ) : (
               <span className="text-xs font-mono text-white/40">
-                Hover over this box to test hover preview response
+                Hover your mouse here to test your chosen delay speed
               </span>
             )}
           </div>
@@ -186,10 +186,10 @@ export function MediaWallSettingsTab({ videoLibraryPath }: MediaWallSettingsTabP
       <div className="border-t border-white/10 pt-5 space-y-3">
         <div className="space-y-1">
           <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
-            Rescan Library & Refresh Files
+            Rescan Library for New Media
           </label>
           <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Performs an immediate scan of your project folders to discover newly added media and remove deleted files from your library.
+            Scans your library folder to find newly added images, GIFs, and videos or remove deleted files from your library.
           </p>
         </div>
         <Button

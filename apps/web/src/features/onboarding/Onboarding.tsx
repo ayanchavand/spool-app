@@ -208,7 +208,9 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               lineHeight: "var(--leading-relaxed)",
             }}
           >
-            Choose where your reference library will be stored on your computer, and name your first project workspace.
+            {isDesktop
+              ? "Choose where your reference library will be stored on your computer, and name your first project workspace."
+              : "Name your first project workspace to start organizing your references in the Docker vault."}
           </p>
 
           {/* Form */}
@@ -216,87 +218,103 @@ export function Onboarding({ onComplete }: OnboardingProps) {
             onSubmit={handleSubmit}
             style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
           >
-            {/* Library Storage Location Field */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="library-location"
-                className="rv-label flex items-center justify-between"
-              >
-                <span>Library Storage Folder</span>
-                {isDesktop && (
+            {/* Library Storage Location Field (Desktop only) or Fixed Volume Info (Docker) */}
+            {isDesktop ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="library-location"
+                  className="rv-label flex items-center justify-between"
+                >
+                  <span>Library Storage Folder</span>
                   <span className="font-mono text-[10px] text-[var(--accent)] font-semibold">
                     Native Folder
                   </span>
-                )}
-              </label>
+                </label>
 
-              <div className="flex items-center gap-2">
-                <div
-                  style={{
-                    flex: 1,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "var(--space-2-5)",
-                    background: "var(--surface-3)",
-                    border: "1px solid var(--border-default)",
-                    borderRadius: "var(--radius-md)",
-                    padding: "0 var(--space-3)",
-                    height: "42px",
-                    transition: "border-color var(--duration-fast)",
-                  }}
-                >
-                  <HardDrive
-                    size={16}
-                    style={{ color: "var(--accent)", flexShrink: 0 }}
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="library-location"
-                    type="text"
-                    value={libraryLocation}
-                    onChange={(e) => setLibraryLocation(e.target.value)}
-                    placeholder={
-                      isLoadingHealth
-                        ? "Detecting default path…"
-                        : "e.g. C:/Users/Artist/Pictures/ReferenceVault"
-                    }
-                    disabled={isCreating}
+                <div className="flex items-center gap-2">
+                  <div
                     style={{
                       flex: 1,
-                      background: "transparent",
-                      border: "none",
-                      outline: "none",
-                      fontSize: "12px",
-                      fontFamily: "var(--font-mono)",
-                      color: "var(--text-primary)",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--space-2-5)",
+                      background: "var(--surface-3)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: "var(--radius-md)",
+                      padding: "0 var(--space-3)",
+                      height: "42px",
+                      transition: "border-color var(--duration-fast)",
                     }}
-                    spellCheck={false}
-                  />
+                  >
+                    <HardDrive
+                      size={16}
+                      style={{ color: "var(--accent)", flexShrink: 0 }}
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="library-location"
+                      type="text"
+                      value={libraryLocation}
+                      onChange={(e) => setLibraryLocation(e.target.value)}
+                      placeholder={
+                        isLoadingHealth
+                          ? "Detecting default path…"
+                          : "e.g. C:/Users/Artist/Pictures/ReferenceVault"
+                      }
+                      disabled={isCreating}
+                      style={{
+                        flex: 1,
+                        background: "transparent",
+                        border: "none",
+                        outline: "none",
+                        fontSize: "12px",
+                        fontFamily: "var(--font-mono)",
+                        color: "var(--text-primary)",
+                      }}
+                      spellCheck={false}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleBrowseDirectory}
+                    disabled={isCreating}
+                    className="rv-btn rv-btn-secondary shrink-0 h-[42px] px-3.5 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                    title="Browse local folders"
+                  >
+                    <FolderOpen size={15} className="text-[var(--accent)]" />
+                    <span>Browse…</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleBrowseDirectory}
-                  disabled={isCreating}
-                  className="rv-btn rv-btn-secondary shrink-0 h-[42px] px-3.5 flex items-center gap-1.5 text-xs font-semibold"
-                  title="Browse local folders"
+                <p
+                  style={{
+                    fontSize: "11px",
+                    color: "var(--text-ghost)",
+                    paddingLeft: "var(--space-1)",
+                  }}
                 >
-                  <FolderOpen size={15} className="text-[var(--accent)]" />
-                  <span>{isDesktop ? "Browse…" : "Browse"}</span>
-                </button>
+                  All your project video folders, media, and metadata sidecars will live here.
+                </p>
               </div>
-
-              <p
-                style={{
-                  fontSize: "var(--text-caption)",
-                  color: "var(--text-ghost)",
-                  fontFamily: "var(--font-mono)",
-                  paddingLeft: "2px",
-                }}
-              >
-                All reference videos, images, boards, and clips will live inside this folder.
-              </p>
-            </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <HardDrive className="h-4 w-4 text-[var(--accent)] shrink-0" />
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-semibold text-[var(--text-primary)] block">
+                      Docker Storage Volume
+                    </span>
+                    <span className="text-[11px] font-mono text-[var(--text-tertiary)] block">
+                      /library (Mounted from host system)
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono text-[9px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-semibold border border-blue-500/20 shrink-0">
+                  Docker Volume
+                </span>
+              </div>
+            )}
 
             {/* Project name field */}
             <div className="space-y-1.5">

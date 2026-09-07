@@ -114,17 +114,17 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
             {/* Header */}
             <div className="rv-shortcuts-header">
               <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-amber-400/10 text-amber-400 border border-amber-400/20">
+                <div className="p-1.5 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
                   <Keyboard size={18} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-white tracking-wide">PureRef Keyboard Shortcuts</h3>
-                  <p className="text-[11px] text-zinc-400">Essential controls and rapid shortcuts for reference workflows</p>
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-wide">PureRef Keyboard Shortcuts</h3>
+                  <p className="text-[11px] text-[var(--text-tertiary)]">Essential controls and rapid shortcuts for reference workflows</p>
                 </div>
               </div>
               <button
                 type="button"
-                className="rv-icon-btn rv-icon-btn-sm text-zinc-400 hover:text-white"
+                className="rv-icon-btn rv-icon-btn-sm"
                 onClick={onClose}
                 title="Close (Esc)"
               >
@@ -139,7 +139,7 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
                 return (
                   <div key={sec.title} className="rv-shortcuts-section">
                     <div className="rv-shortcuts-section-title">
-                      <Icon size={14} className="text-amber-400/80" />
+                      <Icon size={14} className="text-[var(--accent)]" />
                       <span>{sec.title}</span>
                     </div>
                     <div className="rv-shortcuts-list">

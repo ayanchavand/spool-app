@@ -288,7 +288,7 @@ export function FolderMetaModal({
               className={`text-[9px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 font-medium ${
                 isLeaf
                   ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  : "bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]"
               }`}
             >
               {isLeafRestricted && <Lock size={9} />}
@@ -302,7 +302,7 @@ export function FolderMetaModal({
         </div>
 
         {isLeafRestricted ? (
-          <p className="text-[10px] text-amber-300/80 font-mono italic py-1">
+          <p className="text-[10px] text-[var(--accent)] opacity-80 font-mono italic py-1">
             This category is configured for subfolders that directly hold images and videos.
           </p>
         ) : field.isMulti ? (
@@ -357,7 +357,7 @@ export function FolderMetaModal({
         {/* Folder Path Subtitle & Item Status */}
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-tertiary)] -mt-2 pb-2 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Folder size={13} className="text-amber-400 shrink-0" />
+            <Folder size={13} className="text-[var(--accent)] shrink-0" />
             <span className="font-mono truncate">{folderPath}</span>
           </div>
           <Badge
@@ -422,7 +422,7 @@ export function FolderMetaModal({
 
           {folderFields.length === 0 ? (
             <div className="p-3 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] text-[11px] text-[var(--text-tertiary)] flex items-center gap-2">
-              <Sparkles size={13} className="text-amber-400/70 shrink-0" />
+              <Sparkles size={13} className="text-[var(--accent)] shrink-0" />
               <span>
                 No folder-level categories configured yet. You can create attributes (e.g. <em>Body Type</em>, <em>Pose Type</em>, <em>Height</em>) in <strong>Settings → Custom Categories</strong>.
               </span>
@@ -494,7 +494,7 @@ export function FolderMetaModal({
                 <div className="space-y-2.5 p-3.5 rounded-2xl bg-[var(--surface-1)] border border-[var(--border-default)]">
                   {groups.length > 0 && (
                     <div className="pb-1 border-b border-white/5 text-xs font-bold text-white/70 font-mono flex items-center gap-1.5">
-                      <Tag size={12} className="text-amber-400" />
+                      <Tag size={12} className="text-[var(--accent)]" />
                       <span>General / Standalone Attributes</span>
                     </div>
                   )}

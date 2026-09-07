@@ -45,10 +45,10 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
         <div className="space-y-1">
           <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
             <Sparkles className="h-5 w-5 text-[var(--accent)]" />
-            Modular App Features & Tools
+            Creative Tools & Features
           </h3>
           <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Enable or disable individual application toolsets. Turning a feature off completely removes its buttons, badges, and controls across the app for a clean, distraction-free experience.
+            Turn creative tools on or off. Turning a tool off cleans up your workspace so you only see the buttons and features you actually use in your artwork workflow.
           </p>
         </div>
 
@@ -122,8 +122,8 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
 
                     {/* Disapplied / Active explanation note */}
                     {!isEnabled && (
-                      <div className="flex items-start gap-2 pt-1 text-[11px] text-amber-300/90 font-mono bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
-                        <EyeOff className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-400" />
+                      <div className="flex items-start gap-2 pt-1 text-[11px] text-[var(--accent)] font-mono bg-[var(--accent-subtle)] border border-[var(--accent-border)] rounded-xl px-3 py-2">
+                        <EyeOff className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[var(--accent)]" />
                         <span>{feature.disappliedEffect}</span>
                       </div>
                     )}

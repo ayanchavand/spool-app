@@ -16,17 +16,21 @@ fn is_server_listening() -> bool {
     TcpStream::connect("127.0.0.1:4320").is_ok()
 }
 
-/// Locates the Go server executable.
 fn find_server_executable() -> Option<PathBuf> {
-    // 1. Current executable directory (production bundle)
+    let binary_name = if cfg!(windows) { "server.exe" } else { "server" };
+
+    // 1. Current executable directory (production bundle & installers)
     if let Ok(current_exe) = std::env::current_exe() {
         if let Some(exe_dir) = current_exe.parent() {
-            let binary_name = if cfg!(windows) { "server.exe" } else { "server" };
             let candidates = [
                 exe_dir.join(binary_name),
                 exe_dir.join("bin").join(binary_name),
                 exe_dir.join("resources").join("bin").join(binary_name),
                 exe_dir.join("resources").join(binary_name),
+                exe_dir.join("_up_").join("resources").join("bin").join(binary_name),
+                exe_dir.join("_up_").join("resources").join(binary_name),
+                exe_dir.join("..").join("resources").join("bin").join(binary_name),
+                exe_dir.join("..").join("resources").join(binary_name),
                 // macOS bundle
                 exe_dir.join("..").join("Resources").join("bin").join(binary_name),
                 exe_dir.join("..").join("Resources").join(binary_name),
@@ -41,8 +45,11 @@ fn find_server_executable() -> Option<PathBuf> {
     }
 
     // 2. Relative to working directory / dev tree
-    let binary_name = if cfg!(windows) { "server.exe" } else { "server" };
     let dev_candidates = [
+        PathBuf::from(format!("./apps/desktop/src-tauri/resources/bin/{}", binary_name)),
+        PathBuf::from(format!("./src-tauri/resources/bin/{}", binary_name)),
+        PathBuf::from(format!("./resources/bin/{}", binary_name)),
+        PathBuf::from(format!("../resources/bin/{}", binary_name)),
         PathBuf::from(format!("./bin/{}", binary_name)),
         PathBuf::from(format!("./{}", binary_name)),
         PathBuf::from(format!("../server/bin/{}", binary_name)),

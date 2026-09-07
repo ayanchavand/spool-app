@@ -12,7 +12,11 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "desktop:dev": "npm run dev --workspace=@reference-vault/desktop",
-    "desktop:build": "npm run build --workspace=@reference-vault/desktop",
+    "desktop:build": "python3 scripts/build_desktop_linux.py",
+    "desktop:build:linux": "python3 scripts/build_desktop_linux.py",
+    "desktop:build:win": "python scripts/build_desktop.py",
+    "desktop:build:no-package": "python3 scripts/build_desktop_linux.py --no-package",
+    "desktop:build:no-bundle": "python3 scripts/build_desktop_linux.py --no-bundle",
     "server:build": "cd apps/server && go build -o bin/server ./cmd/server",
     "reload": "bash scripts/reload.sh",
     "addon:zip": "python3 scripts/build_blender_addon.py"
@@ -24,5 +28,8 @@
     "@types/node": "^26.1.1",
     "tsx": "^4.23.1",
     "typescript": "^5.8.2"
+  },
+  "optionalDependencies": {
+    "@rolldown/binding-linux-x64-gnu": "^1.2.7"
   }
 }

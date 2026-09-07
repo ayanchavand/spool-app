@@ -64,39 +64,39 @@ export function FolderTree({
         <button
           type="button"
           onClick={() => onSelectSmartBucket("all")}
-          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-all ${
+          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-all cursor-pointer ${
             activeSmartBucket === "all"
-              ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
+              ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
           }`}
         >
           <div className="flex items-center gap-2">
-            <Layers size={14} className={activeSmartBucket === "all" ? "text-inherit" : "text-[var(--accent)]"} />
+            <Layers size={14} className={activeSmartBucket === "all" ? "text-inherit" : "text-[var(--text-secondary)]"} />
             <span>All Media</span>
           </div>
-          <span className="font-mono text-[10px] opacity-70">{totalFileCount}</span>
+          <span className={`font-mono text-[10px] ${activeSmartBucket === "all" ? "opacity-90" : "opacity-60"}`}>{totalFileCount}</span>
         </button>
 
         {/* Loose / Uncategorized */}
         <button
           type="button"
           onClick={() => onSelectSmartBucket("uncategorized")}
-          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-all ${
+          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-all cursor-pointer ${
             activeSmartBucket === "uncategorized"
-              ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
+              ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
           }`}
         >
           <div className="flex items-center gap-2">
-            <Inbox size={14} className={activeSmartBucket === "uncategorized" ? "text-inherit" : "text-amber-400"} />
+            <Inbox size={14} className={activeSmartBucket === "uncategorized" ? "text-inherit" : "text-[var(--text-secondary)]"} />
             <span>Uncategorized Root</span>
           </div>
           <span
-            className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full ${
+            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
               uncategorizedCount > 0
                 ? activeSmartBucket === "uncategorized"
-                  ? "bg-black/20 text-inherit font-bold"
-                  : "bg-amber-500/20 text-amber-300 font-semibold"
+                  ? "bg-[var(--accent-text)]/20 text-inherit font-bold border border-[var(--accent-text)]/25"
+                  : "bg-[var(--accent-muted)] text-[var(--accent)] font-semibold border border-[var(--accent-border)]"
                 : "opacity-60"
             }`}
           >
@@ -168,9 +168,9 @@ function FolderTreeNodeItem({
 
   const getFolderIcon = () => {
     return isExpanded ? (
-      <FolderOpen size={13} className={isActive ? "text-inherit" : "text-amber-400 shrink-0"} />
+      <FolderOpen size={13} className={isActive ? "text-inherit" : "text-[var(--text-secondary)] shrink-0"} />
     ) : (
-      <Folder size={13} className={isActive ? "text-inherit" : "text-amber-400/80 shrink-0"} />
+      <Folder size={13} className={isActive ? "text-inherit" : "text-[var(--text-secondary)] shrink-0"} />
     );
   };
 
@@ -255,7 +255,7 @@ function FolderTreeNodeItem({
             : isDragOver
             ? "ring-2 ring-[var(--accent)] bg-[var(--accent)]/20 text-[var(--accent-text)] scale-[1.02]"
             : isActive
-            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
+            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
         }`}
         style={{
@@ -305,7 +305,7 @@ function FolderTreeNodeItem({
             <span
               title={node.description ? `${node.description}` : "Has folder notes & sources"}
               className={`ml-1 flex items-center shrink-0 ${
-                isActive ? "text-[var(--accent-text)] opacity-90" : "text-[var(--accent)]"
+                isActive ? "text-[var(--accent-text)] opacity-90" : "text-[var(--text-tertiary)]"
               }`}
             >
               <FileText size={11} />
@@ -323,7 +323,9 @@ function FolderTreeNodeItem({
                 e.stopPropagation();
                 onCreateSubfolder(node.path);
               }}
-              className="p-1 hover:bg-white/20 rounded text-inherit"
+              className={`p-1 rounded text-inherit transition-colors ${
+                isActive ? "hover:bg-[var(--accent-text)]/20" : "hover:bg-[var(--surface-3)]"
+              }`}
             >
               <Plus size={11} />
             </button>
@@ -335,7 +337,9 @@ function FolderTreeNodeItem({
                 e.stopPropagation();
                 onRenameFolder(node.path, node.name);
               }}
-              className="p-1 hover:bg-white/20 rounded text-inherit"
+              className={`p-1 rounded text-inherit transition-colors ${
+                isActive ? "hover:bg-[var(--accent-text)]/20" : "hover:bg-[var(--surface-3)]"
+              }`}
             >
               <Edit2 size={11} />
             </button>
@@ -347,7 +351,7 @@ function FolderTreeNodeItem({
                 e.stopPropagation();
                 onDeleteFolder(node);
               }}
-              className="p-1 hover:bg-red-500/30 text-red-400 hover:text-red-300 rounded"
+              className="p-1 hover:bg-rose-500/30 text-rose-400 hover:text-rose-300 rounded transition-colors"
             >
               <Trash2 size={11} />
             </button>

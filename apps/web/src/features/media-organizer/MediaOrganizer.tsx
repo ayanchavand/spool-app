@@ -16,6 +16,7 @@ import {
   getFolderMeta,
   updateFolderMeta,
   ApiError,
+  apiUrl,
 } from "../../lib/api";
 import {
   Folder,
@@ -228,8 +229,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
           filename,
           title: cleanTitle,
           folderCategory: cleanDir,
-          mediaUrl: `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`,
-          thumbnailUrl: `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`,
+          mediaUrl: apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
+          thumbnailUrl: apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
         };
       });
 
@@ -964,12 +965,12 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <FolderTreeIcon className="h-5 w-5 text-amber-400" />
-            <h1 className="text-xl font-bold tracking-tight">Media Organizer</h1>
+            <FolderTreeIcon className="h-5 w-5 text-[var(--accent)]" />
+            <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">Media Organizer</h1>
           </div>
 
           {/* Media Type Tabs */}
-          <div className="flex items-center bg-[var(--surface-2)] p-1 rounded-xl border border-[var(--border-subtle)] text-xs font-mono">
+          <div className="flex items-center bg-[var(--tab-bg)] p-1 rounded-xl border border-[var(--border-default)] text-xs font-mono">
             {(["all", "images", "videos", "gifs"] as MediaTypeFilter[]).map((t) => (
               <button
                 key={t}
@@ -978,10 +979,10 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                   setMediaTypeFilter(t);
                   setSelectedIds(new Set());
                 }}
-                className={`px-2.5 py-1 rounded-lg capitalize transition-all ${
+                className={`px-2.5 py-1 rounded-lg capitalize transition-all cursor-pointer ${
                   mediaTypeFilter === t
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-sm"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
+                    : "text-[var(--tab-inactive-text)] hover:text-[var(--tab-inactive-hover-text)] hover:bg-[var(--surface-3)]"
                 }`}
               >
                 {t}
@@ -1018,7 +1019,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
             onClick={() => handleOpenCreateFolder("")}
             className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
           >
-            <FolderPlus size={14} className="text-amber-400" />
+            <FolderPlus size={14} className="text-[var(--text-secondary)]" />
             <span>New Folder</span>
           </Button>
 
@@ -1027,7 +1028,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
             variant="ghost"
             title="Remove empty folders and clean up unused tags"
             onClick={handleCleanOrphans}
-            className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-amber-300"
+            className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
           >
             <Brush size={13} />
             <span>Clean Folders</span>
@@ -1072,7 +1073,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
             {/* Active scope title */}
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-semibold text-sm truncate flex items-center gap-1.5 text-[var(--text-primary)]">
-                <Folder size={15} className="text-amber-400 shrink-0" />
+                <Folder size={15} className="text-[var(--accent)] shrink-0" />
                 {activeSmartBucket === "all"
                   ? "All Media Files"
                   : activeSmartBucket === "uncategorized"
@@ -1116,10 +1117,10 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                   type="button"
                   title="Grid view"
                   onClick={() => handleChangeViewMode("grid")}
-                  className={`p-1.5 rounded-lg transition-all ${
+                  className={`p-1.5 rounded-lg transition-all cursor-pointer ${
                     viewMode === "grid"
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
-                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-xs font-semibold"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                   }`}
                 >
                   <LayoutGrid size={14} />
@@ -1128,10 +1129,10 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
                   type="button"
                   title="Table view"
                   onClick={() => handleChangeViewMode("table")}
-                  className={`p-1.5 rounded-lg transition-all ${
+                  className={`p-1.5 rounded-lg transition-all cursor-pointer ${
                     viewMode === "table"
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
-                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-xs font-semibold"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
                   }`}
                 >
                   <List size={14} />

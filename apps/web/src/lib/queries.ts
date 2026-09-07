@@ -13,6 +13,8 @@ import {
   getLibraryConfig,
   putLibraryConfig,
   getLibraryStats,
+  fetchSystemConfig,
+  updateSystemConfig,
 } from "./api";
 import type {
   PutVideoMetadataRequest,
@@ -20,12 +22,14 @@ import type {
   DeleteClipRequest,
   DeleteVideoRequest,
   PutLibraryConfigRequest,
+  AppSystemConfig,
 } from "@reference-vault/shared";
 
 // ─── Query Key Generators ───────────────────────────────────────────────────
 
 export const queryKeys = {
   projects: ["projects"] as const,
+  systemConfig: ["system-config"] as const,
   library: (rootPath: string | null) => ["library", rootPath] as const,
   media: (rootPath: string | null) => ["media", rootPath] as const,
   folders: (rootPath: string | null) => ["folders", rootPath] as const,
@@ -179,6 +183,24 @@ export function useUpdateLibraryConfig(rootPath: string | null) {
       queryClient.invalidateQueries({
         queryKey: queryKeys.config(rootPath),
       });
+    },
+  });
+}
+
+export function useSystemConfig() {
+  return useQuery({
+    queryKey: queryKeys.systemConfig,
+    queryFn: fetchSystemConfig,
+  });
+}
+
+export function useUpdateSystemConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cfg: Partial<AppSystemConfig>) => updateSystemConfig(cfg),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
     },
   });
 }

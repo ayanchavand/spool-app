@@ -480,54 +480,80 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 [data-theme="monochrome-light"] {
+  color-scheme: light;
+
   --surface-0: #FFFFFF;
   --surface-1: #F4F5F7;
   --surface-2: #ECEEF1;
   --surface-3: #DFE2E6;
   --surface-4: #D0D4DC;
   --surface-5: #C0C5CF;
+  --surface-inverse: #000000;
+
+  /* ── Selection & State Tokens ─────────────────────────────────── */
+  --selected-bg:      #000000;
+  --selected-text:    #FFFFFF;
+  --selected-border:  #000000;
+  --hover-bg:         rgba(0, 0, 0, 0.06);
+  --hover-text:       #000000;
+  --active-bg:        rgba(0, 0, 0, 0.10);
+  --active-border:    rgba(0, 0, 0, 0.45);
+  --focus-ring:       rgba(0, 0, 0, 0.30);
 
   --mesh-1: rgba(0, 0, 0, 0.025);
   --mesh-2: rgba(0, 0, 0, 0.018);
   --mesh-3: rgba(0, 0, 0, 0.012);
 
   --text-primary:   #000000;
-  --text-secondary: #2B2F38;
-  --text-tertiary:  #525763;
-  --text-ghost:     #7C8290;
-  --text-disabled:  #B0B5C0;
+  --text-secondary: #373D49;
+  --text-tertiary:  #606877;
+  --text-ghost:     #8D95A5;
+  --text-disabled:  #B8BEC9;
+  --text-inverse:   #FFFFFF;
 
   --border-subtle:  rgba(0, 0, 0, 0.08);
   --border-default: rgba(0, 0, 0, 0.16);
-  --border-hover:   rgba(0, 0, 0, 0.35);
-  --border-strong:  rgba(0, 0, 0, 0.60);
+  --border-hover:   rgba(0, 0, 0, 0.38);
+  --border-strong:  rgba(0, 0, 0, 0.65);
   --border-active:  #000000;
+  --border-inverse: #FFFFFF;
 
   --ring-color:        #000000;
   --ring-offset-color: #FFFFFF;
   --ring-shadow: 0 0 0 2px var(--ring-offset-color), 0 0 0 4px var(--ring-color);
 
   --accent:        #000000;
-  --accent-hover:  #1F1F1F;
+  --accent-hover:  #222222;
   --accent-active: #000000;
   --accent-muted:  rgba(0, 0, 0, 0.08);
   --accent-subtle: rgba(0, 0, 0, 0.04);
   --accent-border: #000000;
   --accent-text:   #FFFFFF;
-  --accent-glow:   0 0 16px rgba(0, 0, 0, 0.15);
+  --accent-glow:   0 0 16px rgba(0, 0, 0, 0.12);
 
-  --accent-cyan:        #2B2F38;
+  --tab-bg:                  #ECEEF1;
+  --tab-active-bg:           #000000;
+  --tab-active-text:         #FFFFFF;
+  --tab-inactive-text:       #606877;
+  --tab-inactive-hover-text: #000000;
+
+  --badge-bg:     rgba(0, 0, 0, 0.06);
+  --badge-text:   #000000;
+  --badge-border: rgba(0, 0, 0, 0.18);
+
+  --accent-cyan:        #373D49;
   --accent-cyan-hover:  #000000;
   --accent-cyan-muted:  rgba(0, 0, 0, 0.07);
   --accent-cyan-border: rgba(0, 0, 0, 0.30);
 
-  --accent-emerald:        #2B2F38;
+  --accent-emerald:        #373D49;
   --accent-emerald-hover:  #000000;
   --accent-emerald-muted:  rgba(0, 0, 0, 0.07);
 
   --accent-rose:        #000000;
-  --accent-rose-hover:  #1F1F1F;
+  --accent-rose-hover:  #222222;
   --accent-rose-muted:  rgba(0, 0, 0, 0.10);
+  --accent-rose-border: #000000;
 
   --gradient-accent:      linear-gradient(135deg, #000000 0%, #1A1A1A 50%, #2A2A2A 100%);
   --gradient-accent-soft: linear-gradient(135deg, rgba(0, 0, 0, 0.10) 0%, rgba(0, 0, 0, 0.04) 100%);
@@ -545,7 +571,7 @@
   --shadow-glow-lg: 0 0 36px rgba(0, 0, 0, 0.16);
 
   /* Grayscale tags for Monochrome Light */
-  --tag-1-bg: rgba(0, 0, 0, 0.07); --tag-1-color: #000000; --tag-1-border: rgba(0, 0, 0, 0.20);
+  --tag-1-bg: rgba(0, 0, 0, 0.07); --tag-1-color: #000000; --tag-1-border: rgba(0, 0, 0, 0.22);
   --tag-2-bg: rgba(0, 0, 0, 0.10); --tag-2-color: #000000; --tag-2-border: rgba(0, 0, 0, 0.28);
   --tag-3-bg: rgba(0, 0, 0, 0.05); --tag-3-color: #1A1A1A; --tag-3-border: rgba(0, 0, 0, 0.18);
   --tag-4-bg: rgba(0, 0, 0, 0.08); --tag-4-color: #000000; --tag-4-border: rgba(0, 0, 0, 0.24);
@@ -559,12 +585,25 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 [data-theme="monochrome-dark"] {
+  color-scheme: dark;
+
   --surface-0: #000000;
   --surface-1: #0A0A0C;
-  --surface-2: #121215;
-  --surface-3: #1B1B20;
-  --surface-4: #26262D;
-  --surface-5: #32323A;
+  --surface-2: #141418;
+  --surface-3: #1F1F26;
+  --surface-4: #2B2B34;
+  --surface-5: #383844;
+  --surface-inverse: #FFFFFF;
+
+  /* ── Selection & State Tokens ─────────────────────────────────── */
+  --selected-bg:      #FFFFFF;
+  --selected-text:    #000000;
+  --selected-border:  #FFFFFF;
+  --hover-bg:         rgba(255, 255, 255, 0.10);
+  --hover-text:       #FFFFFF;
+  --active-bg:        rgba(255, 255, 255, 0.14);
+  --active-border:    rgba(255, 255, 255, 0.55);
+  --focus-ring:       rgba(255, 255, 255, 0.40);
 
   --mesh-1: rgba(255, 255, 255, 0.04);
   --mesh-2: rgba(255, 255, 255, 0.025);
@@ -575,12 +614,14 @@
   --text-tertiary:  #A1A1AA;
   --text-ghost:     #71717A;
   --text-disabled:  #44444C;
+  --text-inverse:   #000000;
 
   --border-subtle:  rgba(255, 255, 255, 0.10);
   --border-default: rgba(255, 255, 255, 0.20);
-  --border-hover:   rgba(255, 255, 255, 0.42);
-  --border-strong:  rgba(255, 255, 255, 0.68);
+  --border-hover:   rgba(255, 255, 255, 0.45);
+  --border-strong:  rgba(255, 255, 255, 0.70);
   --border-active:  #FFFFFF;
+  --border-inverse: #000000;
 
   --ring-color:        #FFFFFF;
   --ring-offset-color: #000000;
@@ -593,7 +634,17 @@
   --accent-subtle: rgba(255, 255, 255, 0.08);
   --accent-border: #FFFFFF;
   --accent-text:   #000000;
-  --accent-glow:   0 0 24px rgba(255, 255, 255, 0.40);
+  --accent-glow:   0 0 24px rgba(255, 255, 255, 0.35);
+
+  --tab-bg:                  #141418;
+  --tab-active-bg:           #FFFFFF;
+  --tab-active-text:         #000000;
+  --tab-inactive-text:       #A1A1AA;
+  --tab-inactive-hover-text: #FFFFFF;
+
+  --badge-bg:     rgba(255, 255, 255, 0.14);
+  --badge-text:   #FFFFFF;
+  --badge-border: rgba(255, 255, 255, 0.28);
 
   --accent-cyan:        #D4D4D8;
   --accent-cyan-hover:  #FFFFFF;
@@ -607,6 +658,7 @@
   --accent-rose:        #FFFFFF;
   --accent-rose-hover:  #F0F0F2;
   --accent-rose-muted:  rgba(255, 255, 255, 0.18);
+  --accent-rose-border: #FFFFFF;
 
   --gradient-accent:      linear-gradient(135deg, #FFFFFF 0%, #F4F4F5 50%, #E4E4E7 100%);
   --gradient-accent-soft: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.12) 100%);
@@ -637,6 +689,20 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
+  --surface-inverse:     var(--accent-text, #FFFFFF);
+  --text-inverse:        var(--accent, #000000);
+  --border-inverse:      var(--accent-text, #FFFFFF);
+
+  --tab-bg:                  var(--surface-2);
+  --tab-active-bg:           var(--accent);
+  --tab-active-text:         var(--accent-text);
+  --tab-inactive-text:       var(--text-tertiary);
+  --tab-inactive-hover-text: var(--text-primary);
+
+  --badge-bg:     var(--accent-muted);
+  --badge-text:   var(--accent-hover);
+  --badge-border: var(--accent-border);
+
   --color-accent:        var(--accent);
   --color-accent-hover:  var(--accent-hover);
   --color-accent-active: var(--accent-active);
@@ -681,7 +747,7 @@
   --color-warning-border:  var(--accent-border);
 
   /* Fallback tags 7..12 map safely to cyclic tag colors */
-  --tag-7-bg: var(--tag-1-bg); --tag-7-color: var(--tag-1-color); --tag-7-border: var(--tag-1-border);
+  --tag-7-bg: var(--tag-1-bg); --tag-7-color: var(--tag-1-color); --tag-1-border: var(--tag-1-border);
   --tag-8-bg: var(--tag-2-bg); --tag-8-color: var(--tag-2-color); --tag-8-border: var(--tag-2-border);
   --tag-9-bg: var(--tag-3-bg); --tag-9-color: var(--tag-3-color); --tag-9-border: var(--tag-3-border);
   --tag-10-bg: var(--tag-4-bg); --tag-10-color: var(--tag-4-color); --tag-10-border: var(--tag-4-border);

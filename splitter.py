@@ -1,7 +1,27 @@
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+def get_ffmpeg_path() -> str:
+    if "FFMPEG_PATH" in os.environ and os.path.exists(os.environ["FFMPEG_PATH"]):
+        return os.environ["FFMPEG_PATH"]
+    
+    script_dir = Path(__file__).resolve().parent
+    candidates = [
+        script_dir / "bin" / "ffmpeg.exe",
+        script_dir / "bin" / "ffmpeg",
+        script_dir / "apps" / "desktop" / "src-tauri" / "resources" / "bin" / "ffmpeg.exe",
+        script_dir / "apps" / "desktop" / "src-tauri" / "resources" / "bin" / "ffmpeg",
+    ]
+    for c in candidates:
+        if c.exists():
+            return str(c)
+            
+    which = shutil.which("ffmpeg")
+    return which if which else "ffmpeg"
 
 def format_time(seconds):
     h = int(seconds // 3600)
@@ -57,10 +77,12 @@ def process_split_plan(plan_file: Path):
     clips_metadata = {}
 
     start_num = get_next_clip_index(output_dir)
+    ffmpeg_bin = get_ffmpeg_path()
 
     for idx, seg in enumerate(segments):
         start_seconds = seg.get("start", 0)
         end_seconds = seg.get("end", 0)
+        duration = max(0.001, end_seconds - start_seconds)
         tags = seg.get("tags", [])
         notes = seg.get("notes", "")
         rating = seg.get("rating", 0)
@@ -75,7 +97,7 @@ def process_split_plan(plan_file: Path):
         print(f"Chop: {clip_name}.mp4 ({start_tc} -> {end_tc})")
 
         cmd_copy = [
-            "ffmpeg",
+            ffmpeg_bin,
             "-y",
             "-ss", str(start_seconds),
             "-i", str(main_video),
@@ -89,7 +111,7 @@ def process_split_plan(plan_file: Path):
             subprocess.run(cmd_copy, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         except subprocess.CalledProcessError:
             cmd_reencode = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-ss", str(start_seconds),
                 "-i", str(main_video),

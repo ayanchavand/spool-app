@@ -752,3 +752,44 @@ type ImportMediaFromUrlResponse struct {
 	AspectRatio  float64 `json:"aspectRatio,omitempty"`
 	SourceURL    string  `json:"sourceUrl"`
 }
+
+// ─── Project Favorites Types ──────────────────────────────────────────────────
+
+type ProjectFavoritesData struct {
+	Favorites []string `json:"favorites"`
+	UpdatedAt string   `json:"updatedAt"`
+}
+
+type GetFavoritesRequest struct {
+	RootPath string `json:"rootPath"`
+}
+
+type GetFavoritesResponse struct {
+	RootPath  string   `json:"rootPath"`
+	Favorites []string `json:"favorites"`
+	UpdatedAt string   `json:"updatedAt"`
+}
+
+type ToggleFavoriteRequest struct {
+	RootPath  string `json:"rootPath"`
+	MediaPath string `json:"mediaPath"`
+	Favorite  *bool  `json:"favorite,omitempty"`
+}
+
+type ToggleFavoriteResponse struct {
+	Success    bool     `json:"success"`
+	RootPath   string   `json:"rootPath"`
+	Favorites  []string `json:"favorites"`
+	IsFavorite bool     `json:"isFavorite"`
+}
+
+type SetFavoritesRequest struct {
+	RootPath  string   `json:"rootPath"`
+	Favorites []string `json:"favorites"`
+}
+
+type SetFavoritesResponse struct {
+	Success   bool     `json:"success"`
+	RootPath  string   `json:"rootPath"`
+	Favorites []string `json:"favorites"`
+}

@@ -161,7 +161,7 @@ export function MoveToProjectModal({
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                         isSelected
                           ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-sm"
-                          : "bg-[var(--surface-3)] text-amber-400 border border-white/5"
+                          : "bg-[var(--surface-3)] text-[var(--accent)] border border-white/5"
                       }`}
                     >
                       <Briefcase size={16} />
@@ -189,7 +189,7 @@ export function MoveToProjectModal({
         {/* Optional Target Subfolder */}
         <div className="space-y-1.5 pt-1">
           <label className="text-[11px] font-mono font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
-            <Folder size={12} className="text-amber-400" />
+            <Folder size={12} className="text-[var(--accent)]" />
             <span>Target Folder in Project (Optional)</span>
           </label>
           <Input

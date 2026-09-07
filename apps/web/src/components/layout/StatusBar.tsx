@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Film, Clapperboard } from "lucide-react";
 import { BlenderIcon } from "../ui/BlenderIcon";
 import { fetchBlenderStatus } from "../../lib/api";
+import { getModKey } from "../../lib/utils";
 
 export interface StatusBarProps {
   videoCount?: number;
@@ -11,6 +12,7 @@ export interface StatusBarProps {
 
 export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
   const [blenderConnected, setBlenderConnected] = useState(false);
+  const modKey = getModKey();
 
   useEffect(() => {
     let mounted = true;
@@ -61,8 +63,8 @@ export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
         className="rv-statusbar-item flex items-center gap-1.5"
         title={blenderConnected ? "Blender Addon Connected & Ready" : "Blender Bridge Active (Waiting for Addon)"}
       >
-        <BlenderIcon size={11} className={blenderConnected ? "text-amber-400" : "text-[var(--text-ghost)]"} />
-        <span className={blenderConnected ? "text-amber-400 font-medium" : "text-[var(--text-ghost)]"}>
+        <BlenderIcon size={11} className={blenderConnected ? "text-[var(--accent)]" : "text-[var(--text-ghost)]"} />
+        <span className={blenderConnected ? "text-[var(--accent)] font-medium" : "text-[var(--text-ghost)]"}>
           Blender {blenderConnected ? "Connected" : "Idle"}
         </span>
         {blenderConnected && (
@@ -83,7 +85,7 @@ export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
             color: "var(--text-ghost)",
           }}
         >
-          ⌘K
+          {modKey}K
         </kbd>
         <span>Command palette</span>
       </div>

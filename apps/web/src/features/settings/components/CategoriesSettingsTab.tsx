@@ -499,11 +499,11 @@ export function CategoriesSettingsTab({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
         <div className="space-y-1">
           <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-            <Sliders className="h-5 w-5 text-amber-400" />
-            Custom Categories & Attribute Groups
+            <Sliders className="h-5 w-5 text-[var(--accent)]" />
+            Reference Tags & Custom Categories
           </h3>
           <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Organize reference attributes into entities (e.g. Character, Environment, Props) that can be enabled/disabled as a whole across folders and project assets.
+            Organize your reference attributes by subject (like Characters, Environments, or Props). Create custom tags to easily filter and search your art library.
           </p>
         </div>
         {videoLibraryPath && !editingField && (
@@ -515,17 +515,17 @@ export function CategoriesSettingsTab({
               className="border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
             >
               <Plus className="h-4 w-4 mr-1.5 text-emerald-400" />
-              Add Attribute Group
+              Add Tag Group
             </Button>
 
             <Button
               variant="primary"
               size="sm"
               onClick={() => handleStartAdd()}
-              className="shadow-lg shadow-amber-500/10 cursor-pointer"
+              className="shadow-lg shadow-[var(--shadow-glow-sm)] cursor-pointer"
             >
               <Plus className="h-4 w-4 mr-1.5" />
-              Add Category
+              Add Tag Category
             </Button>
           </div>
         )}
@@ -533,7 +533,7 @@ export function CategoriesSettingsTab({
 
       {!videoLibraryPath ? (
         <div className="py-10 text-center space-y-3 border border-dashed border-white/10 rounded-2xl bg-white/[0.01]">
-          <AlertCircle className="h-8 w-8 text-amber-400/60 mx-auto" />
+          <AlertCircle className="h-8 w-8 text-[var(--accent)] opacity-60 mx-auto" />
           <p className="text-xs font-mono text-white/50">
             Please select an active project to manage categories and tags.
           </p>
@@ -542,13 +542,13 @@ export function CategoriesSettingsTab({
         <div className="space-y-6">
           {/* Preset Group Packs Quick-Start Banner */}
           {!editingField && (
-            <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-purple-500/5 to-emerald-500/5 p-4 space-y-3">
+            <div className="rounded-2xl border border-[var(--accent-border)] bg-gradient-to-r from-[var(--accent-subtle)] via-purple-500/5 to-emerald-500/5 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-amber-400 animate-pulse" />
-                  <span className="text-xs font-bold text-white">Recommended Category Packs</span>
+                  <Sparkles className="h-4 w-4 text-[var(--accent)] animate-pulse" />
+                  <span className="text-xs font-bold text-white">Starter Tag Packs</span>
                 </div>
-                <span className="text-[10px] font-mono text-amber-300/70 uppercase">1-Click Install</span>
+                <span className="text-[10px] font-mono text-[var(--accent)] opacity-70 uppercase">Quick Setup</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {PRESET_GROUP_PACKS.map((pack) => {
@@ -559,12 +559,12 @@ export function CategoriesSettingsTab({
                   return (
                     <div
                       key={pack.id}
-                      className="p-3.5 rounded-xl border border-white/10 bg-white/[0.04] flex flex-col justify-between gap-2.5 transition-all hover:border-amber-400/40 hover:bg-white/[0.07]"
+                      className="p-3.5 rounded-xl border border-white/10 bg-white/[0.04] flex flex-col justify-between gap-2.5 transition-all hover:border-[var(--accent-border)] hover:bg-white/[0.07]"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-1.5">
-                            <Icon className="h-4 w-4 text-amber-400" />
+                            <Icon className="h-4 w-4 text-[var(--accent)]" />
                             <span className="text-xs font-bold text-white">{pack.name}</span>
                           </div>
                           {isInstalled && (
@@ -578,7 +578,7 @@ export function CategoriesSettingsTab({
 
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
                         <span className="text-[9px] font-mono text-[var(--text-ghost)]">
-                          {pack.fields.length} attributes
+                          {pack.fields.length} tag categories
                         </span>
 
                         <Button
@@ -586,7 +586,7 @@ export function CategoriesSettingsTab({
                           variant={isInstalled ? "ghost" : "secondary"}
                           onClick={() => handleAddPresetPack(pack)}
                           disabled={isSeedingPresets}
-                          className={`text-xs py-1 h-7 cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-amber-400 border-amber-400/30"}`}
+                          className={`text-xs py-1 h-7 cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-[var(--accent)] border-[var(--accent-border)]"}`}
                         >
                           {isInstalled ? "Re-sync Pack" : "+ Install Pack"}
                         </Button>
@@ -602,15 +602,15 @@ export function CategoriesSettingsTab({
           {libraryConfig.fields.length === 0 && groups.length === 0 && !editingField ? (
             <div className="py-12 text-center text-xs font-mono text-[var(--text-tertiary)] border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] rounded-2xl space-y-4">
               <Sliders className="h-10 w-10 text-[var(--text-ghost)] mx-auto" />
-              <p>No custom categories or attribute groups defined yet for this project.</p>
+              <p>No custom tags or category groups defined yet for this project.</p>
               <div className="flex items-center justify-center gap-3">
                 <Button variant="secondary" size="sm" onClick={handleOpenNewGroup}>
                   <Plus className="h-3.5 w-3.5 mr-1 text-emerald-400" />
-                  Create First Group
+                  Create First Tag Group
                 </Button>
                 <Button variant="primary" size="sm" onClick={() => handleStartAdd()}>
                   <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create First Category
+                  Create First Tag Category
                 </Button>
               </div>
             </div>
@@ -661,7 +661,7 @@ export function CategoriesSettingsTab({
                                   {group.targetType || "folder"}
                                 </Badge>
                                 <span className="text-[10px] font-mono text-white/40">
-                                  ({fieldsInGroup.length} attribute{fieldsInGroup.length === 1 ? "" : "s"})
+                                  ({fieldsInGroup.length} tag categor{fieldsInGroup.length === 1 ? "y" : "ies"})
                                 </span>
                               </div>
                               {group.description && (
@@ -680,7 +680,7 @@ export function CategoriesSettingsTab({
                                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold"
                                   : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               }`}
-                              title={isEnabled ? "Click to disable this attribute group" : "Click to activate this attribute group"}
+                              title={isEnabled ? "Click to disable this tag group" : "Click to activate this tag group"}
                             >
                               <Power size={12} className={isEnabled ? "text-emerald-400" : "text-[var(--text-ghost)]"} />
                               <span>{isEnabled ? "Active" : "Disabled"}</span>
@@ -691,10 +691,10 @@ export function CategoriesSettingsTab({
                               size="sm"
                               onClick={() => handleStartAdd(group.id)}
                               className="text-xs text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 h-8 cursor-pointer"
-                              title={`Add new attribute to ${group.name}`}
+                              title={`Add new category to ${group.name}`}
                             >
                               <Plus size={13} className="mr-1" />
-                              Add Attribute
+                              Add Tag Category
                             </Button>
 
                             <button
@@ -710,7 +710,7 @@ export function CategoriesSettingsTab({
                               type="button"
                               onClick={() => handleDeleteGroup(group)}
                               className="p-1.5 rounded-lg text-red-400/70 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
-                              title="Delete attribute group"
+                              title="Delete tag group"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -722,7 +722,7 @@ export function CategoriesSettingsTab({
                           <div className="p-4 space-y-3">
                             {fieldsInGroup.length === 0 ? (
                               <div className="py-6 text-center text-xs font-mono text-white/30 border border-dashed border-white/5 rounded-xl">
-                                No attributes in this group yet. Click &quot;Add Attribute&quot; to assign categories to this entity.
+                                No categories in this group yet. Click &quot;Add Tag Category&quot; to create categories for this subject.
                               </div>
                             ) : (
                               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -747,8 +747,8 @@ export function CategoriesSettingsTab({
                     <div className="rounded-2xl border border-white/10 bg-surface-2/80 p-4 space-y-3 shadow-md">
                       <div className="flex items-center justify-between border-b border-white/10 pb-2">
                         <div className="flex items-center gap-2">
-                          <Tag size={16} className="text-amber-400" />
-                          <h4 className="font-bold text-sm text-white">General / Standalone Categories</h4>
+                          <Tag size={16} className="text-[var(--accent)]" />
+                          <h4 className="font-bold text-sm text-white">General & Standalone Tags</h4>
                           <span className="text-xs font-mono text-white/40">
                             ({groupedFields.ungrouped.length})
                           </span>
@@ -758,10 +758,10 @@ export function CategoriesSettingsTab({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleStartAdd()}
-                          className="text-xs text-amber-300 hover:text-amber-200 h-7 cursor-pointer"
+                          className="text-xs text-[var(--accent)] hover:text-[var(--accent-hover)] h-7 cursor-pointer"
                         >
                           <Plus size={13} className="mr-1" />
-                          Add Standalone
+                          Add Tag Category
                         </Button>
                       </div>
 
@@ -784,14 +784,14 @@ export function CategoriesSettingsTab({
               {editingField && (
                 <form
                   onSubmit={handleSaveField}
-                  className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-surface-2 to-surface-1 p-6 space-y-6 shadow-2xl"
+                  className="rounded-2xl border border-[var(--accent-border)] bg-gradient-to-b from-surface-2 to-surface-1 p-6 space-y-6 shadow-2xl"
                 >
                   <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <h4 className="font-mono text-xs uppercase tracking-wider text-amber-400 font-bold flex items-center gap-2">
+                    <h4 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-2">
                       <Edit className="h-4 w-4" />
                       {editingOriginalName
-                        ? `Editing Category: "${editingOriginalName}"`
-                        : "Create New Field Category"}
+                        ? `Editing Tag Category: "${editingOriginalName}"`
+                        : "Create New Tag Category"}
                     </h4>
                     <button
                       type="button"
@@ -815,22 +815,22 @@ export function CategoriesSettingsTab({
                         <Input
                           value={editingField.name}
                           onChange={(e) => setEditingField({ ...editingField, name: e.target.value })}
-                          placeholder="e.g. Body Type, Pose Type, Lighting, Camera Motion"
+                          placeholder="e.g. Pose Type, Lighting, Anatomy, Camera Motion"
                           disabled={isSavingField}
-                          className="bg-black/30 border-white/15 focus:border-amber-400"
+                          className="bg-black/30 border-white/15 focus:border-[var(--accent)]"
                         />
                       </div>
 
                       {/* Group Assignment */}
                       <div className="space-y-1.5">
                         <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
-                          Assign to Attribute Group / Entity
+                          Assign to Tag Group (Optional)
                         </label>
                         <select
                           value={editingField.group || ""}
                           onChange={(e) => setEditingField({ ...editingField, group: e.target.value })}
                           disabled={isSavingField}
-                          className="rv-input w-full text-xs font-mono bg-black/30 border-white/15 focus:border-amber-400"
+                          className="rv-input w-full text-xs font-mono bg-black/30 border-white/15 focus:border-[var(--accent)]"
                         >
                           <option value="">None (Standalone / Ungrouped)</option>
                           {groups.map((g) => (
@@ -850,9 +850,9 @@ export function CategoriesSettingsTab({
                         </span>
                         <div className="grid grid-cols-3 gap-2">
                           {[
-                            { value: "folder" as const, label: "Folder-level", icon: FolderTree },
-                            { value: "video" as const, label: "Video-level", icon: Folder },
-                            { value: "clip" as const, label: "Clip-level", icon: Film },
+                            { value: "folder" as const, label: "Folders", icon: FolderTree },
+                            { value: "video" as const, label: "Videos", icon: Folder },
+                            { value: "clip" as const, label: "Clips", icon: Film },
                           ].map((opt) => {
                             const Icon = opt.icon;
                             const isSelected = editingField.type === opt.value;
@@ -873,7 +873,7 @@ export function CategoriesSettingsTab({
                                     ? opt.value === "folder"
                                       ? "border-emerald-400 bg-emerald-400/15 text-emerald-300 font-bold shadow-xs"
                                       : opt.value === "video"
-                                      ? "border-amber-400 bg-amber-400/15 text-amber-300 font-bold shadow-xs"
+                                      ? "border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)] font-bold shadow-xs"
                                       : "border-purple-400 bg-purple-400/15 text-purple-300 font-bold shadow-xs"
                                     : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                                 }`}
@@ -923,7 +923,7 @@ export function CategoriesSettingsTab({
                     {editingField.type === "folder" && (
                       <div className="space-y-2 p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03]">
                         <span className="font-mono text-xs uppercase tracking-wider text-emerald-300 font-semibold block">
-                          Folder Target Scope Rule
+                          Folder Target Rule
                         </span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <button
@@ -937,11 +937,11 @@ export function CategoriesSettingsTab({
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
-                              <span>🌿 Item Folders Only (Recommended)</span>
+                              <span>🌿 Folders with Media Only (Recommended)</span>
                               {editingField.leafOnly !== false && <Check className="h-3.5 w-3.5 text-emerald-400" />}
                             </div>
                             <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
-                              Only applies to subfolders that directly hold images and videos (no nested subfolders).
+                              Only applies to folders that directly contain reference images or videos.
                             </p>
                           </button>
 
@@ -956,11 +956,11 @@ export function CategoriesSettingsTab({
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
-                              <span>📁 All Folders</span>
+                              <span>📁 All Folders & Subfolders</span>
                               {editingField.leafOnly === false && <Check className="h-3.5 w-3.5 text-cyan-400" />}
                             </div>
                             <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
-                              Applies to any folder across your project structure.
+                              Applies to any folder in your library, including parent category folders.
                             </p>
                           </button>
                         </div>
@@ -971,7 +971,7 @@ export function CategoriesSettingsTab({
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
-                          Predefined Options (At least one required)
+                          Tag Options (At least one required)
                         </span>
                         <span className="text-[10px] font-mono text-[var(--text-ghost)]">
                           Press <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-primary)]">Enter ↵</kbd> to add
@@ -987,7 +987,7 @@ export function CategoriesSettingsTab({
                               handleAddValue();
                             }
                           }}
-                          placeholder="Type option name (e.g. Daylight) and press Enter"
+                          placeholder="Type an option name (e.g. Golden Hour) and press Enter"
                           disabled={isSavingField}
                           className="flex-1 font-mono text-xs bg-[var(--surface-2)] border-[var(--border-default)]"
                         />
@@ -1005,7 +1005,7 @@ export function CategoriesSettingsTab({
                       {/* Display value chips */}
                       <div className="flex flex-wrap gap-2 min-h-[3.5rem] p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)] items-center">
                         {editingField.values.length === 0 ? (
-                          <span className="text-xs font-mono text-[var(--text-ghost)] italic">No options added yet.</span>
+                          <span className="text-xs font-mono text-[var(--text-ghost)] italic">No tag options added yet.</span>
                         ) : (
                           editingField.values.map((val) => (
                             <Badge
@@ -1041,7 +1041,7 @@ export function CategoriesSettingsTab({
                       type="submit"
                       variant="primary"
                       disabled={isSavingField}
-                      className="shadow-lg shadow-amber-500/10 cursor-pointer"
+                      className="shadow-lg shadow-[var(--shadow-glow-sm)] cursor-pointer"
                     >
                       {isSavingField ? (
                         <>
@@ -1071,15 +1071,15 @@ export function CategoriesSettingsTab({
           )}
 
           {/* Reset & Refresh Tags Card */}
-          <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.03] p-5 space-y-4">
+          <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <RotateCcw className="h-4 w-4 text-amber-400" />
-                  <h4 className="text-sm font-bold text-white">Refresh All Tags & Categories</h4>
+                  <RotateCcw className="h-4 w-4 text-[var(--accent)]" />
+                  <h4 className="text-sm font-bold text-white">Clean & Refresh Library Tags</h4>
                 </div>
                 <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-                  Cleans up outdated or unused tags across this library, then rescans your folders to rebuild fresh tags directly from your current folder organization.
+                  Cleans up unused tags across this library, then rescans your folders to rebuild fresh tags directly from your current folder organization.
                 </p>
               </div>
               <Button
@@ -1087,16 +1087,16 @@ export function CategoriesSettingsTab({
                 variant="secondary"
                 disabled={!videoLibraryPath || isRebuildingSidecars}
                 onClick={() => setIsRebuildConfirmOpen(true)}
-                className="border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/50 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent)] flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 {isRebuildingSidecars ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
                     <span>Refreshing Tags...</span>
                   </>
                 ) : (
                   <>
-                    <RefreshCw className="h-4 w-4 text-amber-300" />
+                    <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
                     <span>Refresh All Tags</span>
                   </>
                 )}
@@ -1108,7 +1108,7 @@ export function CategoriesSettingsTab({
               <Dialog
                 open={isRebuildConfirmOpen}
                 onClose={() => setIsRebuildConfirmOpen(false)}
-                title="Refresh All Tags & Categories?"
+                title="Clean and refresh library tags?"
                 maxWidth="480px"
                 footer={
                   <div className="flex items-center justify-end gap-2 w-full">
@@ -1126,7 +1126,7 @@ export function CategoriesSettingsTab({
                       size="sm"
                       onClick={handleRebuildSidecars}
                       disabled={isRebuildingSidecars}
-                      className="bg-amber-500 hover:bg-amber-400 text-black font-bold flex items-center gap-1.5 cursor-pointer"
+                      className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-text)] font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       {isRebuildingSidecars ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1140,10 +1140,10 @@ export function CategoriesSettingsTab({
               >
                 <div className="space-y-3 text-sm text-[var(--text-secondary)]">
                   <p>
-                    This will reset all existing tag files in this library and re-extract clean tags based on your current folder structure.
+                    This will clean up tag cache data for this library and re-extract clean tags based on your current folder structure.
                   </p>
-                  <p className="text-xs text-amber-300/90 font-medium">
-                    ✓ Ideal for cleaning up stale or leftover tags. Your original media files will remain completely untouched.
+                  <p className="text-xs text-[var(--accent)]/90 font-medium">
+                    ✓ Safe: Your artwork, images, and video files will remain completely untouched.
                   </p>
                 </div>
               </Dialog>
@@ -1151,11 +1151,11 @@ export function CategoriesSettingsTab({
 
             {/* Result Summary */}
             {rebuildResultSummary && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-start gap-2.5 animate-[rv-fade-in_0.2s_ease-out]">
-                <Check className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+              <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3.5 text-xs text-[var(--accent)] flex items-start gap-2.5 animate-[rv-fade-in_0.2s_ease-out]">
+                <Check className="w-4 h-4 shrink-0 text-[var(--accent)] mt-0.5" />
                 <div className="space-y-0.5">
                   <p className="font-semibold text-white">Tags & Categories Refreshed</p>
-                  <p className="text-amber-200/90 font-mono text-[11px] leading-relaxed">{rebuildResultSummary}</p>
+                  <p className="text-[var(--accent)]/90 font-mono text-[11px] leading-relaxed">{rebuildResultSummary}</p>
                 </div>
               </div>
             )}
@@ -1168,13 +1168,13 @@ export function CategoriesSettingsTab({
         <Dialog
           open={isGroupModalOpen}
           onClose={() => setIsGroupModalOpen(false)}
-          title={editingGroup.name ? `Edit Group: ${editingGroup.name}` : "Create Attribute Group"}
+          title={editingGroup.name ? `Edit Tag Group: ${editingGroup.name}` : "Create Tag Group"}
           maxWidth="520px"
         >
           <form onSubmit={handleSaveGroup} className="space-y-4">
             <div className="space-y-1.5">
               <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
-                Group / Entity Name
+                Group Name
               </label>
               <Input
                 value={editingGroup.name}
@@ -1187,12 +1187,12 @@ export function CategoriesSettingsTab({
 
             <div className="space-y-1.5">
               <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
-                Group Description
+                Description (Optional)
               </label>
               <Input
                 value={editingGroup.description || ""}
                 onChange={(e) => setEditingGroup({ ...editingGroup, description: e.target.value })}
-                placeholder="Brief summary of attributes belonging to this entity"
+                placeholder="e.g. Anatomy, clothing, and poses for model references"
                 disabled={isSavingGroup}
                 className="bg-black/30 border-white/15"
               />
@@ -1202,7 +1202,7 @@ export function CategoriesSettingsTab({
               {/* Target Scope */}
               <div className="space-y-1.5">
                 <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
-                  Primary Target Scope
+                  Applies To
                 </label>
                 <select
                   value={editingGroup.targetType || "folder"}
@@ -1210,10 +1210,10 @@ export function CategoriesSettingsTab({
                   disabled={isSavingGroup}
                   className="rv-input w-full text-xs font-mono bg-black/30 border-white/15"
                 >
-                  <option value="folder">📁 Folders (Subject / Refs)</option>
+                  <option value="folder">📁 Folders (Reference Sets)</option>
                   <option value="video">🗂️ Videos</option>
-                  <option value="clip">🎬 Clips</option>
-                  <option value="all">🌐 All Media Types</option>
+                  <option value="clip">🎬 Video Clips</option>
+                  <option value="all">🌐 Everything (All Media)</option>
                 </select>
               </div>
 
@@ -1228,15 +1228,15 @@ export function CategoriesSettingsTab({
                   disabled={isSavingGroup}
                   className="rv-input w-full text-xs font-mono bg-black/30 border-white/15"
                 >
-                  <option value="User">👤 User / Character</option>
-                  <option value="Trees">🌲 Trees / Environment</option>
-                  <option value="Sword">⚔️ Sword / Weapon / Prop</option>
-                  <option value="Camera">🎥 Camera / Video</option>
-                  <option value="Sparkles">✨ Sparkles / Magic / FX</option>
-                  <option value="Box">📦 Box / Object</option>
-                  <option value="Shield">🛡️ Shield / Armor</option>
-                  <option value="Flame">🔥 Flame / Elemental</option>
-                  <option value="Tag">🏷️ Tag / Taxonomy</option>
+                  <option value="User">👤 Character & Figures</option>
+                  <option value="Trees">🌲 Environments & Nature</option>
+                  <option value="Sword">⚔️ Weapons & Props</option>
+                  <option value="Camera">🎥 Camera & Lighting</option>
+                  <option value="Sparkles">✨ Magic & Visual FX</option>
+                  <option value="Box">📦 Objects & Assets</option>
+                  <option value="Shield">🛡️ Armor & Costumes</option>
+                  <option value="Flame">🔥 Elements & FX</option>
+                  <option value="Tag">🏷️ General Tags</option>
                 </select>
               </div>
             </div>

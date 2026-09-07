@@ -424,7 +424,7 @@ export const FeedCard = memo(function FeedCard({
                       }}
                       title="Send to Blender (3D Viewport)"
                       aria-label="Send to Blender"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-amber-400 border border-amber-500/30 hover:bg-amber-500 hover:text-black hover:border-amber-400 shadow-md cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
                     >
                       <BlenderIcon size={14} />
                     </motion.button>
@@ -515,7 +515,7 @@ export const FeedCard = memo(function FeedCard({
                   {/* Clean Folder Breadcrumb Pill */}
                   {folderBreadcrumbs.length > 0 && (
                     <div className="inline-flex items-center gap-1 self-start max-w-full rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 border border-white/15 text-[0.6rem] font-mono text-white/90 truncate shadow-xs">
-                      <Folder className="h-2.5 w-2.5 text-amber-400 shrink-0" />
+                      <Folder className="h-2.5 w-2.5 text-[var(--accent)] shrink-0" />
                       <div className="flex items-center gap-1 truncate">
                         {folderBreadcrumbs.map((crumb, idx) => (
                           <span key={crumb.path} className="flex items-center gap-1 shrink-0">

@@ -78,7 +78,7 @@ export function BatchActionBar({
                     size="sm"
                     variant="secondary"
                     onClick={onSendToBlenderClick}
-                    className="flex items-center gap-1.5 text-xs bg-amber-500/15 hover:bg-amber-500 hover:text-black border border-amber-500/30 text-amber-300 shadow-sm"
+                    className="flex items-center gap-1.5 text-xs bg-[var(--accent-muted)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] border border-[var(--accent-border)] text-[var(--accent)] shadow-sm"
                   >
                     <BlenderIcon size={13} />
                     <span>Send to Blender</span>

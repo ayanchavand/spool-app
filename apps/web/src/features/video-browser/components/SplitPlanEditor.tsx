@@ -629,7 +629,7 @@ export function SplitPlanEditor({
               );
             })}
 
-            {/* Render Staged Segments as vibrant amber blocks */}
+            {/* Render Staged Segments as theme accent blocks */}
             {segments.map((seg, idx) => {
               const leftP = (seg.start / effectiveDuration) * 100;
               const widthP = Math.max(0.5, ((seg.end - seg.start) / effectiveDuration) * 100);
@@ -661,7 +661,7 @@ export function SplitPlanEditor({
                 className={`absolute top-0 bottom-0 border-y-2 cursor-grab active:cursor-grabbing transition-colors group/window ${
                   activeAudition?.type === 'selection'
                     ? 'bg-cyan-500/30 border-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.6)]'
-                    : 'bg-amber-500/25 border-amber-400/90 shadow-[0_0_12px_rgba(245,158,11,0.5)]'
+                    : 'bg-[var(--accent-muted)] border-[var(--accent)] shadow-[var(--shadow-glow-sm)]'
                 }`}
               >
                 {/* Center drag label indicator */}
@@ -691,7 +691,7 @@ export function SplitPlanEditor({
                   className="absolute -right-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center z-30 group/outhandle"
                   title="Drag to adjust Out Point"
                 >
-                  <div className="h-full w-2.5 bg-amber-400 rounded-r-md shadow-md flex items-center justify-center group-hover/outhandle:bg-amber-300 transition">
+                  <div className="h-full w-2.5 bg-[var(--accent)] rounded-r-md shadow-md flex items-center justify-center group-hover/outhandle:bg-[var(--accent-hover)] transition">
                     <GripVertical className="h-3 w-3 text-black stroke-[3]" />
                   </div>
                 </div>

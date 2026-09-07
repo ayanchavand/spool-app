@@ -39,7 +39,7 @@ function formatNumber(num: number): string {
 
 // Category color mappings using Luminary CSS Variables
 const categoryColors: Record<string, { var: string; bg: string }> = {
-  Videos: { var: "var(--accent-amber)", bg: "var(--accent-amber-muted)" },
+  Videos: { var: "var(--accent)", bg: "var(--accent-muted)" },
   Images: { var: "var(--accent-cyan)", bg: "var(--accent-cyan-muted)" },
   GIFs: { var: "var(--accent-mint)", bg: "var(--accent-mint-muted)" },
   Thumbnails: { var: "var(--accent-pink)", bg: "var(--accent-pink-muted)" },
@@ -162,11 +162,11 @@ export function Stats({ rootPath }: StatsProps) {
           variants={mediaCardVariants}
           whileHover={{ y: -2 }}
           transition={motionPhysics.snappy}
-          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-amber)] transition-colors group cursor-default"
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent)] transition-colors group cursor-default"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Total Storage</span>
-            <div className="p-2 rounded-lg bg-[var(--accent-amber-muted)] text-[var(--accent-amber)] group-hover:scale-110 transition-transform">
+            <div className="p-2 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)] group-hover:scale-110 transition-transform">
               <HardDrive size={18} />
             </div>
           </div>
@@ -277,7 +277,7 @@ export function Stats({ rootPath }: StatsProps) {
       <div className="rv-card p-6 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <PieChartIcon size={18} className="text-[var(--accent-amber)]" />
+            <PieChartIcon size={18} className="text-[var(--accent)]" />
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               Storage Distribution Breakdown
             </h3>
@@ -428,7 +428,7 @@ export function Stats({ rootPath }: StatsProps) {
         <div className="rv-card p-6 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
             <div className="flex items-center gap-2">
-              <Film size={18} className="text-[var(--accent-amber)]" />
+              <Film size={18} className="text-[var(--accent)]" />
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Largest Video Folders by File Size
               </h3>
@@ -441,14 +441,14 @@ export function Stats({ rootPath }: StatsProps) {
               <div
                 key={idx}
                 onClick={() => navigate({ view: "VIEW_VIDEO", path: video.relativePath })}
-                className="group p-4 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-[var(--accent-amber)] hover:bg-[var(--surface-3)] transition-all cursor-pointer flex items-center justify-between"
+                className="group p-4 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-[var(--accent)] hover:bg-[var(--surface-3)] transition-all cursor-pointer flex items-center justify-between"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-[var(--surface-4)] text-[var(--accent-amber)] font-mono font-bold text-xs flex items-center justify-center flex-shrink-0">
+                  <div className="w-7 h-7 rounded-lg bg-[var(--surface-4)] text-[var(--accent)] font-mono font-bold text-xs flex items-center justify-center flex-shrink-0">
                     #{idx + 1}
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-semibold text-[var(--text-primary)] truncate group-hover:text-[var(--accent-amber)] transition-colors">
+                    <h4 className="text-xs font-semibold text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
                       {video.title}
                     </h4>
                     <p className="text-[11px] font-mono text-[var(--text-ghost)] truncate mt-0.5">
@@ -466,7 +466,7 @@ export function Stats({ rootPath }: StatsProps) {
                       {video.clipCount} clips
                     </div>
                   </div>
-                  <ArrowUpRight size={16} className="text-[var(--text-ghost)] group-hover:text-[var(--accent-amber)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  <ArrowUpRight size={16} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 </div>
               </div>
             ))}

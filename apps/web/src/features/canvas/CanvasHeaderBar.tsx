@@ -4,8 +4,6 @@ import {
   LayoutGrid,
   Plus,
   Trash2,
-  FileText,
-  Timer,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -34,8 +32,8 @@ export interface CanvasHeaderBarProps {
   onCreateBoard: () => void;
   onDeleteBoard: () => void;
   onClearCanvas: () => void;
-  onAddTextNote: () => void;
-  onOpenPinterestModal: () => void;
+  onAddTextNote?: () => void;
+  onOpenPinterestModal?: () => void;
   onNavigateToPractice?: () => void;
   onAutoPack: () => void;
   isSnappingEnabled: boolean;
@@ -150,7 +148,7 @@ export function CanvasHeaderBar({
             onClick={() => setBoardMenuOpen((prev) => !prev)}
             title="Switch or Manage Boards"
           >
-            <LayoutGrid size={14} className="text-amber-400 shrink-0" />
+            <LayoutGrid size={14} className="text-[var(--accent)] shrink-0" />
             <span className="rv-board-name-truncate font-semibold text-zinc-100">
               {currentBoard?.name || "Main Board"}
             </span>
@@ -204,13 +202,13 @@ export function CanvasHeaderBar({
                         }}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <LayoutGrid size={13} className={isSelected ? "text-amber-400" : "text-zinc-400"} />
+                          <LayoutGrid size={13} className={isSelected ? "text-[var(--accent)]" : "text-zinc-400"} />
                           <span className="truncate">{b.name}</span>
                         </div>
                         <span className="text-[11px] font-mono text-zinc-400">
                           {b.nodeCount} items
                         </span>
-                        {isSelected && <Check size={13} className="text-amber-400 shrink-0 ml-1.5" />}
+                        {isSelected && <Check size={13} className="text-[var(--accent)] shrink-0 ml-1.5" />}
                       </button>
                     );
                   })}
@@ -272,48 +270,6 @@ export function CanvasHeaderBar({
 
         <div className="rv-header-divider" />
 
-        {/* Action Controls: Add Note, Pinterest, Practice */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="rv-btn rv-btn-sm rv-btn-secondary"
-            onClick={onAddTextNote}
-            title="Add Sticky Note at Screen Center"
-          >
-            <FileText size={13} className="text-amber-400" />
-            <span>Note</span>
-          </button>
-
-          <button
-            type="button"
-            className="rv-btn rv-btn-sm rv-btn-secondary"
-            onClick={onOpenPinterestModal}
-            title="Import public Pinterest board or pin folder"
-          >
-            <span style={{ color: "#E60023", fontWeight: 800, fontSize: "13px", lineHeight: 1 }}>P</span>
-            <span>Pinterest</span>
-          </button>
-
-          {hasMediaItems && onNavigateToPractice && (
-            <button
-              type="button"
-              className="rv-btn rv-btn-sm rv-btn-accent"
-              style={{
-                background: "linear-gradient(135deg, var(--accent) 0%, #f97316 100%)",
-                color: "#ffffff",
-                border: "none",
-              }}
-              onClick={onNavigateToPractice}
-              title="Start Timed Gesture Practice with references from this board"
-            >
-              <Timer size={13} />
-              <span>Practice</span>
-            </button>
-          )}
-        </div>
-
-        <div className="rv-header-divider" />
-
         {/* Layout, Magnetic Snapping & Eyedropper */}
         <div className="flex items-center gap-1">
           <button
@@ -322,7 +278,7 @@ export function CanvasHeaderBar({
             title="Auto-Pack Layout (Ctrl+P)"
             onClick={onAutoPack}
           >
-            <LayoutGrid size={13} className="text-amber-400" />
+            <LayoutGrid size={13} className="text-[var(--accent)]" />
             <span>Auto-Pack</span>
           </button>
 
@@ -341,7 +297,7 @@ export function CanvasHeaderBar({
             title={`Color Eyedropper (I): ${isEyedropperActive ? "ACTIVE" : "READY"}`}
             onClick={onToggleEyedropper}
           >
-            <Pipette size={14} className={isEyedropperActive ? "text-amber-400" : ""} />
+            <Pipette size={14} className={isEyedropperActive ? "text-[var(--accent)]" : ""} />
           </button>
         </div>
 
@@ -425,7 +381,7 @@ export function CanvasHeaderBar({
                     >
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: t.bg }} />
                       <span className="text-xs">{t.label}</span>
-                      {canvasTheme === t.id && <Check size={12} className="text-amber-400 ml-auto" />}
+                      {canvasTheme === t.id && <Check size={12} className="text-[var(--accent)] ml-auto" />}
                     </button>
                   ))}
                 </motion.div>
@@ -440,7 +396,7 @@ export function CanvasHeaderBar({
             title="Zen Mode: Borderless Reference Canvas (Tab)"
             onClick={onToggleZenMode}
           >
-            <Eye size={14} className={isZenMode ? "text-amber-400" : ""} />
+            <Eye size={14} className={isZenMode ? "text-[var(--accent)]" : ""} />
           </button>
 
           {/* Keyboard Shortcuts Cheat Sheet */}
@@ -472,12 +428,12 @@ export function CanvasHeaderBar({
             {isSaving ? (
               <motion.div
                 key="saving"
-                className="flex items-center gap-1.5 text-[11px] font-mono text-amber-300"
+                className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--accent)]"
                 initial={{ opacity: 0, y: -2 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 2 }}
               >
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                <div className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-ping" />
                 <span>Saving...</span>
               </motion.div>
             ) : saveSuccess ? (

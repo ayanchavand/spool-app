@@ -131,10 +131,10 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
       if (!isMediaDrag(e.dataTransfer)) return;
       e.preventDefault();
 
-      dragDepth.current -= 1;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
 
       // Only hide when cursor truly left the viewport or depth hit 0
-      if (dragDepth.current <= 0 || isCursorOutsideViewport(e)) {
+      if (dragDepth.current === 0 || isCursorOutsideViewport(e)) {
         hide();
       }
     }
@@ -153,6 +153,12 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
       if (dragSourceTypeRef.current !== detectedSource) {
         dragSourceTypeRef.current = detectedSource;
         setDragSourceType(detectedSource);
+      }
+
+      // If dragenter was missed or throttled when cursor crossed into window, ensure overlay is shown
+      if (!isVisibleRef.current && !importModalOpenRef.current) {
+        dragDepth.current = Math.max(1, dragDepth.current);
+        show(detectedSource);
       }
 
       // Don't update zone state if overlay isn't visible
@@ -325,8 +331,8 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
             </div>
           ) : (
             <div className="text-center space-y-2 animate-in fade-in zoom-in-95 duration-200">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono font-bold tracking-wider uppercase shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-                <Sparkles className="w-4 h-4 text-amber-400" /> Quick Import Choice
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] text-xs font-mono font-bold tracking-wider uppercase shadow-[var(--shadow-glow-md)]">
+                <Sparkles className="w-4 h-4 text-[var(--accent)]" /> Quick Import Choice
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
                 Drop Local File to Import
@@ -375,22 +381,22 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                 data-drop-zone="video"
                 className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 cursor-pointer ${
                   hoveredZone === "video"
-                    ? "border-amber-400 bg-amber-500/20 shadow-[0_0_60px_rgba(245,158,11,0.4)] scale-[1.03]"
-                    : "border-amber-500/30 bg-[#12141a]/80"
+                    ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-[var(--shadow-glow-md)] scale-[1.03]"
+                    : "border-[var(--accent-border)] bg-[#12141a]/80"
                 }`}
               >
                 <div
                   data-drop-zone="video"
                   className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
                     hoveredZone === "video"
-                      ? "bg-amber-400 text-black shadow-[0_0_30px_rgba(245,158,11,0.6)] scale-110"
-                      : "bg-amber-500/15 border border-amber-500/40 text-amber-400"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-md)] scale-110"
+                      : "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)]"
                   }`}
                 >
                   <Film data-drop-zone="video" className="w-8 h-8" />
                 </div>
                 <div data-drop-zone="video" className="space-y-2">
-                  <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-md bg-amber-400/10 text-amber-300 font-mono text-[10px] uppercase font-bold tracking-wider">
+                  <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-md bg-[var(--accent-subtle)] text-[var(--accent)] font-mono text-[10px] uppercase font-bold tracking-wider">
                     Option 01
                   </span>
                   <h3 data-drop-zone="video" className="text-xl font-bold text-white">Video Reference</h3>
@@ -402,8 +408,8 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                   data-drop-zone="video"
                   className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
                     hoveredZone === "video"
-                      ? "bg-amber-400 text-black shadow-lg"
-                      : "bg-amber-400/10 border border-amber-400/20 text-amber-300"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-lg"
+                      : "bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)]"
                   }`}
                 >
                   {hoveredZone === "video" ? "✨ Release to Import Video Reference!" : "Drop here for Video Reference"}
@@ -467,8 +473,8 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
           maxWidth="950px"
         >
           <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono">
-              <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] text-xs font-mono">
+              <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
               <span>
                 File <strong>"{importModalState.files[0]?.name}"</strong> loaded. Review details below and click import!
               </span>

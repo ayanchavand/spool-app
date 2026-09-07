@@ -196,7 +196,7 @@ export function PaletteViewerModal({
 
   const variationsList: { id: VariationType; label: string; icon: React.ReactNode }[] = [
     { id: "Original", label: "1. Original", icon: <Palette className="h-3.5 w-3.5" /> },
-    { id: "Vibrant", label: "2. Vibrant", icon: <Sparkles className="h-3.5 w-3.5 text-amber-400" /> },
+    { id: "Vibrant", label: "2. Vibrant", icon: <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> },
     { id: "Muted", label: "3. Muted", icon: <Sliders className="h-3.5 w-3.5 text-slate-400" /> },
     { id: "Pastel", label: "4. Pastel", icon: <Sun className="h-3.5 w-3.5 text-pink-300" /> },
     { id: "Dark", label: "5. Dark", icon: <Moon className="h-3.5 w-3.5 text-indigo-400" /> },

@@ -42,10 +42,10 @@ export function DeleteConfirmDialog({ item, isDeleting, onConfirm, onCancel }: D
         </div>
 
         {/* Asset info */}
-        <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5 space-y-1">
-          <p className="text-[0.7rem] font-mono text-white/40 uppercase tracking-wider">Asset to delete</p>
-          <p className="text-sm font-semibold text-white line-clamp-1">{item.title}</p>
-          <p className="text-[0.7rem] font-mono text-white/40 truncate">{item.mediaPath}</p>
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3.5 space-y-1">
+          <p className="text-[0.7rem] font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Asset to delete</p>
+          <p className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1">{item.title}</p>
+          <p className="text-[0.7rem] font-mono text-[var(--text-tertiary)] truncate">{item.mediaPath}</p>
           <span className="inline-flex mt-1 items-center gap-1 rounded-full bg-[var(--accent-muted)] border border-[var(--accent-border)] px-2 py-0.5 font-mono text-[0.62rem] text-[var(--accent)] uppercase">
             {item.mediaType}
           </span>

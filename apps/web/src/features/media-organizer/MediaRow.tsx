@@ -155,7 +155,7 @@ export const MediaRow = memo(function MediaRow({
       {/* Folder location & Size */}
       <div className="flex items-center gap-6 shrink-0 font-mono text-[11px] text-[var(--text-secondary)]">
         <div className="hidden sm:flex items-center gap-1.5 max-w-[200px] truncate" title={item.folderCategory}>
-          <Folder size={12} className="text-amber-400 shrink-0" />
+          <Folder size={12} className="text-[var(--accent)] shrink-0" />
           <span className="truncate">{item.folderCategory || "Root"}</span>
         </div>
 
@@ -171,7 +171,7 @@ export const MediaRow = memo(function MediaRow({
                 e.stopPropagation();
                 onSendToBlender(item);
               }}
-              className="p-1 hover:bg-amber-500/20 rounded text-amber-400 hover:text-amber-300 transition-colors"
+              className="p-1 hover:bg-[var(--accent-muted)] rounded text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
             >
               <BlenderIcon size={13} />
             </button>
@@ -194,7 +194,7 @@ export const MediaRow = memo(function MediaRow({
               e.stopPropagation();
               onMoveSingle(item);
             }}
-            className="p-1 hover:bg-white/10 rounded text-amber-400 hover:text-amber-300 transition-colors"
+            className="p-1 hover:bg-white/10 rounded text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
           >
             <FolderInput size={13} />
           </button>

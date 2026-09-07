@@ -39,16 +39,7 @@ export function ConfirmDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(0, 0, 0, 0.72)",
-            backdropFilter: "blur(4px)",
-          }}
+          className="rv-dialog-backdrop"
           variants={modalOverlayVariants}
           initial="hidden"
           animate="visible"
@@ -58,14 +49,10 @@ export function ConfirmDialog({
           }}
         >
           <motion.div
+            className="rv-dialog-content"
             style={{
-              background: "rgba(14, 15, 22, 0.98)",
-              border: "1px solid rgba(255,255,255,0.1)",
-              borderRadius: "12px",
               padding: "24px",
-              width: "100%",
               maxWidth: "400px",
-              boxShadow: "0 24px 64px rgba(0,0,0,0.8)",
             }}
             variants={modalContentVariants}
             initial="hidden"
@@ -79,15 +66,15 @@ export function ConfirmDialog({
                     width: 32,
                     height: 32,
                     borderRadius: "50%",
-                    background: "rgba(244, 63, 94, 0.15)",
-                    border: "1px solid rgba(244, 63, 94, 0.3)",
+                    background: "var(--accent-rose-muted)",
+                    border: "1px solid var(--accent-rose-border)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     flexShrink: 0,
                   }}
                 >
-                  <Trash2 size={14} style={{ color: "#f43f5e" }} />
+                  <Trash2 size={14} style={{ color: "var(--accent-rose)" }} />
                 </div>
               )}
               <div style={{ flex: 1 }}>
@@ -95,7 +82,7 @@ export function ConfirmDialog({
                   style={{
                     fontSize: "15px",
                     fontWeight: 600,
-                    color: "var(--text-primary, #f3f4f6)",
+                    color: "var(--text-primary)",
                     margin: 0,
                     lineHeight: 1.3,
                   }}
@@ -105,7 +92,7 @@ export function ConfirmDialog({
                 <p
                   style={{
                     fontSize: "13px",
-                    color: "var(--text-secondary, rgba(255,255,255,0.6))",
+                    color: "var(--text-secondary)",
                     margin: "8px 0 0",
                     lineHeight: 1.5,
                     whiteSpace: "pre-wrap",
@@ -117,17 +104,8 @@ export function ConfirmDialog({
               <button
                 type="button"
                 onClick={onCancel}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "rgba(255,255,255,0.4)",
-                  cursor: "pointer",
-                  padding: "2px",
-                  borderRadius: "4px",
-                  display: "flex",
-                  alignItems: "center",
-                  flexShrink: 0,
-                }}
+                className="rv-icon-btn rv-icon-btn-sm"
+                aria-label="Close"
               >
                 <X size={14} />
               </button>
@@ -137,32 +115,14 @@ export function ConfirmDialog({
               <button
                 type="button"
                 onClick={onCancel}
-                style={{
-                  padding: "7px 14px",
-                  fontSize: "13px",
-                  fontWeight: 500,
-                  borderRadius: "6px",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  background: "rgba(255,255,255,0.05)",
-                  color: "rgba(255,255,255,0.7)",
-                  cursor: "pointer",
-                }}
+                className="rv-btn rv-btn-secondary rv-btn-sm"
               >
                 {cancelLabel}
               </button>
               <button
                 type="button"
                 onClick={onConfirm}
-                style={{
-                  padding: "7px 14px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  borderRadius: "6px",
-                  border: "none",
-                  background: danger ? "#f43f5e" : "var(--accent, #fbbf24)",
-                  color: danger ? "#fff" : "#000",
-                  cursor: "pointer",
-                }}
+                className={`rv-btn rv-btn-sm ${danger ? "rv-btn-danger" : "rv-btn-primary"}`}
               >
                 {confirmLabel}
               </button>

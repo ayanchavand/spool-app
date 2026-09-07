@@ -1,6 +1,6 @@
-import { useRef, useCallback, useState, useMemo, memo } from "react";
+import { useRef, useCallback, useState, useMemo, memo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MapPin, Eye, ChevronDown, ChevronUp, Maximize2 } from "lucide-react";
+import { MapPin, ChevronDown } from "lucide-react";
 import type { CanvasNode, CanvasViewport } from "@reference-vault/shared";
 
 export interface CanvasMiniMapProps {
@@ -25,8 +25,40 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
   isOpen,
   onToggle,
 }: CanvasMiniMapProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const mapSvgRef = useRef<SVGSVGElement>(null);
+  const [isHovered, setIsHovered] = useState(false);
   const [isDraggingFrustum, setIsDraggingFrustum] = useState(false);
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isVisible = isOpen || isHovered || isDraggingFrustum;
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleMouseEnter = () => {
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    setIsHovered(true);
+  };
+
+  const handleMouseLeave = () => {
+    if (isDraggingFrustum) return;
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+    }
+    hoverTimeoutRef.current = setTimeout(() => {
+      setIsHovered(false);
+    }, 120);
+  };
+
   const dragStartRef = useRef<{ clientX: number; clientY: number; initialVx: number; initialVy: number }>({
     clientX: 0,
     clientY: 0,
@@ -164,6 +196,18 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {}
+
+      if (rootRef.current) {
+        const rect = rootRef.current.getBoundingClientRect();
+        const isInside =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+        if (!isInside) {
+          setIsHovered(false);
+        }
+      }
     }
   };
 
@@ -173,27 +217,40 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
   const frustumH = Math.max(10, Math.round(worldBounds.camH * scale));
 
   return (
-    <div className="rv-canvas-minimap-root" onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      ref={rootRef}
+      className="rv-canvas-minimap-root"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+    >
       <AnimatePresence>
-        {isOpen && (
+        {isVisible && (
           <motion.div
+            key="minimap-container"
             className="rv-canvas-minimap-container"
             initial={{ opacity: 0, scale: 0.9, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 12 }}
             transition={{ type: "spring", stiffness: 450, damping: 30 }}
-            style={{ width: MAP_WIDTH, height: mapHeight + 28 }}
+            style={{ width: MAP_WIDTH, height: mapHeight + 28, transformOrigin: "bottom right" }}
           >
             {/* Header */}
             <div className="rv-minimap-header">
               <div className="flex items-center gap-1.5">
-                <MapPin size={11} className="text-amber-400" />
+                <MapPin size={11} className="text-[var(--accent)]" />
                 <span className="text-[10px] font-mono font-medium text-zinc-300">Radar • {nodes.length} items</span>
               </div>
               <button
                 type="button"
                 className="rv-icon-btn rv-icon-btn-xs text-zinc-400 hover:text-white"
-                onClick={onToggle}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsHovered(false);
+                  if (isOpen) {
+                    onToggle();
+                  }
+                }}
                 title="Hide Radar (M)"
               >
                 <ChevronDown size={12} />
@@ -213,7 +270,7 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
                 cx={worldToMapX(0)}
                 cy={worldToMapY(0)}
                 r={2}
-                fill="rgba(251, 191, 36, 0.4)"
+                fill="var(--accent-muted)"
               />
 
               {/* Render Nodes as Miniature Blocks */}
@@ -259,18 +316,21 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
       </AnimatePresence>
 
       {/* Toggle Pill Button */}
-      {!isOpen && (
+      {!isVisible && (
         <motion.button
+          key="minimap-toggle"
           type="button"
           className="rv-minimap-toggle-btn"
           onClick={onToggle}
-          title="Show Canvas Radar (M)"
+          title="Show Canvas Radar (Hover to view, M to pin)"
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ duration: 0.15 }}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
         >
-          <MapPin size={12} className="text-amber-400" />
+          <MapPin size={12} className="text-[var(--accent)]" />
           <span className="text-[11px] font-mono text-zinc-300">Radar</span>
         </motion.button>
       )}

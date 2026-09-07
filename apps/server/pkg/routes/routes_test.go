@@ -1037,3 +1037,91 @@ func TestGetLibraryStatsEndpoint(t *testing.T) {
 		t.Errorf("Expected TotalMediaCount=1, got %d", resp.TotalMediaCount)
 	}
 }
+
+func TestMediaFavoritesEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. GET initial empty favorites
+	req := httptest.NewRequest("GET", fmt.Sprintf("/api/media/favorites?rootPath=%s", tempDir), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET /api/media/favorites, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var getResp models.GetFavoritesResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("Failed to parse getResp: %v", err)
+	}
+	if len(getResp.Favorites) != 0 {
+		t.Fatalf("Expected 0 initial favorites, got %d", len(getResp.Favorites))
+	}
+
+	// 2. Toggle item ON
+	toggleReqBody, _ := json.Marshal(models.ToggleFavoriteRequest{
+		RootPath:  tempDir,
+		MediaPath: "refvault_media/images/portrait.jpg",
+	})
+	toggleReq := httptest.NewRequest("POST", "/api/media/favorites/toggle", bytes.NewBuffer(toggleReqBody))
+	toggleReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, toggleReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/media/favorites/toggle, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var toggleResp models.ToggleFavoriteResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &toggleResp); err != nil {
+		t.Fatalf("Failed to parse toggleResp: %v", err)
+	}
+	if !toggleResp.IsFavorite || len(toggleResp.Favorites) != 1 || toggleResp.Favorites[0] != "refvault_media/images/portrait.jpg" {
+		t.Fatalf("Unexpected toggle ON response: %+v", toggleResp)
+	}
+
+	// 3. Batch SET favorites
+	setReqBody, _ := json.Marshal(models.SetFavoritesRequest{
+		RootPath:  tempDir,
+		Favorites: []string{"refvault_media/images/portrait.jpg", "refvault_media/videos/clip1.mp4"},
+	})
+	setReq := httptest.NewRequest("POST", "/api/media/favorites/set", bytes.NewBuffer(setReqBody))
+	setReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, setReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/media/favorites/set, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var setResp models.SetFavoritesResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatalf("Failed to parse setResp: %v", err)
+	}
+	if len(setResp.Favorites) != 2 {
+		t.Fatalf("Expected 2 favorites after set, got %d", len(setResp.Favorites))
+	}
+
+	// 4. Toggle explicit false
+	explicitFalse := false
+	toggleOffReqBody, _ := json.Marshal(models.ToggleFavoriteRequest{
+		RootPath:  tempDir,
+		MediaPath: "refvault_media/images/portrait.jpg",
+		Favorite:  &explicitFalse,
+	})
+	toggleOffReq := httptest.NewRequest("POST", "/api/media/favorites/toggle", bytes.NewBuffer(toggleOffReqBody))
+	toggleOffReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, toggleOffReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/media/favorites/toggle (off), got %d: %s", w.Code, w.Body.String())
+	}
+
+	if err := json.Unmarshal(w.Body.Bytes(), &toggleResp); err != nil {
+		t.Fatalf("Failed to parse toggleResp off: %v", err)
+	}
+	if toggleResp.IsFavorite || len(toggleResp.Favorites) != 1 || toggleResp.Favorites[0] != "refvault_media/videos/clip1.mp4" {
+		t.Fatalf("Unexpected toggle OFF response: %+v", toggleResp)
+	}
+}

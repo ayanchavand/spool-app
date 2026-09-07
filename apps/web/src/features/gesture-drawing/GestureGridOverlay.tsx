@@ -38,12 +38,12 @@ export function GestureGridOverlay({ type, opacity = 0.45 }: GestureGridOverlayP
       {type === "golden" && (
         <svg width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
           {/* Corner-to-corner main diagonals */}
-          <line x1="0%" y1="0%" x2="100%" y2="100%" stroke="var(--accent, #fbbf24)" strokeWidth="1.5" />
-          <line x1="100%" y1="0%" x2="0%" y2="100%" stroke="var(--accent, #fbbf24)" strokeWidth="1.5" />
+          <line x1="0%" y1="0%" x2="100%" y2="100%" stroke="var(--accent)" strokeWidth="1.5" />
+          <line x1="100%" y1="0%" x2="0%" y2="100%" stroke="var(--accent)" strokeWidth="1.5" />
           {/* Reciprocal harmonic diagonals */}
-          <line x1="0%" y1="100%" x2="100%" y2="0%" stroke="var(--accent, #fbbf24)" strokeWidth="1" strokeDasharray="3 3" />
-          <line x1="0%" y1="50%" x2="100%" y2="50%" stroke="var(--accent, #fbbf24)" strokeWidth="1" strokeDasharray="2 2" />
-          <line x1="50%" y1="0%" x2="50%" y2="100%" stroke="var(--accent, #fbbf24)" strokeWidth="1" strokeDasharray="2 2" />
+          <line x1="0%" y1="100%" x2="100%" y2="0%" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" />
+          <line x1="0%" y1="50%" x2="100%" y2="50%" stroke="var(--accent)" strokeWidth="1" strokeDasharray="2 2" />
+          <line x1="50%" y1="0%" x2="50%" y2="100%" stroke="var(--accent)" strokeWidth="1" strokeDasharray="2 2" />
         </svg>
       )}
 

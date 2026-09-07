@@ -920,7 +920,7 @@ export function VideoImport({
 
                 {/* Target Destination Preview Pill */}
                 <div className="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-xs font-mono">
-                  <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                  <FolderOpen className="w-4 h-4 text-[var(--accent)] shrink-0" />
                   <div className="min-w-0 flex-1 truncate">
                     <span className="text-[var(--text-tertiary)] text-[10px] uppercase tracking-wider block">DESTINATION PATH:</span>
                     <span className="text-[var(--text-primary)] font-semibold truncate block">

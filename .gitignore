@@ -24,4 +24,6 @@ apps/server/bin/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/resources/bin/
 apps/desktop/src-tauri/gen/
+bin/
+*.exe
 

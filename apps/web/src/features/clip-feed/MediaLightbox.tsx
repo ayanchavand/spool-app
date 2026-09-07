@@ -22,7 +22,6 @@ import {
   SunMedium,
   Grid,
   LayoutGrid,
-  Flame,
   Maximize2,
   Minimize2,
   Folder,
@@ -34,7 +33,6 @@ import { splitFolderAndCustomTags } from "./utils";
 import { GestureGridOverlay } from "../gesture-drawing/GestureGridOverlay";
 import type { GridOverlayType } from "../gesture-drawing/types";
 import { fetchBoards, fetchBoard, saveBoard } from "../../lib/api";
-import { useVaultNavigate } from "../../lib/router";
 import type { CanvasBoard, CanvasNode } from "@reference-vault/shared";
 import { HudTooltip } from "../../components/ui/HudTooltip";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
@@ -82,7 +80,6 @@ export function MediaLightbox({
   onSetPlaybackRate,
   onOpenTagEditor,
 }: MediaLightboxProps) {
-  const navigate = useVaultNavigate();
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -439,7 +436,7 @@ export function MediaLightbox({
           {/* Folder breadcrumb pill */}
           {folderBreadcrumbs.length > 0 && (
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
-              <Folder className="h-3 w-3 text-amber-400 shrink-0" />
+              <Folder className="h-3 w-3 text-[var(--accent)] shrink-0" />
               <div className="flex items-center gap-1">
                 {folderBreadcrumbs.map((crumb, idx) => (
                   <span key={crumb.path} className="flex items-center gap-1">
@@ -702,7 +699,7 @@ export function MediaLightbox({
               aria-label="Flip Horizontal"
               className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
                 isFlippedH
-                  ? "bg-[rgba(251,191,36,0.2)] border border-[rgba(251,191,36,0.6)] text-[var(--accent)] font-bold shadow-sm"
+                  ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
                   : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
               }`}
             >
@@ -718,7 +715,7 @@ export function MediaLightbox({
               aria-label="Flip Vertical"
               className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
                 isFlippedV
-                  ? "bg-[rgba(251,191,36,0.2)] border border-[rgba(251,191,36,0.6)] text-[var(--accent)] font-bold shadow-sm"
+                  ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
                   : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
               }`}
             >
@@ -734,7 +731,7 @@ export function MediaLightbox({
               aria-label="Toggle Grayscale"
               className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
                 isGrayscale
-                  ? "bg-[rgba(251,191,36,0.2)] border border-[rgba(251,191,36,0.6)] text-[var(--accent)] font-bold shadow-sm"
+                  ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
                   : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
               }`}
             >
@@ -750,7 +747,7 @@ export function MediaLightbox({
               aria-label="Toggle High Contrast"
               className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
                 isHighContrast
-                  ? "bg-[rgba(251,191,36,0.2)] border border-[rgba(251,191,36,0.6)] text-[var(--accent)] font-bold shadow-sm"
+                  ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
                   : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
               }`}
             >
@@ -799,7 +796,7 @@ export function MediaLightbox({
                 })
               }
               aria-label="Send to Blender"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 hover:border-amber-400 hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
+              className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-muted)] hover:border-[var(--accent)] hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
             >
               <BlenderIcon size={15} />
             </button>
@@ -811,9 +808,9 @@ export function MediaLightbox({
               type="button"
               onClick={() => onOpenPalette(item)}
               aria-label="Color Palette"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/40 text-amber-300 hover:from-amber-500/30 hover:to-orange-500/30 hover:border-amber-400 active:scale-95 transition cursor-pointer shadow-sm"
+              className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--gradient-accent-soft)] border border-[var(--accent-border)] text-[var(--accent)] hover:border-[var(--accent)] active:scale-95 transition cursor-pointer shadow-sm"
             >
-              <Palette className="h-4 w-4 text-amber-400" />
+              <Palette className="h-4 w-4 text-[var(--accent)]" />
             </button>
           </HudTooltip>
 
@@ -829,24 +826,6 @@ export function MediaLightbox({
             </button>
           </HudTooltip>
 
-          {/* Practice Studio with Tag */}
-          <HudTooltip label="Practice Studio">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                navigate({
-                  view: "GESTURE_DRAWING",
-                  tag: item.tags?.[0],
-                });
-              }}
-              aria-label="Start Gesture Practice"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-white/5 border border-white/8 text-amber-400 hover:bg-amber-500/20 hover:border-amber-400/50 transition cursor-pointer"
-            >
-              <Flame className="h-4 w-4" />
-            </button>
-          </HudTooltip>
-
           {/* Breakdown Drawing Overlay Tool */}
           {isImage && (
             <HudTooltip label={isDrawMode ? "Exit Draw Mode (D)" : "Breakdown Sketch / Draw (D)"}>
@@ -856,8 +835,8 @@ export function MediaLightbox({
                 aria-label="Toggle Breakdown Drawing Mode"
                 className={`flex items-center justify-center h-8 w-8 rounded-full border transition cursor-pointer shadow-sm ${
                   isDrawMode
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-[0_0_14px_rgba(251,191,36,0.4)] scale-105"
-                    : "bg-white/5 border-white/8 text-[var(--text-secondary)] hover:text-amber-300 hover:bg-amber-500/10 hover:border-amber-400/40"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-[var(--shadow-glow-sm)] scale-105"
+                    : "bg-white/5 border-white/8 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent-border)]"
                 }`}
               >
                 <Pencil className="h-4 w-4" />
@@ -886,7 +865,7 @@ export function MediaLightbox({
               className={`flex items-center justify-center h-8 w-8 rounded-full border transition cursor-pointer ${
                 isFavorite
                   ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-sm"
-                  : "bg-white/5 text-[var(--text-secondary)] border-white/8 hover:text-amber-400 hover:bg-amber-500/10"
+                  : "bg-white/5 text-[var(--text-secondary)] border-white/8 hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)]"
               }`}
             >
               <Star className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />

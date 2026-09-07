@@ -80,6 +80,7 @@ const Stats = lazy(() =>
   import("./features/stats/Stats").then((m) => ({ default: m.Stats }))
 );
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ProjectSelector } from "./features/projects/ProjectSelector";
 import { ApiError } from "./lib/api";
 import { useVaultRoute, useVaultNavigate } from "./lib/router";
@@ -89,6 +90,7 @@ import {
   useLibraryConfig,
   useVideoDetail,
   useDeleteVideo,
+  queryKeys,
 } from "./lib/queries";
 
 const activeProjectStorageKey = "reference-vault.active-project-path";
@@ -238,7 +240,7 @@ function AppContent() {
         return;
       }
 
-      // Fast Navigation Shortcuts (⌘1..⌘7, ⌘,)
+      // Fast Navigation Shortcuts (⌘1..⌘8, ⌘,)
       if ((e.metaKey || e.ctrlKey) && !isInputFocused) {
         if (e.key === "1") {
           e.preventDefault();
@@ -248,17 +250,20 @@ function AppContent() {
           navigate({ view: "CLIP_FEED" });
         } else if (e.key === "3") {
           e.preventDefault();
-          navigate({ view: "ORGANIZE_MEDIA" });
+          navigate({ view: "CANVAS" });
         } else if (e.key === "4") {
           e.preventDefault();
-          navigate({ view: "CANVAS" });
+          navigate({ view: "GESTURE_DRAWING" });
         } else if (e.key === "5") {
           e.preventDefault();
-          navigate({ view: "BROWSE_TAGS" });
+          navigate({ view: "ORGANIZE_MEDIA" });
         } else if (e.key === "6") {
           e.preventDefault();
-          navigate({ view: "IMPORT_VIDEO" });
+          navigate({ view: "BROWSE_TAGS" });
         } else if (e.key === "7") {
+          e.preventDefault();
+          navigate({ view: "IMPORT_VIDEO" });
+        } else if (e.key === "8") {
           e.preventDefault();
           navigate({ view: "STATS" });
         } else if (e.key === ",") {
@@ -273,15 +278,23 @@ function AppContent() {
 
   // ─── Project Selection ────────────────────────────────────────────────────
 
+  const queryClient = useQueryClient();
+
   useEffect(() => {
-    if (projectsQuery.isSuccess && !activeProject) {
+    if (projectsQuery.isSuccess) {
       if (projects.length === 0) {
-        navigate({ view: "SELECT_LIBRARY" });
+        if (!activeProject) {
+          navigate({ view: "SELECT_LIBRARY" });
+        }
       } else {
-        const savedPath = window.localStorage.getItem(activeProjectStorageKey);
-        const matched = projects.find((p: ProjectInfo) => p.path === savedPath) || projects[0]!;
-        setActiveProject(matched);
-        window.localStorage.setItem(activeProjectStorageKey, matched.path);
+        const isCurrentActiveValid =
+          activeProject !== null && projects.some((p: ProjectInfo) => p.path === activeProject.path);
+        if (!isCurrentActiveValid) {
+          const savedPath = window.localStorage.getItem(activeProjectStorageKey);
+          const matched = projects.find((p: ProjectInfo) => p.path === savedPath) || projects[0]!;
+          setActiveProject(matched);
+          window.localStorage.setItem(activeProjectStorageKey, matched.path);
+        }
       }
     }
   }, [projectsQuery.isSuccess, projects, activeProject, navigate]);
@@ -296,10 +309,25 @@ function AppContent() {
   );
 
   const handleProjectCreated = useCallback(
-    (newProj: ProjectInfo) => {
+    async (newProj: ProjectInfo) => {
+      // 1. Immediately inject the new project into query cache so projects.length > 0 immediately
+      queryClient.setQueryData(queryKeys.projects, (old: any) => {
+        const existing = old?.projects || [];
+        const exists = existing.some((p: ProjectInfo) => p.path === newProj.path);
+        const updated = exists ? existing : [...existing, newProj];
+        return { ...old, projects: updated };
+      });
+
+      // 2. Set active project and navigate to Browse Library
       handleSelectProject(newProj);
+
+      // 3. Invalidate projects and system-config queries
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig }),
+      ]);
     },
-    [handleSelectProject]
+    [handleSelectProject, queryClient]
   );
 
   const handleProjectRenamed = useCallback(
@@ -687,7 +715,7 @@ function AppContent() {
         <GlobalDragOverlay
           rootPath={activeRootPath}
           libraryConfig={libraryConfig}
-          disabled={activeRoute.view === "CANVAS"}
+          disabled={activeRoute.view === "CANVAS" || activeRoute.view === "IMPORT_VIDEO"}
           onImportSuccess={async () => {
             await scanQuery.refetch();
             configQuery.refetch();

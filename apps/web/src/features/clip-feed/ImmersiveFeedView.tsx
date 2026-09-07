@@ -163,7 +163,7 @@ export function ImmersiveFeedView({
   if (!currentItem) return null;
 
   const isVideoOrClip = currentItem.mediaType === "video" || currentItem.mediaType === "clip";
-  const isFav = favorites.has(currentItem.id);
+  const isFav = favorites.has(currentItem.id) || favorites.has(currentItem.mediaPath);
 
   return (
     <div
@@ -329,7 +329,7 @@ export function ImmersiveFeedView({
               <div className="flex items-center gap-1.5 flex-wrap max-h-16 overflow-y-auto">
                 {folderBreadcrumbs.length > 0 && (
                   <div className="inline-flex items-center gap-1 rounded-md bg-black/60 border border-white/20 px-2 py-0.5 text-[10px] font-mono text-white/90 shadow-sm">
-                    <Folder className="h-2.5 w-2.5 text-amber-400 shrink-0" />
+                    <Folder className="h-2.5 w-2.5 text-[var(--accent)] shrink-0" />
                     <div className="flex items-center gap-1">
                       {folderBreadcrumbs.map((crumb, idx) => (
                         <span key={crumb.path} className="flex items-center gap-1">

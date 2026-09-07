@@ -180,7 +180,7 @@ export function PureRefCanvas({
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState<boolean>(false);
 
   // Radar Mini-Map
-  const [isMiniMapOpen, setIsMiniMapOpen] = useState<boolean>(true);
+  const [isMiniMapOpen, setIsMiniMapOpen] = useState<boolean>(false);
 
   // Middle mouse click & panning guard for Linux clipboard paste
   const isMiddleMouseDownRef = useRef<boolean>(false);
@@ -715,7 +715,7 @@ export function PureRefCanvas({
     const newGroup: CanvasGroup = {
       id: newGroupId,
       title: `Reference Group ${nextGroupNum}`,
-      color: "#fbbf24",
+      color: "var(--accent)",
     };
 
     const updatedNodes = currentBoard.nodes.map((n) =>
@@ -1929,7 +1929,7 @@ export function PureRefCanvas({
             height: Math.min(400, Math.max(120, Math.round(trimmed.length * 0.8) + 60)),
             fontSize: 16,
             zIndex: maxZ,
-            color: "#fbbf24",
+            color: "var(--accent)",
           };
           updateNodes((prev) => [...prev, newNote], "Paste Text Note");
           setSelectedNodeIds([newNote.id]);
@@ -2175,7 +2175,7 @@ export function PureRefCanvas({
       height: 150,
       fontSize: 16,
       zIndex: maxZ,
-      color: "#fbbf24",
+      color: "var(--accent)",
     };
     updateNodes((prev) => [...prev, newNode]);
     setSelectedNodeId(newNode.id);
@@ -2640,8 +2640,8 @@ export function PureRefCanvas({
                         transition={{ duration: 0.12 }}
                       >
                         <div className="rv-bar-badge-crop">
-                          <Crop size={14} className="text-amber-400" />
-                          <span className="font-bold text-amber-300">Crop Trim Mode</span>
+                          <Crop size={14} className="text-[var(--accent)]" />
+                          <span className="font-bold text-[var(--accent)]">Crop Trim Mode</span>
                         </div>
                         <span className="rv-bar-hint">Drag edges to crop • Drag image to pan</span>
                         <div className="rv-bar-divider" />
@@ -2678,7 +2678,7 @@ export function PureRefCanvas({
                         transition={{ duration: 0.12 }}
                       >
                         <div className="rv-bar-label">
-                          <FileText size={13} className="text-amber-400" />
+                          <FileText size={13} className="text-[var(--accent)]" />
                           <span>Note</span>
                         </div>
                         <div className="rv-bar-divider" />
@@ -2786,7 +2786,7 @@ export function PureRefCanvas({
                             onClick={handleDuplicateSelected}
                             title="Duplicate Selection (Ctrl+D / Alt+Drag)"
                           >
-                            <Plus size={13} className="text-amber-400" />
+                            <Plus size={13} className="text-[var(--accent)]" />
                             <span>Duplicate</span>
                           </button>
                         </div>
@@ -2802,7 +2802,7 @@ export function PureRefCanvas({
                                 onClick={handleAutoPack}
                                 title="Auto-Pack Selected Layout (Ctrl+P)"
                               >
-                                <LayoutGrid size={13} className="text-amber-400" />
+                                <LayoutGrid size={13} className="text-[var(--accent)]" />
                                 <span>Pack</span>
                               </button>
                               <button
@@ -2918,7 +2918,7 @@ export function PureRefCanvas({
                                   onClick={() => handleExtractPalette(singleNode)}
                                   title="Extract Dominant Color Palette (Ctrl+Alt+P)"
                                 >
-                                  <Palette size={13} className="text-amber-400" />
+                                  <Palette size={13} className="text-[var(--accent)]" />
                                   <span>Palette</span>
                                 </button>
                               </>
@@ -3028,7 +3028,7 @@ export function PureRefCanvas({
                             {isSingle &&
                               singleNode?.opacity !== undefined &&
                               singleNode.opacity < 1 && (
-                                <span className="text-[10px] font-mono font-bold text-amber-300">
+                                <span className="text-[10px] font-mono font-bold text-[var(--accent)]">
                                   {Math.round(singleNode.opacity * 100)}%
                                 </span>
                               )}
@@ -3055,7 +3055,7 @@ export function PureRefCanvas({
                               }}
                               title="Send to Blender Workspace"
                             >
-                              <Sparkles size={13} className="text-amber-400" />
+                              <Sparkles size={13} className="text-[var(--accent)]" />
                               <span>Blender</span>
                             </button>
                           )}
@@ -3121,7 +3121,7 @@ export function PureRefCanvas({
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.94 }}
         >
-          <Sparkles size={16} className="text-amber-400 animate-pulse" />
+          <Sparkles size={16} className="text-[var(--accent)] animate-pulse" />
         </motion.button>
       </div>
     )}

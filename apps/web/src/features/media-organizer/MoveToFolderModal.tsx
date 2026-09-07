@@ -125,7 +125,7 @@ export function MoveToFolderModal({
                     {isSelected ? (
                       <FolderOpen size={14} className="text-inherit shrink-0" />
                     ) : (
-                      <Folder size={14} className="text-amber-400 shrink-0" />
+                      <Folder size={14} className="text-[var(--accent)] shrink-0" />
                     )}
                     <span className="truncate">{opt.path}</span>
                   </div>
@@ -142,7 +142,7 @@ export function MoveToFolderModal({
             Or create new subfolder inside selected folder:
           </label>
           <div className="flex items-center gap-2">
-            <FolderPlus size={16} className="text-amber-400 shrink-0" />
+            <FolderPlus size={16} className="text-[var(--accent)] shrink-0" />
             <Input
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}

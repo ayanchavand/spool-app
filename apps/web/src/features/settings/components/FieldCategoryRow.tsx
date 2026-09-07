@@ -24,7 +24,7 @@ export function FieldCategoryRow({ field, onEdit, onDelete }: FieldCategoryRowPr
               variant={isVideo ? "accent" : isClip ? "info" : "default"}
               className={`text-[9px] font-mono py-0.5 ${
                 isVideo
-                  ? "bg-amber-400/10 text-amber-300 border-amber-400/20"
+                  ? "bg-[var(--accent-subtle)] text-[var(--accent)] border-[var(--accent-border)]"
                   : isClip
                   ? "bg-purple-400/10 text-purple-300 border-purple-400/20"
                   : "bg-emerald-400/10 text-emerald-300 border-emerald-400/20"
@@ -34,17 +34,17 @@ export function FieldCategoryRow({ field, onEdit, onDelete }: FieldCategoryRowPr
             </Badge>
 
             {isFolder && field.leafOnly && (
-              <span title="Only applies to subfolders containing media items directly">
+              <span title="Only applies to folders that directly contain images or videos">
                 <Badge
                   variant="default"
                   className="text-[9px] font-mono py-0.5 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 flex items-center gap-1 cursor-help"
                 >
-                  <span>🌿 Item Folders Only</span>
+                  <span>🌿 Media Folders Only</span>
                 </Badge>
               </span>
             )}
             {isFolder && !field.leafOnly && (
-              <span title="Applies to all folders in hierarchy">
+              <span title="Applies to all folders and subfolders in your library">
                 <Badge
                   variant="default"
                   className="text-[9px] font-mono py-0.5 bg-cyan-500/10 text-cyan-300 border-cyan-500/20 cursor-help"
@@ -65,7 +65,7 @@ export function FieldCategoryRow({ field, onEdit, onDelete }: FieldCategoryRowPr
               {field.isMulti ? "Multi-select" : "Single-select"}
             </Badge>
             <span className="text-[10px] font-mono text-white/40">
-              {field.values.length} predefined option{field.values.length === 1 ? "" : "s"}
+              {field.values.length} option{field.values.length === 1 ? "" : "s"}
             </span>
           </div>
         </div>

@@ -18,6 +18,7 @@ import { ProjectSelector } from "../../features/projects/ProjectSelector";
 import { ThemeSelector } from "../ui/ThemeSelector";
 import { SpoolIcon } from "../ui/SpoolIcon";
 import { motionPhysics } from "../../lib/motionTokens";
+import { formatShortcut, getModKey } from "../../lib/utils";
 
 export interface SidebarProps {
   activeRoute: Route;
@@ -171,7 +172,7 @@ function NavButton({
             color: "var(--text-tertiary)",
           }}
         >
-          {item.shortcut}
+          {formatShortcut(item.shortcut)}
         </span>
       )}
     </motion.button>
@@ -296,7 +297,7 @@ export function Sidebar({
                 color: "var(--text-ghost)",
               }}
             >
-              ⌘K
+              {getModKey()}K
             </kbd>
           </button>
         )}

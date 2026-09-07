@@ -83,7 +83,54 @@ import type {
   BlenderStatusResponse,
   ImportMediaFromUrlRequest,
   ImportMediaFromUrlResponse,
+  GetFavoritesResponse,
+  ToggleFavoriteRequest,
+  ToggleFavoriteResponse,
+  SetFavoritesRequest,
+  SetFavoritesResponse,
 } from "@reference-vault/shared";
+
+export const getApiBaseUrl = (): string => {
+  if (typeof window !== "undefined") {
+    if (
+      ("__TAURI_INTERNALS__" in window || "__TAURI__" in window) ||
+      window.location.protocol === "tauri:" ||
+      window.location.hostname === "tauri.localhost" ||
+      (window.location.protocol === "https:" && window.location.hostname.includes("tauri"))
+    ) {
+      return "http://127.0.0.1:4320";
+    }
+  }
+  return "";
+};
+
+export const apiUrl = (path: string): string => {
+  const base = getApiBaseUrl();
+  if (!base) return path;
+  return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+};
+
+// Automatically intercept global fetch for relative /api paths when running in Tauri webview
+if (typeof window !== "undefined") {
+  const isTauriEnv =
+    "__TAURI_INTERNALS__" in window ||
+    "__TAURI__" in window ||
+    window.location.protocol === "tauri:" ||
+    window.location.hostname === "tauri.localhost" ||
+    (window.location.protocol === "https:" && window.location.hostname.includes("tauri"));
+
+  if (isTauriEnv) {
+    const originalFetch = window.fetch;
+    window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+      if (typeof input === "string" && input.startsWith("/api")) {
+        input = `http://127.0.0.1:4320${input}`;
+      } else if (input instanceof URL && input.pathname.startsWith("/api")) {
+        input = new URL(`http://127.0.0.1:4320${input.pathname}${input.search}`);
+      }
+      return originalFetch.call(this, input, init);
+    };
+  }
+}
 
 export class ApiError extends Error {
   constructor(message: string) {
@@ -322,9 +369,9 @@ export function uploadVideo(
 ): Promise<{ success: boolean }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const url = `/api/videos/upload?rootPath=${encodeURIComponent(
+    const url = apiUrl(`/api/videos/upload?rootPath=${encodeURIComponent(
       rootPath,
-    )}&videoRelativePath=${encodeURIComponent(videoRelativePath)}`;
+    )}&videoRelativePath=${encodeURIComponent(videoRelativePath)}`);
 
     xhr.open("POST", url, true);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -472,9 +519,9 @@ export function uploadMediaFile(
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    let url = `/api/media/upload?rootPath=${encodeURIComponent(
+    let url = apiUrl(`/api/media/upload?rootPath=${encodeURIComponent(
       rootPath,
-    )}&fileName=${encodeURIComponent(fileName)}`;
+    )}&fileName=${encodeURIComponent(fileName)}`);
     if (folder && folder.trim()) {
       url += `&folder=${encodeURIComponent(folder.trim())}`;
     }
@@ -1176,6 +1223,69 @@ export async function updateSystemConfig(config: Partial<AppSystemConfig>): Prom
     throw new ApiError(error.message || "Failed to update system config.");
   }
   return payload as AppSystemConfig;
+}
+
+// ─── Project Favorites Endpoints ──────────────────────────────────────────────
+
+/**
+ * Fetches the list of favorites stored on disk in the project's .vault/favorites.json
+ */
+export async function fetchProjectFavorites(
+  rootPath: string,
+  options?: { signal?: AbortSignal }
+): Promise<GetFavoritesResponse> {
+  const url = `/api/media/favorites?rootPath=${encodeURIComponent(rootPath)}`;
+  const response = await fetch(url, {
+    method: "GET",
+    signal: options?.signal,
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to fetch project favorites.");
+  }
+  return payload as GetFavoritesResponse;
+}
+
+/**
+ * Toggles or sets the favorite state for a specific media item in the project.
+ */
+export async function toggleProjectFavorite(
+  rootPath: string,
+  mediaPath: string,
+  favorite?: boolean
+): Promise<ToggleFavoriteResponse> {
+  const response = await fetch("/api/media/favorites/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rootPath, mediaPath, favorite } as ToggleFavoriteRequest),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to toggle project favorite.");
+  }
+  return payload as ToggleFavoriteResponse;
+}
+
+/**
+ * Overwrites the entire list of favorites in the project's .vault/favorites.json
+ */
+export async function setProjectFavorites(
+  rootPath: string,
+  favorites: string[]
+): Promise<SetFavoritesResponse> {
+  const response = await fetch("/api/media/favorites/set", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rootPath, favorites } as SetFavoritesRequest),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to set project favorites.");
+  }
+  return payload as SetFavoritesResponse;
 }
 
 export type { ProjectInfo };

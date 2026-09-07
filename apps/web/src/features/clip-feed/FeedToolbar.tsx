@@ -8,12 +8,9 @@ import {
   Grid2x2,
   SlidersHorizontal,
   Tv,
-  FolderTree,
-  Flame,
 } from "lucide-react";
 import type { GridDensity, SortOption } from "./types";
 import type { LibraryConfig } from "@reference-vault/shared";
-import { useVaultNavigate } from "../../lib/router";
 import { motionPhysics } from "../../lib/motionTokens";
 
 interface FeedToolbarProps {
@@ -45,8 +42,6 @@ export function FeedToolbar({
   isLoading,
   libraryConfig,
 }: FeedToolbarProps) {
-  const navigate = useVaultNavigate();
-
   const densityBtn = (d: GridDensity, icon: React.ReactNode, title: string) => {
     const isSelected = gridDensity === d;
     return (
@@ -179,32 +174,6 @@ export function FeedToolbar({
             </span>
           </button>
         </div>
-
-        {/* Gesture Drawing Practice Button */}
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => navigate({ view: "GESTURE_DRAWING" })}
-          title="Start Timed Gesture Practice Studio with these references"
-          aria-label="Start Gesture Practice"
-          className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-3 py-1.5 font-mono text-[0.72rem] font-semibold text-amber-300 hover:from-amber-500/30 hover:to-orange-500/30 hover:border-amber-400 transition-all shadow-sm cursor-pointer"
-        >
-          <Flame className="h-3.5 w-3.5 text-amber-400 animate-pulse" aria-hidden="true" />
-          Practice
-        </motion.button>
-
-        {/* Organize Button */}
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}
-          title="Open Media Organizer"
-          aria-label="Open Media Organizer"
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] px-3 py-1.5 font-mono text-[0.72rem] font-medium text-[var(--accent)] hover:bg-[var(--surface-3)] hover:border-[var(--accent)] transition-all cursor-pointer"
-        >
-          <FolderTree className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-          Organize
-        </motion.button>
 
         {/* Shuffle */}
         <motion.button

@@ -94,7 +94,7 @@ export function Toolbar({
             onClick={handleTogglePin}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
               isPinned
-                ? "bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-sm"
                 : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
             }`}
             title={isPinned ? "Always on Top: Active (Window stays pinned above other apps)" : "Pin on Top (Keep window above 3D/painting software)"}

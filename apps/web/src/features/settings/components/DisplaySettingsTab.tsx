@@ -68,10 +68,10 @@ export function DisplaySettingsTab() {
       <div className="border-b border-[var(--border-subtle)] pb-5">
         <h3 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2.5">
           <Eye className="h-5 w-5 text-[var(--accent)]" />
-          Display & Visual Preferences
+          Appearance & Display Preferences
         </h3>
         <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
-          Customize visual density, theme color presets, thumbnail blur modes, and title overlays across library views.
+          Personalize your studio color theme, card labels, and focus mode for a distraction-free artwork workspace.
         </p>
       </div>
 
@@ -79,10 +79,10 @@ export function DisplaySettingsTab() {
       <div className="space-y-3 pb-6 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
           <Palette className="h-4 w-4 text-[var(--accent)]" />
-          <h4 className="text-sm font-bold text-[var(--text-primary)]">Visual Theme & Color Preset</h4>
+          <h4 className="text-sm font-bold text-[var(--text-primary)]">Studio Color Theme</h4>
         </div>
         <p className="text-xs text-[var(--text-tertiary)]">
-          Choose your studio aesthetic theme. Presets dynamically adjust primary accents, surface contrast, glass layers, and tag colors.
+          Choose a theme that fits your studio aesthetic. Themes adjust accent colors, surface contrast, and tag styling.
         </p>
         <ThemeSelector variant="full" />
       </div>
@@ -95,10 +95,10 @@ export function DisplaySettingsTab() {
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
                 <LayoutList className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Show Title in List View</p>
+                <p className="text-xs font-bold text-[var(--text-primary)]">Show Folder Names in List View</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
-                Display video folder title directly underneath thumbnail in the compact list view.
+                Display the folder name below each thumbnail when browsing in List view.
               </p>
             </div>
             <button
@@ -122,10 +122,10 @@ export function DisplaySettingsTab() {
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
                 <Kanban className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Show Title in Board View</p>
+                <p className="text-xs font-bold text-[var(--text-primary)]">Show Titles on Hover in Board View</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
-                Display video folder title in hover overlay cards on Kanban & Board grids.
+                Display video and folder titles as hover overlays on Board & Moodboard grids.
               </p>
             </div>
             <button
@@ -149,10 +149,10 @@ export function DisplaySettingsTab() {
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
                 <EyeOff className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Focus Mode (Blur Media Thumbnails)</p>
+                <p className="text-xs font-bold text-[var(--text-primary)]">Focus Mode (Thumbnail Blur)</p>
               </div>
               <p className="text-xs text-[var(--text-tertiary)]">
-                Blurs all video & clip thumbnails across the application until hovered to minimize visual distraction during tagging.
+                Gently blurs reference thumbnails until you hover over them. Keeps your workspace clean, private, and distraction-free.
               </p>
             </div>
             <button
@@ -177,7 +177,7 @@ export function DisplaySettingsTab() {
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5" />
-              Live Preview Mockup
+              Interactive Preview
             </span>
             <Badge variant="default" className="text-[9px] font-mono">
               Real-time
@@ -227,7 +227,7 @@ export function DisplaySettingsTab() {
           </div>
 
           <p className="text-[10px] text-[var(--text-tertiary)] text-center font-mono">
-            Hover over the mockup above to test Focus Blur & Board overlay behavior!
+            Hover over the card above to test how your titles and Focus Blur look in real-time.
           </p>
         </div>
       </div>

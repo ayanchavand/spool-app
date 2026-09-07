@@ -321,7 +321,30 @@ func createProjectByName(name string) (models.ProjectInfo, error) {
 	}, nil
 }
 
+func corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH")
+		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, Authorization, X-Requested-With")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified")
+
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func RegisterRoutes(r chi.Router, webDistPath string) {
+	r.Use(corsMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
@@ -1708,6 +1731,95 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 					Success:              true,
 					PrunedFoldersCount:   pruned,
 					RemovedSidecarsCount: removed,
+				})
+			})
+
+			// ─── Favorites Endpoints ──────────────────────────────────────────
+
+			// GET /api/media/favorites
+			r.Get("/favorites", func(w http.ResponseWriter, r *http.Request) {
+				rootPath := r.URL.Query().Get("rootPath")
+				if strings.TrimSpace(rootPath) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "rootPath must not be empty.", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(rootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, rootPath)
+					return
+				}
+
+				favorites, updatedAt, err := services.GetProjectFavorites(canonicalRoot)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_READ_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.GetFavoritesResponse{
+					RootPath:  canonicalRoot,
+					Favorites: favorites,
+					UpdatedAt: updatedAt,
+				})
+			})
+
+			// POST /api/media/favorites/toggle
+			r.Post("/favorites/toggle", func(w http.ResponseWriter, r *http.Request) {
+				var req models.ToggleFavoriteRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				if strings.TrimSpace(req.MediaPath) == "" {
+					sendError(w, http.StatusBadRequest, "INVALID_MEDIA_PATH", "mediaPath must not be empty.", "")
+					return
+				}
+
+				favorites, isFav, err := services.ToggleProjectFavorite(canonicalRoot, req.MediaPath, req.Favorite)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.MediaPath)
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.ToggleFavoriteResponse{
+					Success:    true,
+					RootPath:   canonicalRoot,
+					Favorites:  favorites,
+					IsFavorite: isFav,
+				})
+			})
+
+			// POST /api/media/favorites/set
+			r.Post("/favorites/set", func(w http.ResponseWriter, r *http.Request) {
+				var req models.SetFavoritesRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					sendError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body", "")
+					return
+				}
+
+				canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+				if apiErr != nil {
+					sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+					return
+				}
+
+				favorites, err := services.SetProjectFavorites(canonicalRoot, req.Favorites)
+				if err != nil {
+					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), "")
+					return
+				}
+
+				sendJSON(w, http.StatusOK, models.SetFavoritesResponse{
+					Success:   true,
+					RootPath:  canonicalRoot,
+					Favorites: favorites,
 				})
 			})
 		})

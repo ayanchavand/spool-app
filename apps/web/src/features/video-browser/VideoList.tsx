@@ -29,7 +29,7 @@ import { Dialog } from "../../components/ui/Dialog";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
 import { useToast } from "../../components/ui/ToastProvider";
-import { putVideoMetadata } from "../../lib/api";
+import { putVideoMetadata, apiUrl } from "../../lib/api";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -192,20 +192,20 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   }, []);
 
   const mediaUrl = useMemo(() => {
-    return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       video.mainVideoPath,
-    )}`;
+    )}`);
   }, [rootPath, video.mainVideoPath]);
 
   const posterUrl = useMemo(() => {
     if (video.thumbnailPath) {
-      return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+      return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
         video.thumbnailPath,
-      )}`;
+      )}`);
     }
-    return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+    return apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
       video.mainVideoPath,
-    )}`;
+    )}`);
   }, [rootPath, video.thumbnailPath, video.mainVideoPath]);
 
   const { containerRef, poster } = useDynamicThumbnail({
@@ -266,8 +266,8 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
           </div>
 
           {rating > 0 && (
-            <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-400 backdrop-blur-xs shadow-xs border border-white/10">
-              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+            <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent)] backdrop-blur-xs shadow-xs border border-white/10">
+              <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
               <span>{rating}</span>
             </div>
           )}

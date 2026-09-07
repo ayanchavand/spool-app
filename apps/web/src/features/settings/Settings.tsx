@@ -95,11 +95,11 @@ export function Settings({
       shortcutKey: string;
     }> = [
       { id: "all", label: "All Settings", icon: SlidersHorizontal, shortcutKey: "1" },
-      { id: "features", label: "Features", icon: Sparkles, badge: activeFeaturesCount, shortcutKey: "2" },
-      { id: "project", label: "Project & Maintenance", icon: Folder, shortcutKey: "3" },
-      { id: "metadata", label: "Custom Categories", icon: Sliders, badge: libraryConfig.fields.length, shortcutKey: "4" },
-      { id: "display", label: "Visual & Display", icon: Eye, badge: activeDisplayTweaksCount, shortcutKey: "5" },
-      { id: "media-wall", label: "Media Wall", icon: Play, shortcutKey: "6" },
+      { id: "features", label: "Creative Tools", icon: Sparkles, badge: activeFeaturesCount, shortcutKey: "2" },
+      { id: "project", label: "Project & Library", icon: Folder, shortcutKey: "3" },
+      { id: "metadata", label: "Tags & Categories", icon: Sliders, badge: libraryConfig.fields.length, shortcutKey: "4" },
+      { id: "display", label: "Appearance & Display", icon: Eye, badge: activeDisplayTweaksCount, shortcutKey: "5" },
+      { id: "media-wall", label: "Media Wall & Playback", icon: Play, shortcutKey: "6" },
     ];
     return items;
   }, [activeFeaturesCount, libraryConfig.fields.length, activeDisplayTweaksCount]);
@@ -108,12 +108,12 @@ export function Settings({
   const allSearchableItems: SearchResultItem[] = useMemo(() => {
     const items: SearchResultItem[] = [];
 
-    // 1. Features
+    // 1. Features / Creative Tools
     APP_FEATURES.forEach((f) => {
       items.push({
         id: `feat-${f.id}`,
         tab: "features",
-        tabLabel: "Features",
+        tabLabel: "Creative Tools",
         title: f.name,
         description: f.description,
         tags: [f.category, ...(f.badge ? [f.badge] : [])],
@@ -121,32 +121,41 @@ export function Settings({
       });
     });
 
-    // 2. Project
+    // 2. Project & Library
     items.push({
       id: "project-rename",
       tab: "project",
-      tabLabel: "Project & Maintenance",
-      title: "Rename Project Workspace",
-      description: "Change the active project title and refresh workspace headers.",
-      tags: ["rename", "name", "title", "workspace"],
+      tabLabel: "Project & Library",
+      title: "Rename Project",
+      description: "Change your project's display name and library title.",
+      tags: ["rename", "name", "title", "workspace", "project"],
       icon: Folder,
     });
     items.push({
       id: "project-thumbnails",
       tab: "project",
-      tabLabel: "Project & Maintenance",
-      title: "Regenerate Video Cover Thumbnails",
-      description: "Re-extract randomized preview frames for all video reference folders.",
-      tags: ["thumbnails", "covers", "previews", "extract"],
+      tabLabel: "Project & Library",
+      title: "Refresh Video Cover Images",
+      description: "Pick fresh preview frames for all video folders in your library.",
+      tags: ["thumbnails", "covers", "previews", "extract", "frames", "images"],
+      icon: Folder,
+    });
+    items.push({
+      id: "project-location",
+      tab: "project",
+      tabLabel: "Project & Library",
+      title: "Switch Library Folder Location",
+      description: "Change the root folder where your reference art and video files are stored.",
+      tags: ["folder", "storage", "directory", "switch", "location", "path", "root"],
       icon: Folder,
     });
 
-    // 3. Custom Categories
+    // 3. Tags & Custom Categories
     libraryConfig.fields.forEach((field) => {
       items.push({
         id: `field-${field.name}`,
         tab: "metadata",
-        tabLabel: "Custom Categories",
+        tabLabel: "Tags & Categories",
         title: `${field.name} (${field.type === "video" ? "For Videos" : field.type === "clip" ? "For Clips" : "For Folders"})`,
         description: `Options: ${field.values.join(", ")}`,
         tags: [field.type, field.group || "uncategorized", ...field.values],
@@ -156,68 +165,68 @@ export function Settings({
     items.push({
       id: "categories-refresh-tags",
       tab: "metadata",
-      tabLabel: "Custom Categories",
-      title: "Refresh All Tags & Categories",
-      description: "Cleans up outdated or unused tags and updates tags from your folder structure.",
-      tags: ["refresh", "clean", "reset", "rebuild"],
+      tabLabel: "Tags & Categories",
+      title: "Clean & Refresh Library Tags",
+      description: "Cleans up unused tags and syncs tags with your folder organization.",
+      tags: ["refresh", "clean", "reset", "rebuild", "tags", "categories"],
       icon: Sliders,
     });
 
-    // 4. Visual & Display
+    // 4. Appearance & Display
     items.push({
       id: "display-theme",
       tab: "display",
-      tabLabel: "Visual & Display",
-      title: "Visual Theme & Color Presets",
-      description: "Customize studio themes, accent colors, glass layers, and contrast.",
-      tags: ["theme", "color", "accent", "appearance", "dark"],
+      tabLabel: "Appearance & Display",
+      title: "Studio Color Themes & Appearance",
+      description: "Choose dark/light studio themes and accent color palettes.",
+      tags: ["theme", "color", "accent", "appearance", "dark", "palette"],
       icon: Eye,
     });
     items.push({
       id: "display-list-titles",
       tab: "display",
-      tabLabel: "Visual & Display",
-      title: "Show Titles in List View",
-      description: "Display folder title directly underneath thumbnail in the list view.",
-      tags: ["list", "titles", "labels"],
+      tabLabel: "Appearance & Display",
+      title: "Show Folder Names in List View",
+      description: "Show folder names directly below thumbnails in the compact list view.",
+      tags: ["list", "titles", "labels", "names"],
       icon: Eye,
     });
     items.push({
       id: "display-board-titles",
       tab: "display",
-      tabLabel: "Visual & Display",
-      title: "Show Titles in Board View",
-      description: "Display video folder titles in hover overlay cards on Board grids.",
-      tags: ["board", "kanban", "overlay"],
+      tabLabel: "Appearance & Display",
+      title: "Show Titles on Board Cards",
+      description: "Show reference titles when hovering over cards in Board and Moodboard views.",
+      tags: ["board", "kanban", "overlay", "titles", "cards"],
       icon: Eye,
     });
     items.push({
       id: "display-focus-blur",
       tab: "display",
-      tabLabel: "Visual & Display",
-      title: "Focus Mode (Thumbnail Blur)",
-      description: "Applies a soft privacy blur to media thumbnails across library grids.",
-      tags: ["focus", "blur", "privacy", "hide"],
+      tabLabel: "Appearance & Display",
+      title: "Focus Mode (Distraction-Free Blur)",
+      description: "Gently blurs reference thumbnails until you hover over them to help you focus.",
+      tags: ["focus", "blur", "privacy", "hide", "distraction"],
       icon: Eye,
     });
 
-    // 5. Media Wall
+    // 5. Media Wall & Playback
     items.push({
       id: "media-hover-delay",
       tab: "media-wall",
-      tabLabel: "Media Wall",
-      title: "Video Hover-Preview Delay",
-      description: "Controls hover delay before inline video streams start playing (Instant to 1.5s).",
-      tags: ["hover", "delay", "preview", "playback", "video"],
+      tabLabel: "Media Wall & Playback",
+      title: "Hover Video Playback Speed",
+      description: "Set how quickly video references start playing when your mouse hovers over them.",
+      tags: ["hover", "delay", "preview", "playback", "video", "speed"],
       icon: Play,
     });
     items.push({
       id: "media-rescan",
       tab: "media-wall",
-      tabLabel: "Media Wall",
-      title: "Rescan Media Library",
-      description: "Sync all newly added images, GIFs, and videos from your storage.",
-      tags: ["rescan", "sync", "refresh", "scan"],
+      tabLabel: "Media Wall & Playback",
+      title: "Rescan Library for New Files",
+      description: "Find newly added reference images, GIFs, and videos from your folders.",
+      tags: ["rescan", "sync", "refresh", "scan", "media", "new"],
       icon: Play,
     });
 
@@ -286,48 +295,48 @@ export function Settings({
   return (
     <div className="mx-auto w-full max-w-7xl space-y-8 px-4 sm:px-6 md:px-8 py-8 animate-[rv-fade-up_0.35s_ease-out_both]">
       {/* ── Ambient Lumina Hero Header ────────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-surface-1 p-6 md:p-8 shadow-2xl backdrop-blur-2xl">
-        <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gradient-to-br from-amber-500/20 via-purple-500/10 to-transparent blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-gradient-to-tr from-cyan-500/10 via-amber-500/10 to-transparent blur-3xl pointer-events-none" />
+      <div className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-1)] p-6 md:p-8 shadow-2xl backdrop-blur-2xl">
+        <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[var(--mesh-1)] blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-[var(--mesh-2)] blur-3xl pointer-events-none" />
 
         <div className="relative z-10 space-y-6">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.15)] text-amber-400 shrink-0">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-muted)] border border-[var(--accent-border)] shadow-sm text-[var(--accent)] shrink-0">
                 <SettingsIcon className="h-7 w-7" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-bold tracking-tight text-white">Settings & Preferences</h1>
+                  <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Settings & Preferences</h1>
                 </div>
                 <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-lg">
-                  Customize modular features, categories and tags, visual themes, media wall options, and privacy tools.
+                  Customize your creative tools, reference tags, studio themes, playback speed, and distraction-free mode.
                 </p>
               </div>
             </div>
 
             {/* Active Project Path Status Card */}
             {videoLibraryPath ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 backdrop-blur-md">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3.5 backdrop-blur-md">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
                   <Folder className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent)] font-bold">
                       Active Project
                     </span>
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
                   </div>
-                  <p className="font-mono text-xs text-white truncate max-w-[200px]" title={videoLibraryPath}>
+                  <p className="font-mono text-xs text-[var(--text-primary)] truncate max-w-[200px]" title={videoLibraryPath}>
                     {videoLibraryPath}
                   </p>
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-300">
-                <AlertCircle className="h-5 w-5 shrink-0" />
-                <span className="text-xs font-mono">No active project selected.</span>
+              <div className="flex items-center gap-3 rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-muted)] p-3.5 text-[var(--text-primary)]">
+                <AlertCircle className="h-5 w-5 shrink-0 text-[var(--accent)]" />
+                <span className="text-xs font-mono">No reference project selected.</span>
               </div>
             )}
           </div>
@@ -342,17 +351,17 @@ export function Settings({
               onClick={() => setActiveTab("features")}
               className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
                 currentTab === "features"
-                  ? "border-amber-400/50 bg-amber-400/10 shadow-sm"
-                  : "border-white/[0.06] bg-white/[0.02] hover:border-amber-500/30 hover:bg-white/[0.04]"
+                  ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)]"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-amber-300 transition-colors">
-                  Active Features
+                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)] transition-colors">
+                  Creative Tools
                 </span>
-                <ArrowUpRight size={12} className="text-white/30 group-hover:text-amber-400 transition-colors" />
+                <ArrowUpRight size={12} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] transition-colors" />
               </div>
-              <span className="font-mono text-xl font-bold text-white mt-1 block">
+              <span className="font-mono text-xl font-bold text-[var(--text-primary)] mt-1 block">
                 {activeFeaturesCount} Active
               </span>
             </motion.button>
@@ -365,15 +374,15 @@ export function Settings({
               onClick={() => setActiveTab("metadata")}
               className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
                 currentTab === "metadata"
-                  ? "border-amber-400/50 bg-amber-400/10 shadow-sm"
-                  : "border-white/[0.06] bg-white/[0.02] hover:border-amber-500/30 hover:bg-white/[0.04]"
+                  ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)]"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="block font-mono text-[10px] uppercase text-amber-400">Video Properties</span>
-                <ArrowUpRight size={12} className="text-white/30 group-hover:text-amber-400 transition-colors" />
+                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)] transition-colors">Video Tags</span>
+                <ArrowUpRight size={12} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] transition-colors" />
               </div>
-              <span className="font-mono text-xl font-bold text-amber-300 mt-1 block">
+              <span className="font-mono text-xl font-bold text-[var(--text-primary)] mt-1 block">
                 {videoCategoriesCount}
               </span>
             </motion.button>
@@ -386,15 +395,15 @@ export function Settings({
               onClick={() => setActiveTab("metadata")}
               className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
                 currentTab === "metadata"
-                  ? "border-purple-400/50 bg-purple-400/10 shadow-sm"
-                  : "border-white/[0.06] bg-white/[0.02] hover:border-purple-500/30 hover:bg-white/[0.04]"
+                  ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)]"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="block font-mono text-[10px] uppercase text-purple-400">Clip Properties</span>
-                <ArrowUpRight size={12} className="text-white/30 group-hover:text-purple-400 transition-colors" />
+                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)] transition-colors">Clip Tags</span>
+                <ArrowUpRight size={12} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] transition-colors" />
               </div>
-              <span className="font-mono text-xl font-bold text-purple-300 mt-1 block">
+              <span className="font-mono text-xl font-bold text-[var(--text-primary)] mt-1 block">
                 {clipCategoriesCount}
               </span>
             </motion.button>
@@ -407,15 +416,15 @@ export function Settings({
               onClick={() => setActiveTab("display")}
               className={`rounded-xl border p-3 text-left transition-all cursor-pointer group ${
                 currentTab === "display"
-                  ? "border-cyan-400/50 bg-cyan-400/10 shadow-sm"
-                  : "border-white/[0.06] bg-white/[0.02] hover:border-cyan-500/30 hover:bg-white/[0.04]"
+                  ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)]"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="block font-mono text-[10px] uppercase text-cyan-400">Display Options</span>
-                <ArrowUpRight size={12} className="text-white/30 group-hover:text-cyan-400 transition-colors" />
+                <span className="block font-mono text-[10px] uppercase text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)] transition-colors">Display & Theme</span>
+                <ArrowUpRight size={12} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] transition-colors" />
               </div>
-              <span className="font-mono text-xl font-bold text-cyan-300 mt-1 block">
+              <span className="font-mono text-xl font-bold text-[var(--text-primary)] mt-1 block">
                 {activeDisplayTweaksCount} / 3
               </span>
             </motion.button>
@@ -426,26 +435,26 @@ export function Settings({
       {/* ── Search & Filter Bar ───────────────────────────────────────────── */}
       <div className="relative">
         <div className="relative flex items-center">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-ghost)] pointer-events-none" />
           <Input
             ref={searchInputRef}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search all settings, toggles, categories & rules… (Press '/' to focus)"
-            className="pl-10 pr-20 py-2.5 text-xs bg-surface-1/90 border-white/[0.08] focus:border-amber-400 rounded-2xl shadow-sm font-medium backdrop-blur-md"
+            placeholder="Search settings, tools, tags, themes, and playback options… (Press '/' to focus)"
+            className="pl-10 pr-20 py-2.5 text-xs bg-[var(--surface-1)] border-[var(--border-default)] focus:border-[var(--accent)] rounded-2xl shadow-sm font-medium backdrop-blur-md text-[var(--text-primary)]"
           />
           {searchQuery ? (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-[var(--text-ghost)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
               title="Clear search (Esc)"
             >
               <X size={14} />
             </button>
           ) : (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 font-mono text-[10px] text-white/30 pointer-events-none">
-              <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10">/</kbd>
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 font-mono text-[10px] text-[var(--text-ghost)] pointer-events-none">
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">/</kbd>
             </div>
           )}
         </div>
@@ -456,17 +465,17 @@ export function Settings({
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl border border-white/15 bg-surface-1/95 p-3 shadow-2xl backdrop-blur-2xl max-h-80 overflow-y-auto space-y-1.5"
+            className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-1)] p-3 shadow-2xl backdrop-blur-2xl max-h-80 overflow-y-auto space-y-1.5"
           >
-            <div className="flex items-center justify-between px-2 pb-2 border-b border-white/10 text-[11px] font-mono text-white/50">
+            <div className="flex items-center justify-between px-2 pb-2 border-b border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-tertiary)]">
               <span>Matching Settings ({searchResults.length})</span>
-              <span>Click to jump directly</span>
+              <span>Click to jump to setting</span>
             </div>
 
             {searchResults.length === 0 ? (
-              <div className="py-6 text-center text-xs text-white/40 space-y-1">
+              <div className="py-6 text-center text-xs text-[var(--text-tertiary)] space-y-1">
                 <p>No matching settings found for "{searchQuery}".</p>
-                <p className="text-[11px]">Try searching for "theme", "tags", "hover", or "blur".</p>
+                <p className="text-[11px]">Try searching for "theme", "tags", "gesture", "preview", or "blur".</p>
               </div>
             ) : (
               searchResults.map((res) => {
@@ -476,18 +485,18 @@ export function Settings({
                     key={res.id}
                     type="button"
                     onClick={() => handleSelectSearchResult(res)}
-                    className="w-full text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.08] border border-transparent hover:border-white/10 transition-all flex items-center justify-between gap-3 group cursor-pointer"
+                    className="w-full text-left p-2.5 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-transparent hover:border-[var(--border-default)] transition-all flex items-center justify-between gap-3 group cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400 group-hover:scale-105 transition-transform shrink-0">
+                      <div className="p-2 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)] group-hover:scale-105 transition-transform shrink-0">
                         <Icon size={14} />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-white group-hover:text-amber-300 transition-colors truncate">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
                             {res.title}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-white/[0.06] text-white/50 border border-white/10">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-[var(--surface-3)] text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
                             {res.tabLabel}
                           </span>
                         </div>
@@ -496,7 +505,7 @@ export function Settings({
                         </p>
                       </div>
                     </div>
-                    <ArrowUpRight size={14} className="text-white/30 group-hover:text-amber-400 shrink-0 transition-colors" />
+                    <ArrowUpRight size={14} className="text-[var(--text-ghost)] group-hover:text-[var(--accent)] shrink-0 transition-colors" />
                   </button>
                 );
               })
@@ -506,7 +515,7 @@ export function Settings({
       </div>
 
       {/* ── Sticky Blurred Navigation Tab Bar ─────────────────────────────── */}
-      <div className="sticky top-3 z-30 flex items-center gap-1 rounded-2xl border border-white/[0.08] bg-surface-1/90 p-1.5 shadow-xl backdrop-blur-xl overflow-x-auto scrollbar-none">
+      <div className="sticky top-3 z-30 flex items-center gap-1 rounded-2xl border border-[var(--border-default)] bg-[var(--tab-bg)] p-1.5 shadow-xl backdrop-blur-xl overflow-x-auto scrollbar-none">
         {tabList.map((tab) => {
           const Icon = tab.icon;
           const isActive = currentTab === tab.id;
@@ -517,14 +526,14 @@ export function Settings({
               onClick={() => setActiveTab(tab.id)}
               className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-all shrink-0 cursor-pointer ${
                 isActive
-                  ? "text-[var(--accent-text)] font-semibold shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+                  ? "text-[var(--tab-active-text)] font-semibold shadow-xs"
+                  : "text-[var(--tab-inactive-text)] hover:text-[var(--tab-inactive-hover-text)] hover:bg-[var(--surface-3)]"
               }`}
             >
               {isActive && (
                 <motion.div
                   layoutId="activeSettingsTabPill"
-                  className="absolute inset-0 rounded-xl bg-[var(--accent)]"
+                  className="absolute inset-0 rounded-xl bg-[var(--tab-active-bg)] border border-[var(--accent-border)]"
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
                 />
               )}
@@ -532,8 +541,10 @@ export function Settings({
               <span className="relative z-10">{tab.label}</span>
               {tab.badge !== undefined && (
                 <span
-                  className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-mono ${
-                    isActive ? "bg-black/20 text-current" : "bg-[var(--surface-3)] text-[var(--text-tertiary)]"
+                  className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-mono border ${
+                    isActive
+                      ? "bg-[var(--surface-0)]/20 text-[var(--tab-active-text)] border-[var(--tab-active-text)]/30"
+                      : "bg-[var(--surface-3)] text-[var(--text-tertiary)] border-[var(--border-subtle)]"
                   }`}
                 >
                   {tab.badge}

@@ -11,6 +11,7 @@ import type {
 
 import { useLazyThumbnail, usePrefetchOnHover } from "../video-browser/Uselazythumbnail";
 import { useToast } from "../../components/ui";
+import { apiUrl } from "../../lib/api";
 import {
   Tag,
   Scissors,
@@ -198,9 +199,9 @@ function QuickLookModal({
 }: QuickLookModalProps) {
   const { showToast } = useToast();
   const navigate = useVaultNavigate();
-  const mediaUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+  const mediaUrl = apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
     entry.clip.mediaPath
-  )}`;
+  )}`);
   const title =
     typeof entry.video.metadata?.title === "string" && entry.video.metadata.title.trim()
       ? entry.video.metadata.title.trim()
@@ -304,10 +305,10 @@ function QuickLookModal({
                   onClose();
                   navigate({ view: "GESTURE_DRAWING", tag: allTags[0] });
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-xs font-semibold text-amber-300 hover:border-amber-400 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--gradient-accent-soft)] text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] transition cursor-pointer"
                 title="Practice in Gesture Studio with this tag"
               >
-                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                <Flame className="h-3.5 w-3.5 text-[var(--accent)]" />
                 <span>Practice Tag</span>
               </button>
             )}
@@ -494,17 +495,18 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
   onSelect(video: ScannedVideo): void;
   onQuickLook(entry: TaggedClip): void;
 }) {
-  const mediaUrl = `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
+  const mediaUrl = apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
     entry.clip.mediaPath
-  )}`;
-  const posterUrl =
+  )}`);
+  const posterUrl = apiUrl(
     video?.thumbnailPath && entry.source === "video"
       ? `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
           video.thumbnailPath
         )}`
       : `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(
           entry.clip.mediaPath
-        )}`;
+        )}`
+  );
   const { containerRef, poster } = useLazyThumbnail({ mediaUrl, posterUrl });
   const prefetchHandlers = usePrefetchOnHover(mediaUrl);
 
@@ -1416,10 +1418,10 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                   const firstTag = selectedVideoTags[0] || selectedClipTags[0];
                   navigate({ view: "GESTURE_DRAWING", tag: firstTag });
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:from-amber-500/30 hover:to-orange-500/30 hover:border-amber-400 active:scale-95 transition-all shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--gradient-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] active:scale-95 transition-all shadow-sm cursor-pointer"
                 title="Start Timed Gesture Drawing session with these filtered tags"
               >
-                <Flame className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
+                <Flame className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse" />
                 Practice Tags
               </button>
             ) : (
@@ -1429,7 +1431,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 title="Open Gesture Drawing Studio"
               >
-                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                <Flame className="h-3.5 w-3.5 text-[var(--accent)]" />
                 Practice
               </button>
             )}

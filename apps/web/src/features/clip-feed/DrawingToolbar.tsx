@@ -80,7 +80,7 @@ export function DrawingToolbar({
             aria-label="Pen Tool"
             className={`flex items-center justify-center h-8 w-8 rounded-full transition cursor-pointer ${
               tool === "pen"
-                ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-[0_0_12px_rgba(251,191,36,0.35)]"
+                ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-[var(--shadow-glow-sm)]"
                 : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
             }`}
           >
@@ -220,7 +220,7 @@ export function DrawingToolbar({
             aria-label={isVisible ? "Hide Sketch" : "Show Sketch"}
             className={`flex items-center justify-center h-8 w-8 rounded-full transition cursor-pointer ${
               !isVisible
-                ? "bg-amber-500/20 border border-amber-500/50 text-amber-300"
+                ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)]"
                 : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
             }`}
           >

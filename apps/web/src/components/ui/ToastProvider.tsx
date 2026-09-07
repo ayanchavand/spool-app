@@ -76,14 +76,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   : toast.type === "error"
                   ? "bg-[var(--surface-2)] border-[var(--accent-rose-border)] text-[var(--text-primary)]"
                   : toast.type === "warning"
-                  ? "bg-[var(--surface-2)] border-[var(--accent-amber-border)] text-[var(--text-primary)]"
+                  ? "bg-[var(--surface-2)] border-[var(--color-warning-border)] text-[var(--text-primary)]"
                   : "bg-[var(--surface-2)] border-[var(--accent-blue-border)] text-[var(--text-primary)]"
               }`}
             >
               <div className="mt-0.5 shrink-0">
                 {toast.type === "success" && <CheckCircle2 size={18} className="text-[var(--accent-mint)]" />}
                 {toast.type === "error" && <AlertCircle size={18} className="text-[var(--accent-rose)]" />}
-                {toast.type === "warning" && <AlertTriangle size={18} className="text-[var(--accent-amber)]" />}
+                {toast.type === "warning" && <AlertTriangle size={18} className="text-[var(--color-warning)]" />}
                 {toast.type === "info" && <Info size={18} className="text-[var(--accent-blue)]" />}
               </div>
 

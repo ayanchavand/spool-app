@@ -180,7 +180,7 @@ export function CanvasContextMenu({
                     onClose();
                   }}
                 >
-                  <Palette size={14} className="text-amber-400" /> Extract Palette (Ctrl+Alt+P)
+                  <Palette size={14} className="text-[var(--accent)]" /> Extract Palette (Ctrl+Alt+P)
                 </button>
               )}
 
@@ -213,7 +213,7 @@ export function CanvasContextMenu({
                         onClose();
                       }}
                     >
-                      <LayoutGrid size={14} className="text-amber-400" /> Auto-Pack Selected (Ctrl+P)
+                      <LayoutGrid size={14} className="text-[var(--accent)]" /> Auto-Pack Selected (Ctrl+P)
                     </button>
                   )}
 
@@ -578,7 +578,7 @@ export function CanvasContextMenu({
                     onClose();
                   }}
                 >
-                  <LayoutGrid size={14} className="text-amber-400" /> Auto-Pack All Items (Ctrl+P)
+                  <LayoutGrid size={14} className="text-[var(--accent)]" /> Auto-Pack All Items (Ctrl+P)
                 </button>
               )}
 
@@ -591,7 +591,7 @@ export function CanvasContextMenu({
                     onClose();
                   }}
                 >
-                  <Pipette size={14} className="text-amber-400" /> Color Eyedropper (I)
+                  <Pipette size={14} className="text-[var(--accent)]" /> Color Eyedropper (I)
                 </button>
               )}
 

@@ -1,17 +1,18 @@
 import type { FeedMediaType } from "./types";
+import { apiUrl } from "../../lib/api";
 
 /**
  * Builds the API streaming endpoint URL for a given media file in a vault project.
  */
 export function buildMediaUrl(rootPath: string, relativePath: string): string {
-  return `/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
+  return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`);
 }
 
 /**
  * Builds the API thumbnail endpoint URL for a given media file.
  */
 export function buildThumbnailUrl(rootPath: string, relativePath: string): string {
-  return `/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`;
+  return apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(relativePath)}`);
 }
 
 /**
@@ -147,36 +148,35 @@ export interface FolderBreadcrumb {
 
 /**
  * Extracts structured folder breadcrumb segments from a relative media path.
- * E.g.: "refvault_media/images/cyberpunk/props/weapons/gun.png"
+ * ONLY folders located inside the "refvault_media" folder are extracted.
+ * E.g.: "refvault_media/cyberpunk/props/weapons/gun.png"
  * -> [{ label: "cyberpunk", path: "cyberpunk" }, { label: "props", path: "cyberpunk/props" }, { label: "weapons", path: "cyberpunk/props/weapons" }]
+ * Files directly in refvault_media or outside refvault_media return []
  */
 export function extractFolderBreadcrumb(mediaPath: string): FolderBreadcrumb[] {
   if (!mediaPath) return [];
-  const normalized = mediaPath.replace(/\\/g, "/");
+  const normalized = mediaPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "");
   const lastSlash = normalized.lastIndexOf("/");
   if (lastSlash === -1) return [];
 
   const dir = normalized.substring(0, lastSlash);
-  let parts = dir.split("/").filter(Boolean);
-
-  // 1. Strip project media root containers
-  if (parts.length > 0 && parts[0]) {
-    const firstLower = parts[0].toLowerCase();
-    if (
-      firstLower === "refvault_media" ||
-      firstLower === "refvault_videos" ||
-      firstLower === "media"
-    ) {
-      parts = parts.slice(1);
-    }
-  }
+  const parts = dir.split("/").filter(Boolean);
 
   if (parts.length === 0) return [];
+
+  // Strictly check that the path is inside refvault_media
+  const firstLower = parts[0]!.toLowerCase();
+  if (firstLower !== "refvault_media") {
+    return [];
+  }
+
+  const subParts = parts.slice(1);
+  if (subParts.length === 0) return [];
 
   const breadcrumbs: FolderBreadcrumb[] = [];
   let currentPath = "";
 
-  for (const segment of parts) {
+  for (const segment of subParts) {
     if (!segment) continue;
     currentPath = currentPath ? `${currentPath}/${segment}` : segment;
     breadcrumbs.push({

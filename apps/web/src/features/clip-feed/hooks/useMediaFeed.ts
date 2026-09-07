@@ -1,16 +1,31 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { scanMedia, scanLibrary, getMediaFolders, getLibraryConfig, ApiError } from "../../../lib/api";
+import {
+  scanMedia,
+  scanLibrary,
+  getMediaFolders,
+  getLibraryConfig,
+  fetchProjectFavorites,
+  toggleProjectFavorite,
+  setProjectFavorites,
+  ApiError,
+} from "../../../lib/api";
 import type { FeedMediaItem, FeedMediaType, SortOption, GridDensity } from "../types";
 import type { LibraryConfig, MediaFolderNode } from "@reference-vault/shared";
-import { getInitialAspectRatio, shuffleArray, buildMediaUrl, buildThumbnailUrl, feedAspectRatioCache, extractFolderCategories } from "../utils";
+import {
+  getInitialAspectRatio,
+  shuffleArray,
+  buildMediaUrl,
+  buildThumbnailUrl,
+  feedAspectRatioCache,
+  extractFolderCategories,
+  splitFolderAndCustomTags,
+} from "../utils";
 
 function normalizeFolderPath(p: string): string {
   if (!p) return "";
   let clean = p.replace(/\\/g, "/").trim();
-  // Strip leading refvault_media/, refvault_videos/, media/
-  clean = clean.replace(/^[/\\]*(refvault_media|refvault_videos|media)[/\\]*/i, "");
-  // Strip leading images/, videos/, gifs/ if followed by subfolder
-  clean = clean.replace(/^(images|videos|gifs)[/\\]+/i, "");
+  // Strip leading refvault_media/
+  clean = clean.replace(/^[/\\]*(refvault_media)[/\\]*/i, "");
   // Strip trailing slashes
   clean = clean.replace(/\/+$/, "");
   return clean.toLowerCase();
@@ -162,25 +177,19 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   // AbortController ref for cancelling in-flight requests on project switch
   const abortRef = useRef<AbortController | null>(null);
 
-  // Favorites with localStorage persistence
-  const [favorites, setFavorites] = useState<Set<string>>(() => {
-    try {
-      const saved = localStorage.getItem("rv_clip_feed_favorites");
-      return saved ? new Set(JSON.parse(saved)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
+  // Favorites loaded from project disk (.vault/favorites.json)
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
 
   // Reset ALL filter/search state when project (rootPath) changes
   useEffect(() => {
-    console.log('[ClipFeed] rootPath changed, resetting filters:', rootPath);
+    console.log('[ClipFeed] rootPath changed, resetting filters and favorites:', rootPath);
     setFilterType('all');
     setOnlyFavorites(false);
     setSelectedTag(null);
     setSelectedAttributes({});
     setSearchQuery('');
     setDebouncedSearchQuery('');
+    setFavorites(new Set());
     setVisibleLimit(INITIAL_BATCH_SIZE);
     feedAspectRatioCache.clear();
   }, [rootPath]);
@@ -201,20 +210,55 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     } catch {}
   }, []);
 
-  const handleToggleFavorite = useCallback((id: string) => {
+  const handleToggleFavorite = useCallback((idOrPath: string) => {
+    if (!rootPath || !idOrPath) return;
+
+    // Find the item to determine canonical mediaPath and id
+    const item = items.find((i) => i.id === idOrPath || i.mediaPath === idOrPath);
+    const mediaPath = item ? item.mediaPath : idOrPath.replace(/^media-|^clip-/, "");
+    const itemId = item ? item.id : idOrPath;
+
+    let isNowFav = false;
     setFavorites((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
+      const isCurrentlyFav = next.has(mediaPath) || next.has(itemId) || next.has(`media-${mediaPath}`) || next.has(`clip-${mediaPath}`);
+      isNowFav = !isCurrentlyFav;
+
+      if (isNowFav) {
+        next.add(mediaPath);
+        next.add(itemId);
+        next.add(`media-${mediaPath}`);
+        next.add(`clip-${mediaPath}`);
       } else {
-        next.add(id);
+        next.delete(mediaPath);
+        next.delete(itemId);
+        next.delete(`media-${mediaPath}`);
+        next.delete(`clip-${mediaPath}`);
       }
-      try {
-        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
-      } catch {}
       return next;
     });
-  }, []);
+
+    // Background sync with server
+    toggleProjectFavorite(rootPath, mediaPath, isNowFav).catch((err) => {
+      console.error("[ClipFeed] Failed to toggle project favorite on server:", err);
+      // Revert optimistic update on server failure
+      setFavorites((prev) => {
+        const reverted = new Set(prev);
+        if (!isNowFav) {
+          reverted.add(mediaPath);
+          reverted.add(itemId);
+          reverted.add(`media-${mediaPath}`);
+          reverted.add(`clip-${mediaPath}`);
+        } else {
+          reverted.delete(mediaPath);
+          reverted.delete(itemId);
+          reverted.delete(`media-${mediaPath}`);
+          reverted.delete(`clip-${mediaPath}`);
+        }
+        return reverted;
+      });
+    });
+  }, [rootPath, items]);
 
   const loadFeedData = useCallback(async (force = false) => {
     // Abort any previous in-flight request
@@ -234,7 +278,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       let mediaFailed = false;
       let libraryFailed = false;
 
-      const [mediaRes, libraryRes, foldersRes, configRes] = await Promise.all([
+      const [mediaRes, libraryRes, foldersRes, configRes, favsRes] = await Promise.all([
         scanMedia(rootPath, { force, signal: controller.signal }).catch((err) => {
           if (err?.name === 'AbortError') throw err;
           console.warn('[ClipFeed] scanMedia failed:', err);
@@ -255,6 +299,11 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
           console.warn('[ClipFeed] getLibraryConfig failed:', err);
           return null;
         }),
+        fetchProjectFavorites(rootPath, { signal: controller.signal }).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          console.warn('[ClipFeed] fetchProjectFavorites failed:', err);
+          return null;
+        }),
       ]);
 
       // If this request was aborted, don't touch state
@@ -272,6 +321,33 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       if (configRes?.config) {
         setLibraryConfig(configRes.config);
       }
+
+      // Process persistent favorites
+      let projectFavList = favsRes?.favorites || [];
+      // One-time seamless migration if server has 0 favorites but legacy localStorage exists
+      try {
+        const legacyRaw = localStorage.getItem("rv_clip_feed_favorites");
+        if (projectFavList.length === 0 && legacyRaw) {
+          const parsed = JSON.parse(legacyRaw) as string[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const legacyPaths = parsed.map((p) => p.replace(/^media-|^clip-/, "")).filter(Boolean);
+            if (legacyPaths.length > 0) {
+              projectFavList = legacyPaths;
+              setProjectFavorites(rootPath, legacyPaths).catch(console.warn);
+            }
+          }
+          localStorage.removeItem("rv_clip_feed_favorites");
+        }
+      } catch {}
+
+      const favSet = new Set<string>();
+      projectFavList.forEach((fav) => {
+        const clean = fav.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+        favSet.add(clean);
+        favSet.add(`media-${clean}`);
+        favSet.add(`clip-${clean}`);
+      });
+      setFavorites(favSet);
 
       const folderAttrMap = new Map<string, Record<string, string | string[]>>();
       if (foldersRes?.folders) {
@@ -302,9 +378,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
           const initialAspect =
             item.aspectRatio || getInitialAspectRatio({ mediaPath: item.relativePath, mediaType: type });
 
-          const folderPath = item.relativePath.includes("/")
-            ? item.relativePath.slice(0, item.relativePath.lastIndexOf("/"))
-            : "";
+          const { folderPath, customTags } = splitFolderAndCustomTags(item.relativePath, item.tags || []);
           const resolvedAttrs = getItemAttributes(item.relativePath, folderAttrMap);
 
           mediaItems.push({
@@ -318,16 +392,14 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
             thumbnailUrl: buildThumbnailUrl(rootPath, item.relativePath),
             aspectRatio: initialAspect,
             sizeSpan: isBig ? "big" : "small",
-            tags: item.tags || [],
+            tags: customTags,
           });
         });
       }
 
       if (libraryRes?.videos) {
         libraryRes.videos.forEach((vid, vIdx) => {
-          const vidFolderPath = vid.relativePath.includes("/")
-            ? vid.relativePath.slice(0, vid.relativePath.lastIndexOf("/"))
-            : "";
+          const { folderPath: vidFolderPath } = splitFolderAndCustomTags(vid.relativePath);
           const vidFolderAttrs = getItemAttributes(
             vid.relativePath,
             folderAttrMap,
@@ -344,6 +416,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
               clipTags.push(...(vid.metadata.tags as string[]));
             }
 
+            const { folderPath: clipFolderPath, customTags: clipCustomTags } = splitFolderAndCustomTags(clip.mediaPath, clipTags);
             const initialClipAspect = getInitialAspectRatio({ mediaPath: clip.mediaPath, mediaType: "clip" });
             const clipAttrs = getItemAttributes(clip.mediaPath, folderAttrMap, vidFolderAttrs);
 
@@ -352,13 +425,13 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
               title: `${vid.relativePath.split("/").pop() || "Video"} • ${cleanTitle}`,
               mediaType: "clip",
               mediaPath: clip.mediaPath,
-              folderPath: vidFolderPath || undefined,
+              folderPath: clipFolderPath || vidFolderPath || undefined,
               attributes: clipAttrs,
               mediaUrl: buildMediaUrl(rootPath, clip.mediaPath),
               thumbnailUrl: buildThumbnailUrl(rootPath, clip.mediaPath),
               aspectRatio: initialClipAspect,
               sizeSpan: isBig ? "big" : "small",
-              tags: clipTags,
+              tags: clipCustomTags,
               videoRelPath: vid.relativePath,
             });
           });
@@ -417,7 +490,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
     const c = { all: items.length, video: 0, clip: 0, image: 0, gif: 0, favorites: 0, uncategorized: 0 };
     items.forEach((item) => {
       if (item.mediaType in c) c[item.mediaType as keyof typeof c]++;
-      if (favorites.has(item.id)) c.favorites++;
+      if (favorites.has(item.id) || favorites.has(item.mediaPath)) c.favorites++;
       const folders = extractFolderCategories(item.mediaPath);
       if (folders.length === 0) c.uncategorized++;
     });
@@ -427,7 +500,7 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
   // Filtered & sorted items
   const filteredItems = useMemo(() => {
     let result = items.filter((item) => {
-      if (onlyFavorites && !favorites.has(item.id)) return false;
+      if (onlyFavorites && !favorites.has(item.id) && !favorites.has(item.mediaPath)) return false;
       if (filterType !== "all" && item.mediaType !== filterType) return false;
       if (selectedTag) {
         const folders = extractFolderCategories(item.mediaPath);

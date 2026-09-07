@@ -625,7 +625,7 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
                       bottom: "2px",
                       right: "2px",
                       background: "var(--accent)",
-                      color: "#fff",
+                      color: "var(--accent-text)",
                       borderRadius: "50%",
                       width: "16px",
                       height: "16px",

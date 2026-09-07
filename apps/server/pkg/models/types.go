@@ -793,3 +793,58 @@ type SetFavoritesResponse struct {
 	RootPath  string   `json:"rootPath"`
 	Favorites []string `json:"favorites"`
 }
+
+// ─── Video Drawing & Frame Annotations Types ─────────────────────────────────
+
+type VideoDrawingPoint struct {
+	NX       float64 `json:"nx"`
+	NY       float64 `json:"ny"`
+	Pressure float64 `json:"pressure"`
+}
+
+type VideoDrawingStroke struct {
+	ID     string              `json:"id"`
+	Tool   string              `json:"tool"`
+	Color  string              `json:"color"`
+	Size   float64             `json:"size"`
+	Points []VideoDrawingPoint `json:"points"`
+}
+
+type VideoFrameAnnotation struct {
+	FrameIndex int                  `json:"frameIndex"`
+	Time       float64              `json:"time"`
+	Note       string               `json:"note,omitempty"`
+	Strokes    []VideoDrawingStroke `json:"strokes"`
+	UpdatedAt  string               `json:"updatedAt,omitempty"`
+}
+
+type VideoAnnotationsData struct {
+	MediaPath string                          `json:"mediaPath"`
+	Framerate *float64                        `json:"framerate,omitempty"`
+	Duration  *float64                        `json:"duration,omitempty"`
+	UpdatedAt string                          `json:"updatedAt"`
+	Frames    map[string]VideoFrameAnnotation `json:"frames"`
+}
+
+type GetVideoAnnotationsRequest struct {
+	RootPath  string `json:"rootPath"`
+	MediaPath string `json:"mediaPath"`
+}
+
+type GetVideoAnnotationsResponse struct {
+	RootPath    string                `json:"rootPath"`
+	MediaPath   string                `json:"mediaPath"`
+	Annotations *VideoAnnotationsData `json:"annotations"`
+}
+
+type SaveVideoAnnotationsRequest struct {
+	RootPath    string                `json:"rootPath"`
+	MediaPath   string                `json:"mediaPath"`
+	Annotations *VideoAnnotationsData `json:"annotations"`
+}
+
+type SaveVideoAnnotationsResponse struct {
+	Success   bool   `json:"success"`
+	MediaPath string `json:"mediaPath"`
+	UpdatedAt string `json:"updatedAt"`
+}

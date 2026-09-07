@@ -1,0 +1,141 @@
+package services
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"reference-vault/server/pkg/models"
+)
+
+var (
+	annotationsMu sync.RWMutex
+)
+
+// normalizeAnnotationMediaPath normalizes a media path for consistent cross-platform hashing and storage.
+func normalizeAnnotationMediaPath(p string) string {
+	cleaned := strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
+	cleaned = filepath.ToSlash(cleaned)
+	cleaned = strings.TrimPrefix(cleaned, "./")
+	return strings.Trim(cleaned, "/")
+}
+
+// GetAnnotationHash generates a safe deterministic hash filename for a media path.
+func GetAnnotationHash(mediaPath string) string {
+	norm := normalizeAnnotationMediaPath(mediaPath)
+	h := sha256.Sum256([]byte(norm))
+	hashStr := hex.EncodeToString(h[:])
+	baseName := SanitizeDirectoryName(filepath.Base(norm))
+	if baseName == "" {
+		baseName = "media"
+	}
+	if len(baseName) > 24 {
+		baseName = baseName[:24]
+	}
+	return baseName + "_" + hashStr[:16] + ".json"
+}
+
+// GetAnnotationsDir returns the directory where video frame annotations are saved (<rootPath>/.vault/annotations).
+func GetAnnotationsDir(rootPath string) (string, error) {
+	dir := filepath.Join(rootPath, ".vault", "annotations")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// GetAnnotationFilePath returns the full absolute path to the annotation JSON file for a given media file.
+func GetAnnotationFilePath(rootPath string, mediaPath string) (string, error) {
+	dir, err := GetAnnotationsDir(rootPath)
+	if err != nil {
+		return "", err
+	}
+	fileName := GetAnnotationHash(mediaPath)
+	return filepath.Join(dir, fileName), nil
+}
+
+// GetVideoAnnotations reads the frame annotations for the specified media file.
+// If no annotations exist yet, an empty initialized object is returned with no error.
+func GetVideoAnnotations(rootPath string, mediaPath string) (*models.VideoAnnotationsData, error) {
+	normPath := normalizeAnnotationMediaPath(mediaPath)
+	if normPath == "" {
+		return nil, errors.New("mediaPath must not be empty")
+	}
+
+	annotationsMu.RLock()
+	defer annotationsMu.RUnlock()
+
+	filePath, err := GetAnnotationFilePath(rootPath, normPath)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &models.VideoAnnotationsData{
+				MediaPath: normPath,
+				UpdatedAt: "",
+				Frames:    make(map[string]models.VideoFrameAnnotation),
+			}, nil
+		}
+		return nil, err
+	}
+
+	var parsed models.VideoAnnotationsData
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, err
+	}
+
+	if parsed.Frames == nil {
+		parsed.Frames = make(map[string]models.VideoFrameAnnotation)
+	}
+	if parsed.MediaPath == "" {
+		parsed.MediaPath = normPath
+	}
+
+	return &parsed, nil
+}
+
+// SaveVideoAnnotations writes the frame annotations to <rootPath>/.vault/annotations/<hash>.json atomically.
+func SaveVideoAnnotations(rootPath string, mediaPath string, data *models.VideoAnnotationsData) error {
+	normPath := normalizeAnnotationMediaPath(mediaPath)
+	if normPath == "" {
+		return errors.New("mediaPath must not be empty")
+	}
+	if data == nil {
+		return errors.New("annotation data must not be nil")
+	}
+
+	annotationsMu.Lock()
+	defer annotationsMu.Unlock()
+
+	filePath, err := GetAnnotationFilePath(rootPath, normPath)
+	if err != nil {
+		return err
+	}
+
+	data.MediaPath = normPath
+	data.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if data.Frames == nil {
+		data.Frames = make(map[string]models.VideoFrameAnnotation)
+	}
+
+	encoded, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	tmpPath := filePath + ".tmp"
+	if err := os.WriteFile(tmpPath, encoded, 0644); err != nil {
+		return err
+	}
+
+	return os.Rename(tmpPath, filePath)
+}

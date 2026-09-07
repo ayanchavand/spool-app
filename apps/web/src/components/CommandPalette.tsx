@@ -22,9 +22,10 @@ import {
   FolderOpen,
   ExternalLink,
   HardDrive,
+  Maximize,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
-import { isTauri, pickDirectory, revealInFileManager } from "../lib/desktop";
+import { isTauri, pickDirectory, revealInFileManager, toggleFullscreen } from "../lib/desktop";
 import { useSystemConfig, useUpdateSystemConfig } from "../lib/queries";
 import { useToast } from "./ui/ToastProvider";
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../lib/motionTokens";
@@ -184,6 +185,18 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       group: "Preferences",
       accentVar: "var(--accent)",
       action: () => { navigate({ view: "SETTINGS" }); onClose(); },
+    },
+    {
+      id: "action-fullscreen",
+      label: "Toggle Fullscreen Mode",
+      icon: Maximize,
+      shortcut: "⌘F",
+      group: "Workspace",
+      accentVar: "var(--accent-cyan)",
+      action: () => {
+        onClose();
+        toggleFullscreen();
+      },
     },
     ...(isDesktop
       ? [

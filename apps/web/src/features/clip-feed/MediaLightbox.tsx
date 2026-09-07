@@ -26,6 +26,7 @@ import {
   Minimize2,
   Folder,
   Pencil,
+  ScanLine,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
@@ -38,6 +39,7 @@ import { HudTooltip } from "../../components/ui/HudTooltip";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 import { useSendToBlender } from "../../lib/useSendToBlender";
 import { useFeature } from "../../lib/featuresContext";
+import { useVaultNavigate } from "../../lib/router";
 import { DrawingCanvas, type DrawingCanvasRef, type DrawingStroke } from "./DrawingCanvas";
 import { DrawingToolbar } from "./DrawingToolbar";
 
@@ -81,6 +83,7 @@ export function MediaLightbox({
   onOpenTagEditor,
 }: MediaLightboxProps) {
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
+  const navigate = useVaultNavigate();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -826,7 +829,7 @@ export function MediaLightbox({
             </button>
           </HudTooltip>
 
-          {/* Breakdown Drawing Overlay Tool */}
+          {/* Breakdown Drawing Overlay Tool for Images */}
           {isImage && (
             <HudTooltip label={isDrawMode ? "Exit Draw Mode (D)" : "Breakdown Sketch / Draw (D)"}>
               <button
@@ -840,6 +843,29 @@ export function MediaLightbox({
                 }`}
               >
                 <Pencil className="h-4 w-4" />
+              </button>
+            </HudTooltip>
+          )}
+
+          {/* Analyze Video Studio for Videos and Clips */}
+          {isVideoOrClip && (
+            <HudTooltip label="Analyze Video & Frame Breakdown">
+              <button
+                type="button"
+                onClick={() => {
+                  const curTime = videoRef.current?.currentTime || 0;
+                  onClose();
+                  navigate({
+                    view: "ANALYZE_VIDEO",
+                    mediaPath: item.mediaPath,
+                    initialTime: curTime,
+                    backView: "CLIP_FEED",
+                  });
+                }}
+                aria-label="Analyze Video"
+                className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
+              >
+                <ScanLine className="h-4 w-4" />
               </button>
             </HudTooltip>
           )}

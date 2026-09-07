@@ -141,6 +141,19 @@ fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+#[tauri::command]
+fn toggle_fullscreen(window: tauri::Window) -> Result<bool, String> {
+    let current = window.is_fullscreen().map_err(|e| e.to_string())?;
+    let new_val = !current;
+    window.set_fullscreen(new_val).map_err(|e| e.to_string())?;
+    Ok(new_val)
+}
+
+#[tauri::command]
+fn is_fullscreen(window: tauri::Window) -> Result<bool, String> {
+    window.is_fullscreen().map_err(|e| e.to_string())
+}
+
 pub fn run() {
     let server_child = start_backend_server();
     let server_process = Arc::new(Mutex::new(server_child));
@@ -158,7 +171,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             toggle_always_on_top,
             is_always_on_top,
-            get_app_version
+            get_app_version,
+            toggle_fullscreen,
+            is_fullscreen
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

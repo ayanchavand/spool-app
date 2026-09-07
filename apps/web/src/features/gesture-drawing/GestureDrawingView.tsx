@@ -538,6 +538,7 @@ export function GestureDrawingView({
         (e.target as HTMLElement)?.isContentEditable;
 
       if (isInput) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.code === "Space") {
         e.preventDefault();

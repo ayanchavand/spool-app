@@ -1,6 +1,7 @@
 package services
 
 import (
+	"os"
 	"testing"
 
 	"reference-vault/server/pkg/models"
@@ -165,8 +166,8 @@ func TestGenerateMasonryCanvasBoard(t *testing.T) {
 }
 
 func TestFullImportPipelineLive(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping live network test in short mode")
+	if testing.Short() || os.Getenv("PINTEREST_LIVE_TEST") == "" {
+		t.Skip("skipping live network test in offline/default mode (set PINTEREST_LIVE_TEST=1 to run)")
 	}
 	tmpDir := t.TempDir()
 

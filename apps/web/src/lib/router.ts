@@ -13,6 +13,7 @@ export type Route =
   | { view: "CANVAS"; boardId?: string }
   | { view: "GESTURE_DRAWING"; tag?: string; boardId?: string; mode?: string }
   | { view: "VIEW_VIDEO"; path: string }
+  | { view: "ANALYZE_VIDEO"; mediaPath: string; initialTime?: number; backView?: string }
   | { view: "IMPORT_VIDEO" }
   | { view: "STATS" }
   | { view: "SETTINGS" };
@@ -48,6 +49,17 @@ export function routeToPath(route: Route): string {
       return "/select-library";
     case "VIEW_VIDEO":
       return `/video?path=${encodeURIComponent(route.path)}`;
+    case "ANALYZE_VIDEO": {
+      const p = new URLSearchParams();
+      p.set("media", route.mediaPath);
+      if (typeof route.initialTime === "number" && !isNaN(route.initialTime)) {
+        p.set("time", route.initialTime.toString());
+      }
+      if (route.backView) {
+        p.set("back", route.backView);
+      }
+      return `/analyze?${p.toString()}`;
+    }
     case "BROWSE_LIBRARY":
     default:
       return "/";
@@ -103,6 +115,20 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
       const boardId = searchParams.get("board") || undefined;
       const mode = searchParams.get("mode") || undefined;
       return { view: "GESTURE_DRAWING", tag, boardId, mode };
+    }
+    if (path === "/analyze") {
+      const media = searchParams.get("media");
+      const timeStr = searchParams.get("time");
+      const backView = searchParams.get("back") || undefined;
+      if (media) {
+        const initialTime = timeStr ? parseFloat(timeStr) : 0;
+        return {
+          view: "ANALYZE_VIDEO",
+          mediaPath: media,
+          initialTime: isNaN(initialTime) ? 0 : initialTime,
+          backView,
+        };
+      }
     }
     if (path === "/import") return { view: "IMPORT_VIDEO" };
     if (path === "/stats") return { view: "STATS" };

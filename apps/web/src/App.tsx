@@ -79,10 +79,16 @@ const Onboarding = lazy(() =>
 const Stats = lazy(() =>
   import("./features/stats/Stats").then((m) => ({ default: m.Stats }))
 );
+const AnalyzeVideoView = lazy(() =>
+  import("./features/video-analyzer/AnalyzeVideoView").then((m) => ({
+    default: m.AnalyzeVideoView,
+  }))
+);
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ProjectSelector } from "./features/projects/ProjectSelector";
 import { ApiError } from "./lib/api";
+import { toggleFullscreen } from "./lib/desktop";
 import { useVaultRoute, useVaultNavigate } from "./lib/router";
 import {
   useProjects,
@@ -231,6 +237,18 @@ function AppContent() {
           activeEl.tagName === "TEXTAREA" ||
           activeEl.tagName === "SELECT" ||
           (activeEl as HTMLElement).isContentEditable);
+
+      // Global Fullscreen Shortcut (Ctrl+F / ⌘F or F11)
+      if (
+        e.key === "F11" ||
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey && !e.altKey)
+      ) {
+        if (!isInputFocused || e.key === "F11") {
+          e.preventDefault();
+          toggleFullscreen();
+        }
+        return;
+      }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         if (!isInputFocused || commandPaletteOpen) {
@@ -410,6 +428,15 @@ function AppContent() {
       ];
     }
 
+    if (activeRoute.view === "ANALYZE_VIDEO") {
+      const videoName = activeRoute.mediaPath.split("/").pop() || "Video";
+      return [
+        { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
+        { label: videoName, onClick: () => navigate({ view: "VIEW_VIDEO", path: activeRoute.mediaPath }) },
+        { label: "Analyzer Studio" },
+      ];
+    }
+
     if (activeRoute.view === "CANVAS") {
       return [
         { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
@@ -515,9 +542,9 @@ function AppContent() {
           style={{
             flex: 1,
             minWidth: 0,
-            overflowY: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? "hidden" : "auto",
+            overflowY: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" || activeRoute.view === "ANALYZE_VIDEO" ? "hidden" : "auto",
             overflowX: "hidden",
-            padding: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
+            padding: activeRoute.view === "CANVAS" || activeRoute.view === "GESTURE_DRAWING" || activeRoute.view === "ANALYZE_VIDEO" ? 0 : "var(--space-5) var(--space-6) var(--space-10)",
             background: "var(--surface-0)",
           }}
         >
@@ -630,6 +657,26 @@ function AppContent() {
                       }
                     }}
                     libraryConfig={libraryConfig}
+                  />
+                </div>
+              )}
+
+              {activeRoute.view === "ANALYZE_VIDEO" && activeRootPath && (
+                <div className="rv-view-enter" style={{ height: "100%", width: "100%", overflowY: "auto" }}>
+                  <AnalyzeVideoView
+                    rootPath={activeRootPath}
+                    mediaPath={activeRoute.mediaPath}
+                    initialTime={activeRoute.initialTime}
+                    backView={activeRoute.backView}
+                    onBack={() => {
+                      if (activeRoute.backView === "VIEW_VIDEO") {
+                        navigate({ view: "VIEW_VIDEO", path: activeRoute.mediaPath });
+                      } else if (activeRoute.backView === "CLIP_FEED") {
+                        navigate({ view: "CLIP_FEED" });
+                      } else {
+                        navigate({ view: "BROWSE_LIBRARY" });
+                      }
+                    }}
                   />
                 </div>
               )}

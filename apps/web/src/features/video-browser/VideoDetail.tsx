@@ -28,11 +28,13 @@ import {
   Star,
   Tag,
   User,
+  ScanLine,
 } from 'lucide-react';
 import { getVideoDetail, putVideoMetadata, regenerateThumbnails, apiUrl } from '../../lib/api';
 import { useToast } from '../../components/ui';
 import { BlenderIcon } from '../../components/ui/BlenderIcon';
 import { useSendToBlender } from '../../lib/useSendToBlender';
+import { useVaultNavigate } from '../../lib/router';
 
 interface VideoDetailProps {
   rootPath: string;
@@ -111,6 +113,7 @@ export function VideoDetail({
 
   const { showToast } = useToast();
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
+  const navigate = useVaultNavigate();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -309,6 +312,23 @@ export function VideoDetail({
                 <span>Play Main Video</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                navigate({
+                  view: 'ANALYZE_VIDEO',
+                  mediaPath: selectedMediaPath,
+                  initialTime: currentTime,
+                  backView: 'VIEW_VIDEO',
+                });
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-subtle)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] transition-all cursor-pointer shadow-sm"
+              title="Analyze video frame-by-frame and create animation sketches"
+            >
+              <ScanLine className="h-3.5 w-3.5" />
+              <span className="font-mono text-[11px] font-semibold">Analyze Video</span>
+            </button>
 
             <button
               type="button"

@@ -109,3 +109,84 @@ export async function getDesktopVersion(): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * Toggles fullscreen mode across Web and Desktop (Tauri).
+ * In Tauri desktop, it seamlessly toggles native window fullscreen.
+ * In Web browser mode, it uses the standard HTML5 Fullscreen API on the document.
+ */
+export async function toggleFullscreen(): Promise<boolean> {
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const newState = await invoke<boolean>('toggle_fullscreen');
+      return newState;
+    } catch (err) {
+      console.warn('[Desktop] Native toggle_fullscreen failed, attempting browser fallback:', err);
+    }
+  }
+
+  // HTML5 Fullscreen fallback (Web browser)
+  try {
+    if (typeof document === 'undefined') return false;
+
+    const doc = document as any;
+    const docEl = document.documentElement as any;
+    const fullscreenEl =
+      document.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      doc.mozFullScreenElement ||
+      doc.msFullscreenElement;
+
+    if (fullscreenEl) {
+      if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      } else if (doc.mozCancelFullScreen) {
+        await doc.mozCancelFullScreen();
+      } else if (doc.msExitFullscreen) {
+        await doc.msExitFullscreen();
+      }
+      return false;
+    } else {
+      if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen();
+      } else if (docEl.webkitRequestFullscreen) {
+        await docEl.webkitRequestFullscreen();
+      } else if (docEl.mozRequestFullScreen) {
+        await docEl.mozRequestFullScreen();
+      } else if (docEl.msRequestFullscreen) {
+        await docEl.msRequestFullscreen();
+      }
+      return true;
+    }
+  } catch (err) {
+    console.error('[Fullscreen] Failed to toggle fullscreen:', err);
+    return false;
+  }
+}
+
+/**
+ * Checks whether the app is currently in fullscreen mode.
+ */
+export async function getIsFullscreen(): Promise<boolean> {
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<boolean>('is_fullscreen');
+    } catch {
+      // fallback to DOM check
+    }
+  }
+
+  if (typeof document === 'undefined') return false;
+  const doc = document as any;
+  return !!(
+    document.fullscreenElement ||
+    doc.webkitFullscreenElement ||
+    doc.mozFullScreenElement ||
+    doc.msFullscreenElement
+  );
+}
+

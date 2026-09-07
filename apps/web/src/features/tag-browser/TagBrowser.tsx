@@ -9,7 +9,7 @@ import type {
   LibraryConfigField,
 } from "@reference-vault/shared";
 
-import { useLazyThumbnail, usePrefetchOnHover } from "../video-browser/Uselazythumbnail";
+import { useLazyThumbnail, usePrefetchOnHover } from "../../hooks/useLazyThumbnail";
 import { useToast } from "../../components/ui";
 import { apiUrl } from "../../lib/api";
 import {

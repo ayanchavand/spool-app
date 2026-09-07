@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Play } from 'lucide-react';
 import type { VideoDetail as VideoDetailType, LibraryConfig } from '@reference-vault/shared';
-import { useLazyThumbnail, usePrefetchOnHover } from '../Uselazythumbnail';
+import { useLazyThumbnail, usePrefetchOnHover } from '../../../hooks/useLazyThumbnail';
 import { apiUrl } from '../../../lib/api';
 
 interface ClipCardProps {

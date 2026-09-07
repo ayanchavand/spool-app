@@ -389,6 +389,9 @@ export function VideoPlayer({
       const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
       if (isTyping) return;
 
+      const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+      if (hasModifier) return;
+
       const keyLower = e.key.toLowerCase();
 
       if (e.key === ' ' || e.code === 'Space') {

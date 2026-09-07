@@ -1125,3 +1125,180 @@ func TestMediaFavoritesEndpoints(t *testing.T) {
 		t.Fatalf("Unexpected toggle OFF response: %+v", toggleResp)
 	}
 }
+
+func TestVideoAnnotationsRouteEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+	mediaPath := "refvault_media/test_anim.mp4"
+
+	// 1. GET initial annotations
+	getReq := httptest.NewRequest("GET", fmt.Sprintf("/api/media/annotations?rootPath=%s&mediaPath=%s", tempDir, mediaPath), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, getReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET /api/media/annotations, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var getResp models.GetVideoAnnotationsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("Failed to unmarshal annotations response: %v", err)
+	}
+	if getResp.Annotations == nil {
+		t.Fatalf("Expected non-nil annotations in getResp")
+	}
+
+	// 2. POST save annotations
+	saveReqBody, _ := json.Marshal(models.SaveVideoAnnotationsRequest{
+		RootPath:  tempDir,
+		MediaPath: mediaPath,
+		Annotations: &models.VideoAnnotationsData{
+			MediaPath: mediaPath,
+			Frames: map[string]models.VideoFrameAnnotation{
+				"1": {
+					FrameIndex: 1,
+					Time:       0.04,
+					Note:       "Keyframe 1",
+				},
+			},
+		},
+	})
+	saveReq := httptest.NewRequest("POST", "/api/media/annotations", bytes.NewBuffer(saveReqBody))
+	saveReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, saveReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/media/annotations, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 3. GET annotations again and verify persistence
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, getReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for 2nd GET /api/media/annotations, got %d", w.Code)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("Failed to unmarshal 2nd getResp: %v", err)
+	}
+	if len(getResp.Annotations.Frames) != 1 {
+		t.Fatalf("Expected 1 saved frame, got %d", len(getResp.Annotations.Frames))
+	}
+}
+
+func TestCanvasBoardRouteEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// 1. GET initial boards
+	getReq := httptest.NewRequest("GET", fmt.Sprintf("/api/boards?rootPath=%s", tempDir), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, getReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET /api/boards, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 2. POST save a board
+	boardID := "test-board-1"
+	relPath := "refvault_media/concept.png"
+	saveReqBody, _ := json.Marshal(models.SaveBoardRequest{
+		RootPath: tempDir,
+		Board: models.CanvasBoard{
+			ID:        boardID,
+			Name:      "Test Moodboard",
+			CreatedAt: "2026-01-01T00:00:00Z",
+			UpdatedAt: "2026-01-01T00:00:00Z",
+			Nodes: []models.CanvasNode{
+				{
+					ID:           "node-1",
+					Type:         "image",
+					RelativePath: &relPath,
+					X:            100,
+					Y:            200,
+					Width:        300,
+					Height:       400,
+					ZIndex:       1,
+				},
+			},
+		},
+	})
+	saveReq := httptest.NewRequest("POST", "/api/boards/save", bytes.NewBuffer(saveReqBody))
+	saveReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, saveReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/boards/save, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 3. GET board by ID
+	getByIDReq := httptest.NewRequest("GET", fmt.Sprintf("/api/boards/%s?rootPath=%s", boardID, tempDir), nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, getByIDReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET /api/boards/%s, got %d: %s", boardID, w.Code, w.Body.String())
+	}
+
+	var getBoardResp models.GetBoardResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &getBoardResp); err != nil {
+		t.Fatalf("Failed to parse board: %v", err)
+	}
+	if getBoardResp.Board.Name != "Test Moodboard" || len(getBoardResp.Board.Nodes) != 1 {
+		t.Fatalf("Unexpected board data: %+v", getBoardResp.Board)
+	}
+
+	// 4. POST delete board
+	delReqBody, _ := json.Marshal(models.DeleteBoardRequest{
+		RootPath: tempDir,
+		BoardID:  boardID,
+	})
+	delReq := httptest.NewRequest("POST", "/api/boards/delete", bytes.NewBuffer(delReqBody))
+	delReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, delReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/boards/delete, got %d", w.Code)
+	}
+}
+
+func TestProjectsRouteEndpoints(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// Set default root to tempDir
+	_ = services.SetLastLibraryRoot(tempDir)
+
+	// 1. GET /api/projects
+	getReq := httptest.NewRequest("GET", "/api/projects", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, getReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for GET /api/projects, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 2. POST /api/projects/create
+	createBody, _ := json.Marshal(models.CreateProjectRequest{
+		Name:        "Cyberpunk Study",
+		LibraryRoot: tempDir,
+	})
+	createReq := httptest.NewRequest("POST", "/api/projects/create", bytes.NewBuffer(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, createReq)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/projects/create, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var createResp models.CreateProjectResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("Failed to parse create response: %v", err)
+	}
+	if !createResp.Success || createResp.Project.Name != "Cyberpunk Study" {
+		t.Fatalf("Unexpected create project response: %+v", createResp)
+	}
+}
+
+

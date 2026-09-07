@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Search,
   Flame,
+  Maximize,
 } from "lucide-react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
@@ -19,6 +20,7 @@ import { ThemeSelector } from "../ui/ThemeSelector";
 import { SpoolIcon } from "../ui/SpoolIcon";
 import { motionPhysics } from "../../lib/motionTokens";
 import { formatShortcut, getModKey } from "../../lib/utils";
+import { toggleFullscreen } from "../../lib/desktop";
 
 export interface SidebarProps {
   activeRoute: Route;
@@ -367,12 +369,21 @@ export function Sidebar({
             type="button"
             className="rv-icon-btn rv-sidebar-collapsed-only"
             onClick={onOpenCommandPalette}
-            title="Command palette (⌘K)"
+            title={`Command palette (${getModKey()}K)`}
             aria-label="Command palette"
           >
             <Search size={14} />
           </button>
         )}
+        <button
+          type="button"
+          className="rv-icon-btn"
+          onClick={() => toggleFullscreen()}
+          title={`Toggle Fullscreen (${getModKey()}F)`}
+          aria-label="Toggle Fullscreen"
+        >
+          <Maximize size={14} />
+        </button>
         <ThemeSelector variant="toolbar" showLabel={isExpanded} />
         <span
           className="rv-sidebar-expanded-only"

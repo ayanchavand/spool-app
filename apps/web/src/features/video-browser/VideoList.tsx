@@ -21,7 +21,7 @@ import type {
 import {
   usePrefetchOnHover,
   useDynamicThumbnail,
-} from "./Uselazythumbnail";
+} from "../../hooks/useLazyThumbnail";
 const showTitleInBoardKey = "reference-vault.show-title-in-board";
 import { VirtualGrid } from "../../components/ui/VirtualGrid";
 import { EmptyState } from "../../components/ui/EmptyState";

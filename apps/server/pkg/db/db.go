@@ -3,9 +3,12 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -14,6 +17,46 @@ var (
 	dbCache = make(map[string]*sql.DB)
 	mu      sync.Mutex
 )
+
+// buildVaultDbDSN constructs a properly escaped file: URI DSN ensuring that
+// all connections in the pool inherit resilient SQLite PRAGMAs and immediate transaction locking.
+func buildVaultDbDSN(dbPath string) string {
+	cleanPath := filepath.ToSlash(filepath.Clean(dbPath))
+
+	// Split by '/' to escape each path segment individually so '/' separators are preserved.
+	parts := strings.Split(cleanPath, "/")
+	for i, part := range parts {
+		if i == 0 && strings.HasSuffix(part, ":") {
+			// Retain Windows volume designation e.g. "C:"
+			continue
+		}
+		parts[i] = url.PathEscape(part)
+	}
+	escapedPath := strings.Join(parts, "/")
+
+	var fileURI string
+	if strings.HasPrefix(escapedPath, "//") {
+		// UNC path on Windows: file://server/share/path
+		fileURI = "file:" + escapedPath
+	} else if strings.HasPrefix(escapedPath, "/") {
+		// Unix absolute path: file:///path
+		fileURI = "file://" + escapedPath
+	} else {
+		// Windows drive letter: file:///C:/path
+		fileURI = "file:///" + escapedPath
+	}
+
+	params := url.Values{}
+	params.Add("_pragma", "busy_timeout(30000)")
+	params.Add("_pragma", "journal_mode(WAL)")
+	params.Add("_pragma", "synchronous(NORMAL)")
+	params.Add("_pragma", "temp_store(MEMORY)")
+	params.Add("_pragma", "cache_size(-64000)")
+	params.Add("_pragma", "mmap_size(0)")
+	params.Add("_txlock", "immediate")
+
+	return fileURI + "?" + params.Encode()
+}
 
 // GetVaultDb returns a cached *sql.DB connection pool for the given library root.
 func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
@@ -31,22 +74,31 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 	}
 
 	dbPath := filepath.Join(vaultDir, "cache.db")
-	db, err := sql.Open("sqlite", dbPath)
+	dsn := buildVaultDbDSN(dbPath)
+
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite db at %s: %w", dbPath, err)
 	}
 
-	db.SetMaxOpenConns(10) // WAL mode supports concurrent readers
-	db.SetMaxIdleConns(5)
-
-	// Enable WAL mode, busy timeout & optimizations
-	if _, err := db.Exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to set sqlite pragmas: %w", err)
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("failed to initialize/ping sqlite db at %s: %w", dbPath, err)
 	}
-	db.Exec("PRAGMA cache_size = -64000") // 64MB cache
-	db.Exec("PRAGMA mmap_size = 268435456") // 256MB mmap
-	db.Exec("PRAGMA temp_store = memory")
+
+	// Fallback check: if WAL is unsupported by the underlying filesystem (e.g. exFAT/FAT32 without
+	// shared memory), fall back to TRUNCATE and pin pool to 1 connection to avoid rollback contention.
+	var journalMode string
+	if err := db.QueryRow("PRAGMA journal_mode;").Scan(&journalMode); err != nil || strings.ToUpper(journalMode) != "WAL" {
+		_, _ = db.Exec("PRAGMA journal_mode = TRUNCATE;")
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+	} else {
+		db.SetMaxOpenConns(10)
+		db.SetMaxIdleConns(5)
+	}
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 
 	// Schema setup
 	schema := `
@@ -116,5 +168,36 @@ func CloseVaultDb(libraryRootPath string) {
 	if database, ok := dbCache[cleanRoot]; ok {
 		_ = database.Close()
 		delete(dbCache, cleanRoot)
+	}
+}
+
+// CloseDbsForDriveRoot closes and evicts all cached database instances located on the given drive root or volume.
+func CloseDbsForDriveRoot(driveRoot string) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	cleanDrive := strings.ToLower(filepath.ToSlash(driveRoot))
+	cleanDrive = strings.TrimSuffix(cleanDrive, "/")
+	if !strings.HasSuffix(cleanDrive, "/") {
+		cleanDrive += "/"
+	}
+
+	for path, database := range dbCache {
+		pathLower := strings.ToLower(path)
+		if strings.HasPrefix(pathLower, cleanDrive) {
+			_ = database.Close()
+			delete(dbCache, path)
+		}
+	}
+}
+
+// CloseAllVaultDbs closes and clears all cached database pools, cleanly flushing WAL checkpoints.
+func CloseAllVaultDbs() {
+	mu.Lock()
+	defer mu.Unlock()
+
+	for k, database := range dbCache {
+		_ = database.Close()
+		delete(dbCache, k)
 	}
 }

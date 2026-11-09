@@ -185,11 +185,11 @@ export function Stats({ rootPath }: StatsProps) {
           variants={mediaCardVariants}
           whileHover={{ y: -2 }}
           transition={motionPhysics.snappy}
-          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent-violet)] transition-colors group cursor-default"
+          className="rv-card p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] flex flex-col justify-between hover:border-[var(--accent)] transition-colors group cursor-default"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-[var(--text-tertiary)] uppercase tracking-wider">Video Items</span>
-            <div className="p-2 rounded-lg bg-[var(--accent-violet-muted)] text-[var(--accent-violet)] group-hover:scale-110 transition-transform">
+            <div className="p-2 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)] group-hover:scale-110 transition-transform">
               <Film size={18} />
             </div>
           </div>
@@ -330,7 +330,7 @@ export function Stats({ rootPath }: StatsProps) {
         <div className="rv-card p-6 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
             <div className="flex items-center gap-2">
-              <Layers size={18} className="text-[var(--accent-violet)]" />
+              <Layers size={18} className="text-[var(--accent)]" />
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Storage by Category
               </h3>

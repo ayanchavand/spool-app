@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ReferenceVault",
-  "version": "0.2.0",
-  "identifier": "com.referencevault.app",
+  "productName": "SPOOL",
+  "mainBinaryName": "SPOOL",
+  "version": "1.8.1",
+  "identifier": "com.referencevault.desktop",
   "build": {
     "beforeDevCommand": "npm run dev --workspace=@reference-vault/web",
     "devUrl": "http://localhost:5173",
@@ -13,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Reference Vault",
+        "title": "SPOOL",
         "width": 1280,
         "height": 850,
         "minWidth": 800,
@@ -46,7 +47,9 @@
         "language": "en-US"
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "hooks/installer-hooks.nsh",
+        "displayLanguageSelector": false
       }
     }
   },

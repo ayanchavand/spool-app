@@ -9,10 +9,12 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
 	"math/rand"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -161,6 +163,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	cmd := exec.CommandContext(
 		ctx,
 		GetFFmpegPath(),
+		"-nostdin",
 		"-y",
 		"-ss", targetSeek,
 		"-i", videoPath,
@@ -168,6 +171,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 		"-vframes", "1",
 		outputPath,
 	)
+	cmd.Stdin = strings.NewReader("")
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -180,6 +184,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	cmdFallback := exec.CommandContext(
 		ctx,
 		GetFFmpegPath(),
+		"-nostdin",
 		"-y",
 		"-ss", "00:00:01",
 		"-i", videoPath,
@@ -187,6 +192,7 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 		"-vframes", "1",
 		outputPath,
 	)
+	cmdFallback.Stdin = strings.NewReader("")
 	var stderrFallback bytes.Buffer
 	cmdFallback.Stderr = &stderrFallback
 
@@ -200,13 +206,39 @@ func GenerateThumbnail(videoPath, outputPath string) error {
 	return nil
 }
 
+// copyFileSequentially streams data with a 1MB buffer to prevent mechanical disk seek stalls.
+func copyFileSequentially(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+
+	buf := make([]byte, 1024*1024)
+	if _, err := io.CopyBuffer(out, in, buf); err != nil {
+		return err
+	}
+
+	return out.Sync()
+}
+
 // CaptureFrame extracts a frame from a video/media file at a specific timestamp using optimized two-stage seeking.
 func CaptureFrame(videoPath string, timestamp float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var args []string
-	args = append(args, "-y")
+	args = append(args, "-nostdin", "-y")
 	if timestamp > 10 {
 		fastSeekInt := int(math.Floor(timestamp - 10))
 		slowSeekVal := timestamp - float64(fastSeekInt)
@@ -219,6 +251,7 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	args = append(args, "-vframes", "1", "-q:v", "2", outputPath)
 
 	cmd := exec.CommandContext(ctx, GetFFmpegPath(), args...)
+	cmd.Stdin = strings.NewReader("")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
@@ -232,7 +265,8 @@ func CaptureFrame(videoPath string, timestamp float64, outputPath string) error 
 	return nil
 }
 
-// ChopVideoSegment slices a segment from a main video file into a clip file with frame-accurate precision.
+// ChopVideoSegment slices a segment from a main video file into a clip file.
+// Attempts ultrafast stream-copy first, with local temp-file staging fallback to prevent mechanical HDD head thrashing.
 func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -242,8 +276,44 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		duration = 0.001
 	}
 
-	// Frame-accurate extraction with ultrafast high-quality encoding (exact to the millisecond/frame)
-	args := []string{
+	_ = os.MkdirAll(filepath.Dir(outputPath), 0755)
+
+	// 1. Attempt ultrafast lossless stream copy (-c copy)
+	copyArgs := []string{
+		"-nostdin",
+		"-y",
+		"-ss", fmt.Sprintf("%.3f", start),
+		"-i", mainVideoPath,
+		"-t", fmt.Sprintf("%.3f", duration),
+		"-c", "copy",
+		"-avoid_negative_ts", "make_zero",
+		outputPath,
+	}
+
+	cmdCopy := exec.CommandContext(ctx, GetFFmpegPath(), copyArgs...)
+	cmdCopy.Stdin = strings.NewReader("")
+	var stderrCopy bytes.Buffer
+	cmdCopy.Stderr = &stderrCopy
+
+	if err := cmdCopy.Run(); err == nil {
+		if fi, errStat := os.Stat(outputPath); errStat == nil && fi.Size() > 1024 {
+			return nil
+		}
+	}
+
+	// 2. Fallback: Transcode via local OS temp file to avoid external HDD head thrashing
+	tempFile, err := os.CreateTemp("", "rv-clip-*.mp4")
+	var stagedOutput string
+	if err == nil {
+		stagedOutput = tempFile.Name()
+		_ = tempFile.Close()
+		defer os.Remove(stagedOutput)
+	} else {
+		stagedOutput = outputPath
+	}
+
+	transcodeArgs := []string{
+		"-nostdin",
 		"-y",
 		"-ss", fmt.Sprintf("%.3f", start),
 		"-i", mainVideoPath,
@@ -254,18 +324,26 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		"-c:a", "aac",
 		"-avoid_negative_ts", "make_zero",
 		"-movflags", "+faststart",
-		outputPath,
+		stagedOutput,
 	}
 
-	cmd := exec.CommandContext(ctx, GetFFmpegPath(), args...)
+	cmdTranscode := exec.CommandContext(ctx, GetFFmpegPath(), transcodeArgs...)
+	cmdTranscode.Stdin = strings.NewReader("")
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	cmdTranscode.Stderr = &stderr
 
-	if err := cmd.Run(); err != nil {
+	if err := cmdTranscode.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return fmt.Errorf("ffmpeg clip chopping timed out after 120s")
 		}
 		return fmt.Errorf("ffmpeg clip chopping failed: %w (stderr: %s)", err, stderr.String())
+	}
+
+	// If encoded to local temp file, copy sequentially to target outputPath
+	if stagedOutput != outputPath {
+		if err := copyFileSequentially(stagedOutput, outputPath); err != nil {
+			return fmt.Errorf("failed copying clip to target drive: %w", err)
+		}
 	}
 
 	return nil

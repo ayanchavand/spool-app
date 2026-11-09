@@ -12,6 +12,7 @@ import {
   FileText,
   Upload,
   ChevronDown,
+  ChevronUp,
   Check,
   Folder,
   Timer,
@@ -22,6 +23,7 @@ import {
   SunMedium,
   Eclipse,
   Lock,
+  Unlock,
   Bold,
   Italic,
   Eye,
@@ -33,7 +35,20 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
   Palette,
+  Copy,
+  X,
+  Layers,
+  Sliders,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  Hand,
 } from "lucide-react";
 import type {
   CanvasBoard,
@@ -176,6 +191,10 @@ export function PureRefCanvas({
   // Reference Media Wall Drawer Open State
   const [mediaWallOpen, setMediaWallOpen] = useState<boolean>(false);
 
+  // Bottom Contextual Bar Upward Flyout State
+  const [activeBottomPopover, setActiveBottomPopover] = useState<"align" | "tone" | null>(null);
+  const bottomBarRef = useRef<HTMLDivElement>(null);
+
   // Keyboard Shortcuts Cheatsheet Modal
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState<boolean>(false);
 
@@ -250,6 +269,19 @@ export function PureRefCanvas({
     initialVx: 0,
     initialVy: 0,
   });
+
+  // Canvas Tool Mode: "select" for marquee selection, "pan" for direct pen/touch canvas drag
+  const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
+  // Multi-Touch tracking for two-finger pinch-zoom and pan
+  const activePointersRef = useRef<Map<number, { clientX: number; clientY: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    zoom: number;
+    midX: number;
+    midY: number;
+    initialVx: number;
+    initialVy: number;
+  } | null>(null);
   // High-Efficiency Autosave Management & Dirty State Tracking
   const pendingBoardToSaveRef = useRef<CanvasBoard | null>(null);
   const lastSavedHashRef = useRef<string>("");
@@ -1400,10 +1432,20 @@ export function PureRefCanvas({
         } else if ((e.key === "i" || e.key === "I") && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           handleToggleEyedropper();
+        } else if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          setCanvasTool((prev) => {
+            const next = prev === "pan" ? "select" : "pan";
+            onToast?.(next === "pan" ? "Hand / Pan Tool: Drag canvas to pan (H)" : "Marquee Select Tool (H)", "info");
+            return next;
+          });
         } else if (e.key === "Escape") {
           if (shortcutsModalOpen) {
             e.preventDefault();
             setShortcutsModalOpen(false);
+          } else if (activeBottomPopover) {
+            e.preventDefault();
+            setActiveBottomPopover(null);
           } else if (isEyedropperActiveRef.current) {
             e.preventDefault();
             setIsEyedropperActive(false);
@@ -1411,6 +1453,9 @@ export function PureRefCanvas({
           } else if (croppingNodeId) {
             e.preventDefault();
             setCroppingNodeId(null);
+          } else if (selectedNodeIds.length > 0) {
+            e.preventDefault();
+            setSelectedNodeIds([]);
           }
         } else if (e.key === "Delete" || e.key === "Backspace") {
           if (selectedNodeIds.length > 0) {
@@ -1506,6 +1551,7 @@ export function PureRefCanvas({
     currentBoard?.nodes,
     croppingNodeId,
     shortcutsModalOpen,
+    activeBottomPopover,
     handleUndo,
     handleRedo,
     handleDuplicateSelected,
@@ -1529,12 +1575,53 @@ export function PureRefCanvas({
     onToast,
   ]);
 
+  // Dismiss bottom bar upward popover on selection change or outside pointerdown
+  useEffect(() => {
+    setActiveBottomPopover(null);
+  }, [selectedNodeIds.length, croppingNodeId]);
+
+  useEffect(() => {
+    if (!activeBottomPopover) return;
+    function handleOutsidePointerDown(e: PointerEvent) {
+      if (bottomBarRef.current && !bottomBarRef.current.contains(e.target as Node)) {
+        setActiveBottomPopover(null);
+      }
+    }
+    window.addEventListener("pointerdown", handleOutsidePointerDown);
+    return () => window.removeEventListener("pointerdown", handleOutsidePointerDown);
+  }, [activeBottomPopover]);
+
   const hasMovedRef = useRef<boolean>(false);
 
   // Handle Canvas Pointer Down (Pan vs Marquee Selection vs Multi-Selection Drag vs Eyedropper)
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     stopViewportAnimation();
     stopLayoutAnimation();
+
+    // Register active pointer for multi-touch gesture detection
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    // Multi-touch pinch-to-zoom & pan initialization
+    if (activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (!p0 || !p1) return;
+      const dist = Math.hypot(p0.clientX - p1.clientX, p0.clientY - p1.clientY);
+      const midX = (p0.clientX + p1.clientX) / 2;
+      const midY = (p0.clientY + p1.clientY) / 2;
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        zoom: viewportRef.current.zoom,
+        midX,
+        midY,
+        initialVx: viewportRef.current.x,
+        initialVy: viewportRef.current.y,
+      };
+      setIsSelecting(false);
+      isPanningRef.current = false;
+      return;
+    }
 
     // Eyedropper Mode Sampling
     if (isEyedropperActiveRef.current) {
@@ -1589,8 +1676,9 @@ export function PureRefCanvas({
         worldPos.y <= selMaxY;
     }
 
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && isSpacePressed)) {
-      // Pan Mode (Right-Click, Middle-Click, or Spacebar + Left-Click)
+    const isPanMode = e.button === 1 || e.button === 2 || (e.button === 0 && (isSpacePressed || canvasTool === "pan"));
+    if (isPanMode && !isNodeClick && !isGroupClick) {
+      // Pan Mode (Right-Click, Middle-Click, Spacebar + Left-Click, or Pan Tool)
       e.preventDefault();
       if (e.button === 1) {
         isMiddleMouseDownRef.current = true;
@@ -1603,7 +1691,9 @@ export function PureRefCanvas({
         initialVx: viewportRef.current.x,
         initialVy: viewportRef.current.y,
       };
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {}
     } else if (e.button === 0 && (isNodeClick || isGroupClick || (isInsideSelectionBox && selectedNodes.length > 0))) {
       // Dragging elements within active multi-selection
       if (selectedNodes[0] && !isNodeClick) {
@@ -1618,12 +1708,47 @@ export function PureRefCanvas({
       if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
         setSelectedNodeIds([]);
       }
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {}
     }
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent) => {
     mouseCanvasPosRef.current = { clientX: e.clientX, clientY: e.clientY };
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    // Multi-touch two-finger pinch-zoom and pan
+    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (!p0 || !p1) return;
+      const currentDist = Math.hypot(p0.clientX - p1.clientX, p0.clientY - p1.clientY);
+      const currentMidX = (p0.clientX + p1.clientX) / 2;
+      const currentMidY = (p0.clientY + p1.clientY) / 2;
+
+      const scale = currentDist / pinchStartRef.current.dist;
+      const newZoom = Math.min(Math.max(0.15, pinchStartRef.current.zoom * scale), 4.0);
+
+      const panDx = currentMidX - pinchStartRef.current.midX;
+      const panDy = currentMidY - pinchStartRef.current.midY;
+
+      const rect = canvasRef.current?.getBoundingClientRect() || { left: 0, top: 0 };
+      const anchorX = pinchStartRef.current.midX - rect.left;
+      const anchorY = pinchStartRef.current.midY - rect.top;
+
+      const newVx = anchorX - (anchorX - pinchStartRef.current.initialVx) * (newZoom / pinchStartRef.current.zoom) + panDx;
+      const newVy = anchorY - (anchorY - pinchStartRef.current.initialVy) * (newZoom / pinchStartRef.current.zoom) + panDy;
+
+      setViewport({
+        x: Math.round(newVx),
+        y: Math.round(newVy),
+        zoom: newZoom,
+      });
+      return;
+    }
+
     if (isEyedropperActiveRef.current) {
       setEyedropperMousePos({ x: e.clientX, y: e.clientY });
       const target = document.elementFromPoint(e.clientX, e.clientY);
@@ -1674,6 +1799,12 @@ export function PureRefCanvas({
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2 && pinchStartRef.current) {
+      pinchStartRef.current = null;
+      commitViewport(viewportRef.current);
+    }
+
     if (e.button === 1) {
       isMiddleMouseDownRef.current = false;
       lastMiddleClickTimeRef.current = Date.now();
@@ -2187,17 +2318,31 @@ export function PureRefCanvas({
     );
   };
 
-  const handleBringToFront = (nodeId: string) => {
-    const maxZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
-    updateNodes((prev) =>
-      prev.map((n) => (n.id === nodeId ? { ...n, zIndex: maxZ } : n))
+  const handleBringToFront = (nodeId?: string) => {
+    const ids =
+      nodeId && (!selectedNodeIds.includes(nodeId) || selectedNodeIds.length === 1)
+        ? [nodeId]
+        : selectedNodeIds;
+    if (ids.length === 0) return;
+    let nextZ = Math.max(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) + 1;
+    updateNodes(
+      (prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, zIndex: nextZ++ } : n)),
+      "Bring to Front"
     );
   };
 
-  const handleSendToBack = (nodeId: string) => {
-    const minZ = Math.min(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) - 1;
-    updateNodes((prev) =>
-      prev.map((n) => (n.id === nodeId ? { ...n, zIndex: minZ } : n))
+  const handleSendToBack = (nodeId?: string) => {
+    const ids =
+      nodeId && (!selectedNodeIds.includes(nodeId) || selectedNodeIds.length === 1)
+        ? [nodeId]
+        : selectedNodeIds;
+    if (ids.length === 0) return;
+    let nextZ = Math.min(0, ...(currentBoard?.nodes.map((n) => n.zIndex) || [0])) - ids.length;
+    updateNodes(
+      (prev) =>
+        prev.map((n) => (ids.includes(n.id) ? { ...n, zIndex: nextZ++ } : n)),
+      "Send to Back"
     );
   };
 
@@ -2300,8 +2445,27 @@ export function PureRefCanvas({
   const isSingle = selectedNodes.length === 1;
   const singleNode = isSingle ? selectedNodes[0] : null;
   const isAnyCropping = Boolean(croppingNodeId && selectedNodeIds.includes(croppingNodeId));
+  const croppingNode = isAnyCropping
+    ? selectedNodes.find((n) => n.id === croppingNodeId) || singleNode
+    : null;
   const hasTextSelected = selectedNodes.some((n) => n.type === "text");
+  const hasGroupSelected = selectedNodes.some((n) => Boolean(n.groupId));
   const allLocked = selectedNodes.length > 0 && selectedNodes.every((n) => n.locked);
+  const avgOpacity =
+    selectedNodes.length > 0
+      ? Math.round(
+          (selectedNodes.reduce((acc, n) => acc + (n.opacity ?? 1), 0) /
+            selectedNodes.length) *
+            100
+        )
+      : 100;
+  const hasToneAdjustments = selectedNodes.some(
+    (n) =>
+      Boolean(n.grayscale) ||
+      Boolean(n.invert) ||
+      Boolean(n.contrast && n.contrast !== 100) ||
+      Boolean(n.opacity !== undefined && n.opacity < 1)
+  );
   const hasActiveAdjustments = selectedNodes.some(
     (n) =>
       Boolean(n.flipH) ||
@@ -2313,6 +2477,12 @@ export function PureRefCanvas({
       Boolean(n.contrast && n.contrast !== 100) ||
       Boolean(n.opacity !== undefined && n.opacity < 1)
   );
+  const totalMediaWallCount =
+    mediaItems.length +
+    videos.reduce(
+      (acc, v) => acc + (v.mainVideoPath ? 1 : 0) + (v.clips?.length || 0),
+      0
+    );
 
   return (
     <div className={`rv-canvas-view-root ${isZenMode ? "rv-zen-active" : ""}`}>
@@ -2396,7 +2566,7 @@ export function PureRefCanvas({
       <div
         ref={canvasRef}
         className={`rv-canvas-viewport rv-canvas-theme-${canvasTheme} ${
-          isSpacePressed ? "rv-canvas-cursor-grab" : ""
+          isSpacePressed || canvasTool === "pan" ? "rv-canvas-cursor-grab" : ""
         } ${isEyedropperActive ? "rv-canvas-eyedropper-cursor" : ""}`}
         style={{
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
@@ -2405,6 +2575,7 @@ export function PureRefCanvas({
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
         onAuxClick={(e) => {
           if (e.button === 1) e.preventDefault();
         }}
@@ -2428,9 +2599,9 @@ export function PureRefCanvas({
           <div className="rv-canvas-origin-marker">
             <div className="rv-origin-axis-x" />
             <div className="rv-origin-axis-y" />
-            <div className="rv-origin-badge">
-              <span className="rv-origin-dot" />
-              <span>Canvas Center</span>
+            <div className="rv-origin-badge rounded-none font-mono">
+              <span className="rv-origin-dot rounded-none" />
+              <span>Canvas Center (0, 0)</span>
             </div>
           </div>
 
@@ -2450,8 +2621,8 @@ export function PureRefCanvas({
                     zIndex: 9998,
                   }}
                 >
-                  <div className="rv-snap-guide-dot top" />
-                  <div className="rv-snap-guide-dot bottom" />
+                  <div className="rv-snap-guide-dot top rounded-none" />
+                  <div className="rv-snap-guide-dot bottom rounded-none" />
                 </div>
               );
             } else {
@@ -2468,8 +2639,8 @@ export function PureRefCanvas({
                     zIndex: 9998,
                   }}
                 >
-                  <div className="rv-snap-guide-dot left" />
-                  <div className="rv-snap-guide-dot right" />
+                  <div className="rv-snap-guide-dot left rounded-none" />
+                  <div className="rv-snap-guide-dot right rounded-none" />
                 </div>
               );
             }
@@ -2490,7 +2661,7 @@ export function PureRefCanvas({
             return (
               <div
                 key={group.id}
-                className="rv-canvas-group-container"
+                className="rv-canvas-group-container rounded-none"
                 style={{
                   position: "absolute",
                   left: `${minX}px`,
@@ -2501,7 +2672,7 @@ export function PureRefCanvas({
                 }}
               >
                 <div
-                  className="rv-canvas-group-header"
+                  className="rv-canvas-group-header rounded-none"
                   onPointerDown={(e) => {
                     if (e.button === 0) {
                       e.stopPropagation();
@@ -2519,9 +2690,9 @@ export function PureRefCanvas({
                     value={group.title}
                     onChange={(e) => handleRenameGroup(group.id, e.target.value)}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="rv-group-title-input"
+                    className="rv-group-title-input rounded-none font-mono"
                   />
-                  <span className="rv-group-count">{groupNodes.length} items</span>
+                  <span className="rv-group-count rounded-none font-mono">{groupNodes.length} items</span>
                 </div>
               </div>
             );
@@ -2557,7 +2728,7 @@ export function PureRefCanvas({
           {/* Marquee Selection Box Overlay */}
           {isSelecting && (
             <div
-              className="rv-canvas-marquee-box"
+              className="rv-canvas-marquee-box rounded-none"
               style={{
                 position: "absolute",
                 left: `${Math.min(selectionStart.x, selectionCurrent.x)}px`,
@@ -2574,7 +2745,7 @@ export function PureRefCanvas({
         <AnimatePresence>
           {(!currentBoard || currentBoard.nodes.length === 0) && (
             <motion.div
-              className="rv-canvas-empty-overlay"
+              className="rv-canvas-empty-overlay rounded-none"
               initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
               animate={{ opacity: 1, scale: 1, x: "-50%", y: "-50%" }}
               exit={{ opacity: 0, scale: 0.92, x: "-50%", y: "-50%" }}
@@ -2595,7 +2766,7 @@ export function PureRefCanvas({
         {/* Eyedropper Live Tooltip HUD */}
         {isEyedropperActive && (
           <div
-            className="rv-eyedropper-hud"
+            className="rv-eyedropper-hud rounded-none"
             style={{
               position: "fixed",
               left: `${eyedropperMousePos.x + 16}px`,
@@ -2606,10 +2777,10 @@ export function PureRefCanvas({
           >
             <div className="rv-eyedropper-hud-inner">
               <div
-                className="rv-eyedropper-hud-swatch"
+                className="rv-eyedropper-hud-swatch rounded-none"
                 style={{ backgroundColor: eyedropperHoverColor || "#ffffff" }}
               />
-              <span className="rv-eyedropper-hud-hex">
+              <span className="rv-eyedropper-hud-hex font-mono">
                 {eyedropperHoverColor || "Pick pixel (Esc to exit)"}
               </span>
             </div>
@@ -2618,115 +2789,169 @@ export function PureRefCanvas({
 
         {/* Unified Bottom Selection Action Bar & Media Wall Dock Row */}
         {!isZenMode && (
-          <div className="rv-canvas-bottom-dock-row" onPointerDown={(e) => e.stopPropagation()}>
+          <div
+            ref={bottomBarRef}
+            className="rv-canvas-bottom-dock-row"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <AnimatePresence>
               {selectedNodes.length > 0 && (
                 <motion.div
-                  className="rv-canvas-bottom-action-bar"
+                  className="rv-canvas-bottom-action-bar rounded-none"
                   onPointerDown={(e) => e.stopPropagation()}
-                  initial={{ opacity: 0, y: 16, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 12, scale: 0.96 }}
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     {isAnyCropping ? (
                       <motion.div
                         key="crop-bar"
-                        className="flex items-center gap-1.5"
-                        initial={{ opacity: 0, y: 2 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -2 }}
-                        transition={{ duration: 0.12 }}
+                        className="rv-bar-mode-row"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.1 }}
                       >
-                        <div className="rv-bar-badge-crop">
-                          <Crop size={14} className="text-[var(--accent)]" />
-                          <span className="font-bold text-[var(--accent)]">Crop Trim Mode</span>
+                        <div className="rv-bar-segment">
+                          <div className="rv-bar-badge-crop">
+                            <Crop size={13} className="text-[var(--accent)]" />
+                            <span>Crop Trim</span>
+                          </div>
+                          {croppingNode && (
+                            <span className="rv-bar-readout font-mono">
+                              {Math.round(croppingNode.width)}×{Math.round(croppingNode.height)}
+                            </span>
+                          )}
+                          <span className="rv-bar-hint">
+                            Drag edges to trim • Drag image to pan
+                          </span>
                         </div>
-                        <span className="rv-bar-hint">Drag edges to crop • Drag image to pan</span>
                         <div className="rv-bar-divider" />
-                        <button
-                          type="button"
-                          className="rv-bar-btn rv-bar-btn-primary"
-                          onClick={() => setCroppingNodeId(null)}
-                          title="Done (Enter / E)"
-                        >
-                          <Check size={13} className="stroke-[3]" />
-                          <span>Done</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="rv-bar-btn"
-                          onClick={() => {
-                            if (croppingNodeId) {
-                              handleResetAdjustments(croppingNodeId);
-                            }
-                          }}
-                          title="Reset Crop to Full (R)"
-                        >
-                          <RotateCcw size={13} />
-                          <span>Reset</span>
-                        </button>
+                        <div className="rv-bar-segment">
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-primary"
+                            onClick={() => setCroppingNodeId(null)}
+                            title="Apply Crop (Enter / E)"
+                          >
+                            <Check size={13} className="stroke-[2.5]" />
+                            <span>Done</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="rv-bar-btn"
+                            onClick={() => {
+                              if (croppingNodeId) {
+                                handleResetAdjustments(croppingNodeId);
+                              }
+                            }}
+                            title="Reset Crop to Full (R)"
+                          >
+                            <RotateCcw size={13} />
+                            <span>Reset</span>
+                          </button>
+                        </div>
                       </motion.div>
                     ) : hasTextSelected && isSingle && singleNode?.type === "text" ? (
                       <motion.div
                         key="text-bar"
-                        className="flex items-center gap-1.5"
-                        initial={{ opacity: 0, y: 2 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -2 }}
-                        transition={{ duration: 0.12 }}
+                        className="rv-bar-mode-row"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.1 }}
                       >
-                        <div className="rv-bar-label">
-                          <FileText size={13} className="text-[var(--accent)]" />
-                          <span>Note</span>
+                        {/* Segment 1: Note Readout */}
+                        <div className="rv-bar-segment">
+                          <div className="rv-bar-label">
+                            <FileText size={13} className="text-[var(--accent)]" />
+                            <span>Note</span>
+                          </div>
+                          <span className="rv-bar-readout font-mono">
+                            {Math.round(singleNode.width)}×{Math.round(singleNode.height)}
+                          </span>
                         </div>
+
                         <div className="rv-bar-divider" />
-                        <button
-                          type="button"
-                          className={`rv-bar-btn ${singleNode.bold ? "rv-bar-btn-active" : ""}`}
-                          onClick={() =>
-                            updateNodes((prev) =>
-                              prev.map((n) => (n.id === singleNode.id ? { ...n, bold: !n.bold } : n))
-                            )
-                          }
-                          title="Bold"
-                        >
-                          <Bold size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className={`rv-bar-btn ${singleNode.italic ? "rv-bar-btn-active" : ""}`}
-                          onClick={() =>
-                            updateNodes((prev) =>
-                              prev.map((n) => (n.id === singleNode.id ? { ...n, italic: !n.italic } : n))
-                            )
-                          }
-                          title="Italic"
-                        >
-                          <Italic size={13} />
-                        </button>
-                        <div className="rv-bar-size-group">
-                          {[14, 16, 20, 24].map((size) => (
-                            <button
-                              key={size}
-                              type="button"
-                              className={`rv-bar-size-btn ${
-                                (singleNode.fontSize || 16) === size ? "rv-bar-size-active" : ""
-                              }`}
-                              onClick={() =>
-                                updateNodes((prev) =>
-                                  prev.map((n) => (n.id === singleNode.id ? { ...n, fontSize: size } : n))
-                                )
-                              }
-                            >
-                              {size}
-                            </button>
-                          ))}
+
+                        {/* Segment 2: Typography */}
+                        <div className="rv-bar-segment">
+                          <button
+                            type="button"
+                            className={`rv-bar-btn rv-bar-btn-icon ${
+                              singleNode.bold ? "rv-bar-btn-active" : ""
+                            }`}
+                            onClick={() =>
+                              updateNodes(
+                                (prev) =>
+                                  prev.map((n) =>
+                                    n.id === singleNode.id ? { ...n, bold: !n.bold } : n
+                                  ),
+                                "Toggle Bold"
+                              )
+                            }
+                            title="Bold"
+                          >
+                            <Bold size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`rv-bar-btn rv-bar-btn-icon ${
+                              singleNode.italic ? "rv-bar-btn-active" : ""
+                            }`}
+                            onClick={() =>
+                              updateNodes(
+                                (prev) =>
+                                  prev.map((n) =>
+                                    n.id === singleNode.id ? { ...n, italic: !n.italic } : n
+                                  ),
+                                "Toggle Italic"
+                              )
+                            }
+                            title="Italic"
+                          >
+                            <Italic size={13} />
+                          </button>
+                          <div className="rv-bar-size-group">
+                            {[14, 16, 20, 24].map((size) => (
+                              <button
+                                key={size}
+                                type="button"
+                                className={`rv-bar-size-btn font-mono ${
+                                  (singleNode.fontSize || 16) === size ? "rv-bar-size-active" : ""
+                                }`}
+                                onClick={() =>
+                                  updateNodes(
+                                    (prev) =>
+                                      prev.map((n) =>
+                                        n.id === singleNode.id ? { ...n, fontSize: size } : n
+                                      ),
+                                    "Font Size"
+                                  )
+                                }
+                                title={`Font size ${size}px`}
+                              >
+                                {size}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="rv-bar-colors">
-                          {["#fbbf24", "#38bdf8", "#34d399", "#c084fc", "#f43f5e", "#ffffff"].map(
-                            (c) => (
+
+                        <div className="rv-bar-divider" />
+
+                        {/* Segment 3: Flat Square Color Swatches */}
+                        <div className="rv-bar-segment">
+                          <div className="rv-bar-colors">
+                            {[
+                              "#fbbf24",
+                              "#38bdf8",
+                              "#34d399",
+                              "#7fb0bf",
+                              "#f43f5e",
+                              "#ffffff",
+                            ].map((c) => (
                               <button
                                 key={c}
                                 type="button"
@@ -2735,63 +2960,124 @@ export function PureRefCanvas({
                                 }`}
                                 style={{ backgroundColor: c }}
                                 onClick={() =>
-                                  updateNodes((prev) =>
-                                    prev.map((n) => (n.id === singleNode.id ? { ...n, color: c } : n))
+                                  updateNodes(
+                                    (prev) =>
+                                      prev.map((n) =>
+                                        n.id === singleNode.id ? { ...n, color: c } : n
+                                      ),
+                                    "Note Color"
                                   )
                                 }
-                                title="Change Color"
+                                title={`Color ${c}`}
                               />
-                            )
-                          )}
+                            ))}
+                          </div>
                         </div>
+
                         <div className="rv-bar-divider" />
-                        <button
-                          type="button"
-                          className={`rv-bar-btn ${singleNode.locked ? "rv-bar-btn-active" : ""}`}
-                          onClick={() => handleToggleLockNode(singleNode.id)}
-                          title={singleNode.locked ? "Unlock element" : "Lock element"}
-                        >
-                          <Lock size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="rv-bar-btn rv-bar-btn-danger"
-                          onClick={() => handleDeleteNode(singleNode.id)}
-                          title="Delete (Delete / Backspace)"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+
+                        {/* Segment 4: Layer, Duplicate, Lock, Delete, Deselect */}
+                        <div className="rv-bar-segment">
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={() => handleBringToFront(singleNode.id)}
+                            title="Bring to Front"
+                          >
+                            <ArrowUpToLine size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={() => handleSendToBack(singleNode.id)}
+                            title="Send to Back"
+                          >
+                            <ArrowDownToLine size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={handleDuplicateSelected}
+                            title="Duplicate Note (Ctrl+D)"
+                          >
+                            <Copy size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`rv-bar-btn rv-bar-btn-icon ${
+                              singleNode.locked ? "rv-bar-btn-active" : ""
+                            }`}
+                            onClick={() => handleToggleLockNode(singleNode.id)}
+                            title={singleNode.locked ? "Unlock Note (L)" : "Lock Note (L)"}
+                          >
+                            {singleNode.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon rv-bar-btn-danger"
+                            onClick={() => handleDeleteNode(singleNode.id)}
+                            title="Delete Note (Delete)"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon rv-bar-deselect-btn"
+                            onClick={() => setSelectedNodeIds([])}
+                            title="Deselect (Esc)"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
                       </motion.div>
                     ) : (
                       <motion.div
                         key="default-bar"
-                        className="flex items-center gap-1.5"
-                        initial={{ opacity: 0, y: 2 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -2 }}
-                        transition={{ duration: 0.12 }}
+                        className="rv-bar-mode-row"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.1 }}
                       >
-                        {/* Segment: Selection Info & Duplicate */}
+                        {/* Segment 1: Selection Readout & Dimensions */}
                         <div className="rv-bar-segment">
                           <div className="rv-bar-label">
-                            {selectedNodes.length === 1 ? (
-                              <span>1 element</span>
+                            {isSingle && singleNode ? (
+                              <span>
+                                {singleNode.type === "video"
+                                  ? "Video"
+                                  : singleNode.type === "text"
+                                    ? "Note"
+                                    : "Image"}
+                              </span>
                             ) : (
-                              <span>{selectedNodes.length} selected</span>
+                              <span className="font-mono font-bold text-[var(--accent)]">
+                                {selectedNodes.length}
+                              </span>
                             )}
+                            {!isSingle && <span>Selected</span>}
                           </div>
-                          <button
-                            type="button"
-                            className="rv-bar-btn"
-                            onClick={handleDuplicateSelected}
-                            title="Duplicate Selection (Ctrl+D / Alt+Drag)"
-                          >
-                            <Plus size={13} className="text-[var(--accent)]" />
-                            <span>Duplicate</span>
-                          </button>
+                          {isSingle && singleNode && (
+                            <span
+                              className="rv-bar-readout font-mono"
+                              title="Canvas dimensions (px)"
+                            >
+                              {Math.round(singleNode.width)}×{Math.round(singleNode.height)}
+                            </span>
+                          )}
+                          {isSingle &&
+                            singleNode?.rotation !== undefined &&
+                            singleNode.rotation % 360 !== 0 && (
+                              <span
+                                className="rv-bar-readout rv-bar-readout-accent font-mono"
+                                title="Rotation angle"
+                              >
+                                {Math.round(singleNode.rotation)}°
+                              </span>
+                            )}
                         </div>
 
-                        {/* Segment: Multi-Element Alignment & Distribute */}
+                        {/* Segment 2: Multi-Selection Arrange & Align Flyout */}
                         {selectedNodes.length >= 2 && (
                           <>
                             <div className="rv-bar-divider" />
@@ -2800,104 +3086,168 @@ export function PureRefCanvas({
                                 type="button"
                                 className="rv-bar-btn"
                                 onClick={handleAutoPack}
-                                title="Auto-Pack Selected Layout (Ctrl+P)"
+                                title="Auto-Pack Selected References (Ctrl+P)"
                               >
                                 <LayoutGrid size={13} className="text-[var(--accent)]" />
                                 <span>Pack</span>
                               </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("left")}
-                                title="Align Left"
-                              >
-                                <AlignLeft size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("centerX")}
-                                title="Align Center X"
-                              >
-                                <AlignCenter size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("right")}
-                                title="Align Right"
-                              >
-                                <AlignRight size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("top")}
-                                title="Align Top"
-                              >
-                                <span className="text-[10px] font-bold">Top</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("centerY")}
-                                title="Align Center Y"
-                              >
-                                <span className="text-[10px] font-bold">Mid</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleAlign("bottom")}
-                                title="Align Bottom"
-                              >
-                                <span className="text-[10px] font-bold">Btm</span>
-                              </button>
 
-                              {selectedNodes.length >= 3 && (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="rv-bar-btn"
-                                    onClick={() => handleDistribute("horizontal")}
-                                    title="Distribute Horizontally (Shift+H)"
-                                  >
-                                    <AlignJustify size={13} className="rotate-90" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="rv-bar-btn"
-                                    onClick={() => handleDistribute("vertical")}
-                                    title="Distribute Vertically (Shift+V)"
-                                  >
-                                    <AlignJustify size={13} />
-                                  </button>
-                                </>
-                              )}
+                              <div className="rv-bar-popover-anchor">
+                                <button
+                                  type="button"
+                                  className={`rv-bar-btn ${
+                                    activeBottomPopover === "align" ? "rv-bar-btn-open" : ""
+                                  }`}
+                                  onClick={() =>
+                                    setActiveBottomPopover((prev) =>
+                                      prev === "align" ? null : "align"
+                                    )
+                                  }
+                                  title="Align, Distribute & Match Size"
+                                  aria-expanded={activeBottomPopover === "align"}
+                                >
+                                  <AlignStartVertical size={13} />
+                                  <span>Align</span>
+                                  <ChevronUp
+                                    size={11}
+                                    className={`transition-transform duration-150 ${
+                                      activeBottomPopover === "align" ? "rotate-180" : ""
+                                    }`}
+                                  />
+                                </button>
 
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleNormalize("matchWidth")}
-                                title="Match Width"
-                              >
-                                <Maximize2 size={13} />
-                                <span>Width</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="rv-bar-btn"
-                                onClick={() => handleNormalize("matchHeight")}
-                                title="Match Height"
-                              >
-                                <Maximize2 size={13} />
-                                <span>Height</span>
-                              </button>
+                                <AnimatePresence>
+                                  {activeBottomPopover === "align" && (
+                                    <motion.div
+                                      className="rv-bar-upward-popover rounded-none"
+                                      initial={{ opacity: 0, y: 6 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      exit={{ opacity: 0, y: 4 }}
+                                      transition={{ duration: 0.12 }}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                    >
+                                      <div className="rv-popover-section-header">
+                                        <span>Align Edges</span>
+                                      </div>
+                                      <div className="rv-bar-popover-grid rv-bar-popover-grid-3">
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("left")}
+                                          title="Align Left Edges"
+                                        >
+                                          <AlignStartVertical size={13} />
+                                          <span>Left</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("centerX")}
+                                          title="Align Horizontal Centers"
+                                        >
+                                          <AlignCenterVertical size={13} />
+                                          <span>Center X</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("right")}
+                                          title="Align Right Edges"
+                                        >
+                                          <AlignEndVertical size={13} />
+                                          <span>Right</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("top")}
+                                          title="Align Top Edges"
+                                        >
+                                          <AlignStartHorizontal size={13} />
+                                          <span>Top</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("centerY")}
+                                          title="Align Vertical Centers"
+                                        >
+                                          <AlignCenterHorizontal size={13} />
+                                          <span>Center Y</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleAlign("bottom")}
+                                          title="Align Bottom Edges"
+                                        >
+                                          <AlignEndHorizontal size={13} />
+                                          <span>Bottom</span>
+                                        </button>
+                                      </div>
+
+                                      <div className="rv-popover-divider" />
+                                      <div className="rv-popover-section-header">
+                                        <span>Distribute & Match Size</span>
+                                      </div>
+                                      <div className="rv-bar-popover-grid rv-bar-popover-grid-2">
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleDistribute("horizontal")}
+                                          disabled={selectedNodes.length < 3}
+                                          title="Distribute Horizontally (requires 3+ items, Shift+H)"
+                                        >
+                                          <AlignJustify size={13} className="rotate-90" />
+                                          <span>Distribute H</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleDistribute("vertical")}
+                                          disabled={selectedNodes.length < 3}
+                                          title="Distribute Vertically (requires 3+ items, Shift+V)"
+                                        >
+                                          <AlignJustify size={13} />
+                                          <span>Distribute V</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleNormalize("matchWidth")}
+                                          title="Match Width across Selected"
+                                        >
+                                          <Maximize2 size={13} />
+                                          <span>Match Width</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn"
+                                          onClick={() => handleNormalize("matchHeight")}
+                                          title="Match Height across Selected"
+                                        >
+                                          <Maximize2 size={13} />
+                                          <span>Match Height</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="rv-bar-popover-btn rv-bar-popover-btn-span"
+                                          onClick={() => handleNormalize("normalizeScale")}
+                                          title="Normalize Area Scale across Selected"
+                                        >
+                                          <LayoutGrid size={13} />
+                                          <span>Normalize Visual Scale</span>
+                                        </button>
+                                      </div>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
                             </div>
                           </>
                         )}
 
-                        {/* Segment: Transform, Crop, Palette & Orientation */}
+                        {/* Segment 3: Transform, Crop & Palette */}
                         <div className="rv-bar-divider" />
                         <div className="rv-bar-segment">
                           {isSingle &&
@@ -2905,9 +3255,11 @@ export function PureRefCanvas({
                               <>
                                 <button
                                   type="button"
-                                  className="rv-bar-btn"
+                                  className={`rv-bar-btn ${
+                                    singleNode.crop ? "rv-bar-btn-active" : ""
+                                  }`}
                                   onClick={() => setCroppingNodeId(singleNode.id)}
-                                  title="Crop Media (E)"
+                                  title="Crop / Trim Media (E)"
                                 >
                                   <Crop size={13} />
                                   <span>Crop</span>
@@ -2926,7 +3278,7 @@ export function PureRefCanvas({
 
                           <button
                             type="button"
-                            className="rv-bar-btn"
+                            className="rv-bar-btn rv-bar-btn-icon"
                             onClick={() => handleRotateCounterClockwise()}
                             title="Rotate 90° CCW ([)"
                           >
@@ -2934,7 +3286,7 @@ export function PureRefCanvas({
                           </button>
                           <button
                             type="button"
-                            className="rv-bar-btn"
+                            className="rv-bar-btn rv-bar-btn-icon"
                             onClick={() => handleRotateClockwise()}
                             title="Rotate 90° CW (] / R)"
                           >
@@ -2943,7 +3295,7 @@ export function PureRefCanvas({
 
                           <button
                             type="button"
-                            className={`rv-bar-btn ${
+                            className={`rv-bar-btn rv-bar-btn-icon ${
                               selectedNodes.some((n) => n.flipH) ? "rv-bar-btn-active" : ""
                             }`}
                             onClick={() => handleFlipHorizontal()}
@@ -2953,7 +3305,7 @@ export function PureRefCanvas({
                           </button>
                           <button
                             type="button"
-                            className={`rv-bar-btn ${
+                            className={`rv-bar-btn rv-bar-btn-icon ${
                               selectedNodes.some((n) => n.flipV) ? "rv-bar-btn-active" : ""
                             }`}
                             onClick={() => handleFlipVertical()}
@@ -2963,79 +3315,239 @@ export function PureRefCanvas({
                           </button>
                         </div>
 
-                        {/* Segment: Tone, Color & Opacity Filters */}
+                        {/* Segment 4: Tone & Opacity Flyout */}
+                        <div className="rv-bar-divider" />
+                        <div className="rv-bar-segment">
+                          <div className="rv-bar-popover-anchor">
+                            <button
+                              type="button"
+                              className={`rv-bar-btn ${
+                                activeBottomPopover === "tone"
+                                  ? "rv-bar-btn-open"
+                                  : hasToneAdjustments
+                                    ? "rv-bar-btn-active"
+                                    : ""
+                              }`}
+                              onClick={() =>
+                                setActiveBottomPopover((prev) =>
+                                  prev === "tone" ? null : "tone"
+                                )
+                              }
+                              title="Tone Filters & Opacity"
+                              aria-expanded={activeBottomPopover === "tone"}
+                            >
+                              <Sliders size={13} />
+                              <span>Tone</span>
+                              {avgOpacity < 100 && (
+                                <span className="font-mono text-[10px] font-bold text-[var(--accent)]">
+                                  {avgOpacity}%
+                                </span>
+                              )}
+                              <ChevronUp
+                                size={11}
+                                className={`transition-transform duration-150 ${
+                                  activeBottomPopover === "tone" ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
+
+                            <AnimatePresence>
+                              {activeBottomPopover === "tone" && (
+                                <motion.div
+                                  className="rv-bar-upward-popover rv-bar-tone-popover rounded-none"
+                                  initial={{ opacity: 0, y: 6 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: 4 }}
+                                  transition={{ duration: 0.12 }}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                >
+                                  <div className="rv-popover-section-header">
+                                    <span>Value & Color Filters</span>
+                                  </div>
+                                  <div className="rv-bar-popover-grid rv-bar-popover-grid-3">
+                                    <button
+                                      type="button"
+                                      className={`rv-bar-popover-btn ${
+                                        selectedNodes.some((n) => n.grayscale)
+                                          ? "rv-bar-popover-btn-active"
+                                          : ""
+                                      }`}
+                                      onClick={() => handleToggleGrayscale()}
+                                      title="Grayscale Value Check (Alt+G)"
+                                    >
+                                      <Contrast size={13} />
+                                      <span>Grayscale</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`rv-bar-popover-btn ${
+                                        selectedNodes.some((n) => (n.contrast || 100) > 120)
+                                          ? "rv-bar-popover-btn-active"
+                                          : ""
+                                      }`}
+                                      onClick={() => handleToggleHighContrast()}
+                                      title="Boost Contrast 145% (Alt+C)"
+                                    >
+                                      <SunMedium size={13} />
+                                      <span>Contrast</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`rv-bar-popover-btn ${
+                                        selectedNodes.some((n) => n.invert)
+                                          ? "rv-bar-popover-btn-active"
+                                          : ""
+                                      }`}
+                                      onClick={() => handleToggleInvert()}
+                                      title="Invert Values (Alt+I)"
+                                    >
+                                      <Eclipse size={13} />
+                                      <span>Invert</span>
+                                    </button>
+                                  </div>
+
+                                  <div className="rv-popover-divider" />
+
+                                  <div className="rv-popover-section-header">
+                                    <span>Opacity</span>
+                                    <span className="font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                                      {avgOpacity}%
+                                    </span>
+                                  </div>
+                                  <div className="rv-bar-opacity-control">
+                                    <input
+                                      type="range"
+                                      min={10}
+                                      max={100}
+                                      step={5}
+                                      value={avgOpacity}
+                                      className="rv-bar-opacity-slider"
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value) / 100;
+                                        updateNodes(
+                                          (prev) =>
+                                            prev.map((n) =>
+                                              selectedNodeIds.includes(n.id)
+                                                ? { ...n, opacity: val }
+                                                : n
+                                            ),
+                                          "Adjust Opacity"
+                                        );
+                                      }}
+                                    />
+                                    <div className="rv-bar-opacity-presets">
+                                      {[25, 50, 75, 100].map((pct) => (
+                                        <button
+                                          key={pct}
+                                          type="button"
+                                          className={`rv-bar-preset-btn font-mono ${
+                                            Math.abs(avgOpacity - pct) <= 2
+                                              ? "rv-bar-preset-active"
+                                              : ""
+                                          }`}
+                                          onClick={() => {
+                                            updateNodes(
+                                              (prev) =>
+                                                prev.map((n) =>
+                                                  selectedNodeIds.includes(n.id)
+                                                    ? { ...n, opacity: pct / 100 }
+                                                    : n
+                                                ),
+                                              "Adjust Opacity"
+                                            );
+                                          }}
+                                        >
+                                          {pct}%
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {hasActiveAdjustments && (
+                                    <>
+                                      <div className="rv-popover-divider" />
+                                      <button
+                                        type="button"
+                                        className="rv-bar-popover-reset-btn"
+                                        onClick={() => handleResetAdjustments()}
+                                      >
+                                        <RotateCcw size={12} />
+                                        <span>Reset All Filters & Transforms</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+
+                          {hasActiveAdjustments && (
+                            <button
+                              type="button"
+                              className="rv-bar-btn rv-bar-btn-icon rv-bar-btn-reset"
+                              onClick={() => handleResetAdjustments()}
+                              title="Reset All Adjustments"
+                            >
+                              <RotateCcw size={13} />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Segment 5: Layer Ordering, Group/Ungroup & Duplicate */}
                         <div className="rv-bar-divider" />
                         <div className="rv-bar-segment">
                           <button
                             type="button"
-                            className={`rv-bar-btn ${
-                              selectedNodes.some((n) => n.grayscale) ? "rv-bar-btn-active" : ""
-                            }`}
-                            onClick={() => handleToggleGrayscale()}
-                            title="Grayscale (Alt+G)"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={() => handleBringToFront()}
+                            title="Bring to Front"
                           >
-                            <Contrast size={13} />
+                            <ArrowUpToLine size={13} />
                           </button>
                           <button
                             type="button"
-                            className={`rv-bar-btn ${
-                              selectedNodes.some((n) => (n.contrast || 100) > 120)
-                                ? "rv-bar-btn-active"
-                                : ""
-                            }`}
-                            onClick={() => handleToggleHighContrast()}
-                            title="Boost Contrast (Alt+C)"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={() => handleSendToBack()}
+                            title="Send to Back"
                           >
-                            <SunMedium size={13} />
+                            <ArrowDownToLine size={13} />
                           </button>
-                          <button
-                            type="button"
-                            className={`rv-bar-btn ${
-                              selectedNodes.some((n) => n.invert) ? "rv-bar-btn-active" : ""
-                            }`}
-                            onClick={() => handleToggleInvert()}
-                            title="Invert Colors (Alt+I)"
-                          >
-                            <Eclipse size={13} />
-                          </button>
+
+                          {selectedNodes.length >= 2 && (
+                            <button
+                              type="button"
+                              className="rv-bar-btn"
+                              onClick={handleGroupSelected}
+                              title="Group Selected (G)"
+                            >
+                              <Layers size={13} />
+                              <span>Group</span>
+                            </button>
+                          )}
+
+                          {hasGroupSelected && (
+                            <button
+                              type="button"
+                              className="rv-bar-btn rv-bar-btn-active"
+                              onClick={handleUngroupSelected}
+                              title="Ungroup Selected (Shift+G)"
+                            >
+                              <Layers size={13} />
+                              <span>Ungroup</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
-                            className={`rv-bar-btn ${
-                              selectedNodes.some((n) => n.opacity !== undefined && n.opacity < 1)
-                                ? "rv-bar-btn-active"
-                                : ""
-                            }`}
-                            onClick={() => {
-                              updateNodes(
-                                (prev) =>
-                                  prev.map((n) => {
-                                    if (!selectedNodeIds.includes(n.id)) return n;
-                                    const cur = n.opacity !== undefined ? n.opacity : 1;
-                                    let next = 1;
-                                    if (cur > 0.8) next = 0.75;
-                                    else if (cur > 0.6) next = 0.5;
-                                    else if (cur > 0.3) next = 0.25;
-                                    else next = 1;
-                                    return { ...n, opacity: next };
-                                  }),
-                                "Adjust Opacity"
-                              );
-                            }}
-                            title="Cycle Opacity"
+                            className="rv-bar-btn rv-bar-btn-icon"
+                            onClick={handleDuplicateSelected}
+                            title="Duplicate Selection (Ctrl+D / Alt+Drag)"
                           >
-                            <Eye size={13} />
-                            {isSingle &&
-                              singleNode?.opacity !== undefined &&
-                              singleNode.opacity < 1 && (
-                                <span className="text-[10px] font-mono font-bold text-[var(--accent)]">
-                                  {Math.round(singleNode.opacity * 100)}%
-                                </span>
-                              )}
+                            <Copy size={13} />
                           </button>
                         </div>
 
-                        {/* Segment: Actions (Blender, Reset, Group, Lock, Delete) */}
+                        {/* Segment 6: Studio Actions, Lock, Delete & Deselect */}
                         <div className="rv-bar-divider" />
                         <div className="rv-bar-segment">
                           {isSingle && singleNode?.relativePath && (
@@ -3060,47 +3572,35 @@ export function PureRefCanvas({
                             </button>
                           )}
 
-                          {hasActiveAdjustments && (
-                            <button
-                              type="button"
-                              className="rv-bar-btn rv-bar-btn-reset"
-                              onClick={() => handleResetAdjustments()}
-                              title="Reset All Adjustments"
-                            >
-                              <RotateCcw size={13} />
-                            </button>
-                          )}
-
-                          {selectedNodes.length >= 2 && (
-                            <button
-                              type="button"
-                              className="rv-bar-btn"
-                              onClick={handleGroupSelected}
-                              title="Group Elements (G)"
-                            >
-                              <Sparkles size={13} />
-                              <span>Group</span>
-                            </button>
-                          )}
-
                           <button
                             type="button"
-                            className={`rv-bar-btn ${allLocked ? "rv-bar-btn-active" : ""}`}
+                            className={`rv-bar-btn rv-bar-btn-icon ${
+                              allLocked ? "rv-bar-btn-active" : ""
+                            }`}
                             onClick={() => {
                               selectedNodes.forEach((n) => handleToggleLockNode(n.id));
                             }}
-                            title={allLocked ? "Unlock selected" : "Lock selected"}
+                            title={allLocked ? "Unlock Selected (L)" : "Lock Selected (L)"}
                           >
-                            <Lock size={13} />
+                            {allLocked ? <Lock size={13} /> : <Unlock size={13} />}
                           </button>
 
                           <button
                             type="button"
-                            className="rv-bar-btn rv-bar-btn-danger"
+                            className="rv-bar-btn rv-bar-btn-icon rv-bar-btn-danger"
                             onClick={() => handleDeleteNode()}
-                            title="Delete (Delete / Backspace)"
+                            title="Delete Selected (Delete / Backspace)"
                           >
                             <Trash2 size={13} />
+                          </button>
+
+                          <button
+                            type="button"
+                            className="rv-bar-btn rv-bar-btn-icon rv-bar-deselect-btn"
+                            onClick={() => setSelectedNodeIds([])}
+                            title="Deselect All (Esc)"
+                          >
+                            <X size={13} />
                           </button>
                         </div>
                       </motion.div>
@@ -3110,22 +3610,58 @@ export function PureRefCanvas({
               )}
             </AnimatePresence>
 
-        {/* Reference Media Wall Circular Trigger (in the same line, outside the selection toolbar) */}
-        <motion.button
-          type="button"
-          className="rv-media-wall-circle-btn"
-          onClick={() => setMediaWallOpen((prev) => !prev)}
-          onMouseEnter={() => setMediaWallOpen(true)}
-          onPointerDown={(e) => e.stopPropagation()}
-          title="Reference Media Wall"
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.94 }}
-        >
-          <Sparkles size={16} className="text-[var(--accent)] animate-pulse" />
-        </motion.button>
+            {/* Canvas Hand / Pan Tool Quick Toggle (Stylus & Touch friendly) */}
+            <button
+              type="button"
+              className={`rv-media-wall-dock-btn rounded-none ${
+                canvasTool === "pan" ? "rv-media-wall-dock-btn-active text-[var(--accent)]" : ""
+              }`}
+              onClick={() => {
+                setCanvasTool((p) => {
+                  const next = p === "pan" ? "select" : "pan";
+                  onToast?.(
+                    next === "pan"
+                      ? "Hand / Pan Tool: Drag anywhere to pan (H)"
+                      : "Marquee Select Tool (H)",
+                    "info"
+                  );
+                  return next;
+                });
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              title={
+                canvasTool === "pan"
+                  ? "Hand / Pan Tool Active (Click to switch to Marquee Select, or press H)"
+                  : "Hand / Pan Tool (Click or press H to drag canvas with stylus/pen)"
+              }
+              aria-pressed={canvasTool === "pan"}
+            >
+              <Hand size={14} className={canvasTool === "pan" ? "text-[var(--accent)]" : ""} />
+              <span className="rv-media-wall-dock-label">
+                {canvasTool === "pan" ? "Pan" : "Select"}
+              </span>
+            </button>
+
+            {/* Reference Media Wall Flat Dock Trigger (Click-only, no hover hijack) */}
+            <button
+              type="button"
+              className={`rv-media-wall-dock-btn rounded-none ${
+                mediaWallOpen ? "rv-media-wall-dock-btn-active" : ""
+              }`}
+              onClick={() => setMediaWallOpen((prev) => !prev)}
+              onPointerDown={(e) => e.stopPropagation()}
+              title="Toggle Reference Media Wall Drawer"
+              aria-expanded={mediaWallOpen}
+            >
+              <Layers size={14} className="text-[var(--accent)]" />
+              <span className="rv-media-wall-dock-label">Media</span>
+              <span className="rv-media-wall-dock-count font-mono">
+                {totalMediaWallCount}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
-    )}
-  </div>
 
   {/* Radar Mini-Map HUD */}
   <CanvasMiniMap

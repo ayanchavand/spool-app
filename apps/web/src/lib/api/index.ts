@@ -10,3 +10,4 @@ export * from "./config";
 export * from "./stats";
 export * from "./thumbnails";
 export * from "./favorites";
+export * from "./drives";

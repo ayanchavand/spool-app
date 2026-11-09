@@ -20,3 +20,7 @@ export { ErrorBoundary } from './ErrorBoundary';
 export { ViewSkeleton } from './ViewSkeleton';
 export { ToastProvider, useToast } from './ToastProvider';
 export type { ToastItem, ToastType } from './ToastProvider';
+export { DynamicIsland } from './DynamicIsland';
+export type { DynamicIslandPayload, DynamicIslandMode, DynamicIslandEventType } from './DynamicIsland';
+export * from './animated-icons';
+

@@ -31,25 +31,13 @@ export function FeedSkeleton({ density, count }: FeedSkeletonProps) {
             className="break-inside-avoid overflow-hidden rounded-2xl border border-white/[0.05] bg-[var(--surface-2)]"
             style={{ aspectRatio: `${ratio}` }}
           >
-            <div className="relative w-full h-full overflow-hidden bg-[var(--surface-3)]">
-              {/* Shimmer sweep */}
-              <div
-                className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.04] to-transparent -translate-x-full"
-                style={{
-                  animation: `rv-shimmer 1.8s ease-in-out ${(i * 0.07).toFixed(2)}s infinite`,
-                }}
-              />
+            <div className="relative w-full h-full overflow-hidden bg-[var(--surface-3)] animate-pulse">
               {/* Bottom label skeleton */}
               <div className="absolute bottom-0 inset-x-0 p-3">
                 <div
-                  className="h-2.5 rounded bg-white/[0.04] overflow-hidden"
+                  className="h-2.5 rounded bg-white/[0.08]"
                   style={{ width: `${55 + (i % 3) * 15}%` }}
-                >
-                  <div
-                    className="h-full bg-gradient-to-r from-transparent via-white/[0.07] to-transparent -translate-x-full"
-                    style={{ animation: `rv-shimmer 1.8s ease-in-out ${(i * 0.07 + 0.3).toFixed(2)}s infinite` }}
-                  />
-                </div>
+                />
               </div>
             </div>
           </div>

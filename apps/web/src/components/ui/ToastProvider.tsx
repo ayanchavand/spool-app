@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from "lucide-react";
+import { Info, X } from "lucide-react";
+import { AnimatedCheckCircle, AnimatedAlert } from "./animated-icons";
 import { toastVariants, motionPhysics } from "../../lib/motionTokens";
 
 export type ToastType = "success" | "error" | "info" | "warning";
@@ -11,6 +12,10 @@ export interface ToastItem {
   title: string;
   message?: string;
   duration?: number;
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
 interface ToastContextValue {
@@ -70,21 +75,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate="visible"
               exit="exit"
               transition={motionPhysics.layout}
-              className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border backdrop-blur-xl shadow-xl ${
+              className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-none border shadow-xl ${
                 toast.type === "success"
                   ? "bg-[var(--surface-2)] border-[var(--accent-mint-border)] text-[var(--text-primary)]"
                   : toast.type === "error"
                   ? "bg-[var(--surface-2)] border-[var(--accent-rose-border)] text-[var(--text-primary)]"
                   : toast.type === "warning"
                   ? "bg-[var(--surface-2)] border-[var(--color-warning-border)] text-[var(--text-primary)]"
-                  : "bg-[var(--surface-2)] border-[var(--accent-blue-border)] text-[var(--text-primary)]"
+                  : "bg-[var(--surface-2)] border-[var(--color-info-border)] text-[var(--text-primary)]"
               }`}
             >
               <div className="mt-0.5 shrink-0">
-                {toast.type === "success" && <CheckCircle2 size={18} className="text-[var(--accent-mint)]" />}
-                {toast.type === "error" && <AlertCircle size={18} className="text-[var(--accent-rose)]" />}
-                {toast.type === "warning" && <AlertTriangle size={18} className="text-[var(--color-warning)]" />}
-                {toast.type === "info" && <Info size={18} className="text-[var(--accent-blue)]" />}
+                {toast.type === "success" && <AnimatedCheckCircle size={18} className="text-[var(--accent-mint)]" />}
+                {toast.type === "error" && <AnimatedAlert variant="circle" size={18} className="text-[var(--accent-rose)]" />}
+                {toast.type === "warning" && <AnimatedAlert variant="triangle" size={18} className="text-[var(--color-warning)]" />}
+                {toast.type === "info" && <Info size={18} className="text-[var(--color-info)]" />}
               </div>
 
               <div className="flex-1 min-w-0">
@@ -96,6 +101,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     {toast.message}
                   </p>
                 )}
+                {toast.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.action?.onClick();
+                      removeToast(toast.id);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-none text-xs font-semibold bg-[var(--accent)] text-black hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-sm"
+                  >
+                    <span>{toast.action.label}</span>
+                  </button>
+                )}
               </div>
 
               <motion.button
@@ -104,7 +121,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 whileTap={{ scale: 0.9 }}
                 transition={motionPhysics.snappy}
                 onClick={() => removeToast(toast.id)}
-                className="text-[var(--text-ghost)] hover:text-[var(--text-primary)] transition-colors p-0.5 rounded cursor-pointer"
+                className="text-[var(--text-ghost)] hover:text-[var(--text-primary)] transition-colors p-0.5 rounded-none cursor-pointer"
                 aria-label="Dismiss notification"
               >
                 <X size={14} />

@@ -1,18 +1,5 @@
 import React from "react";
-import {
-  Sparkles,
-  Shield,
-  Flame,
-  Box,
-  Pin,
-  CheckCircle2,
-  AlertCircle,
-  ArrowRight,
-  Sliders,
-  Check,
-  EyeOff,
-} from "lucide-react";
-import { Badge, Button, useToast } from "../../../components/ui";
+import { useToast } from "../../../components/ui";
 import { useFeatures, APP_FEATURES, type FeatureId } from "../../../lib/featuresContext";
 import type { TabType } from "../types";
 
@@ -31,138 +18,59 @@ export function FeaturesSettingsTab({ onNavigateTab }: FeaturesSettingsTabProps)
       type: nextState ? "success" : "info",
       title: `${name} ${nextState ? "Enabled" : "Disabled"}`,
       message: nextState
-        ? `${name} tools and buttons are now available across the app.`
-        : `${name} buttons and controls have been removed from the UI.`,
+        ? `${name} is now enabled.`
+        : `${name} is now hidden.`,
     });
   };
 
-  const activeCount = Object.values(features).filter(Boolean).length;
-
   return (
-    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="space-y-1">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-            <Sparkles className="h-5 w-5 text-[var(--accent)]" />
-            Creative Tools & Features
-          </h3>
-          <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Turn creative tools on or off. Turning a tool off cleans up your workspace so you only see the buttons and features you actually use in your artwork workflow.
-          </p>
-        </div>
+    <div className="border border-[var(--border-default)] bg-[var(--surface-1)] divide-y divide-[var(--border-subtle)]">
+      {APP_FEATURES.map((feature) => {
+        const isEnabled = isFeatureEnabled(feature.id);
 
-        <div className="flex items-center gap-2">
-          <Badge
-            variant="default"
-            className="text-xs font-mono px-3 py-1 bg-white/[0.04] border-white/10 text-white/80"
+        return (
+          <div
+            key={feature.id}
+            className="flex items-center justify-between gap-4 p-4 hover:bg-[var(--surface-2)] transition-colors"
           >
-            {activeCount} of {APP_FEATURES.length} Active
-          </Badge>
-        </div>
-      </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-[var(--text-primary)] tracking-tight">
+                  {feature.name}
+                </span>
+                {feature.badge && (
+                  <span className="font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.2 bg-[var(--surface-3)] text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
+                    {feature.badge}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-tertiary)] leading-normal max-w-xl">
+                {feature.description}
+              </p>
+            </div>
 
-      {/* Feature Cards List */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {APP_FEATURES.map((feature) => {
-          const isEnabled = isFeatureEnabled(feature.id);
-          const Icon = feature.icon;
-
-          return (
-            <div
-              key={feature.id}
-              className={`rounded-2xl border transition-all duration-200 p-5 ${
+            <button
+              type="button"
+              onClick={() => handleToggle(feature.id, feature.name)}
+              aria-pressed={isEnabled}
+              aria-label={`Toggle ${feature.name}`}
+              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-none border transition-colors duration-150 items-center ${
                 isEnabled
-                  ? "border-white/[0.12] bg-surface-2/90 shadow-md"
-                  : "border-white/[0.04] bg-white/[0.01] opacity-75 hover:opacity-100"
+                  ? "bg-[var(--accent)] border-[var(--accent)]"
+                  : "bg-[var(--surface-3)] border-[var(--border-default)]"
               }`}
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                {/* Left: Icon & Info */}
-                <div className="flex items-start gap-4 min-w-0">
-                  <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-                      isEnabled
-                        ? "bg-[var(--accent-subtle)] border-[var(--border-default)] text-[var(--accent)]"
-                        : "bg-white/[0.03] border-white/10 text-white/40"
-                    }`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <h4 className="text-sm font-bold text-white tracking-tight">
-                        {feature.name}
-                      </h4>
-                      {feature.badge && (
-                        <span className="font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/[0.06] text-[var(--text-tertiary)] border border-white/10 font-bold">
-                          {feature.badge}
-                        </span>
-                      )}
-                      <span
-                        className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border ${
-                          isEnabled
-                            ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                            : "bg-zinc-500/10 text-zinc-400 border-zinc-500/20"
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            isEnabled ? "bg-emerald-400 animate-pulse" : "bg-zinc-500"
-                          }`}
-                        />
-                        {isEnabled ? "Enabled" : "Disabled"}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {feature.description}
-                    </p>
-
-                    {/* Disapplied / Active explanation note */}
-                    {!isEnabled && (
-                      <div className="flex items-start gap-2 pt-1 text-[11px] text-[var(--accent)] font-mono bg-[var(--accent-subtle)] border border-[var(--accent-border)] rounded-xl px-3 py-2">
-                        <EyeOff className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[var(--accent)]" />
-                        <span>{feature.disappliedEffect}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right: Toggle Switch */}
-                <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 shrink-0 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleToggle(feature.id, feature.name)}
-                    aria-pressed={isEnabled}
-                    aria-label={`Toggle ${feature.name}`}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      isEnabled
-                        ? "bg-[var(--accent)]"
-                        : "bg-white/10 hover:bg-white/20"
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow-lg ring-0 transition duration-200 ease-in-out ${
-                        isEnabled ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Bottom info banner */}
-      <div className="flex items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4 text-xs text-[var(--text-tertiary)]">
-        <Sliders className="h-4 w-4 text-[var(--accent)] shrink-0" />
-        <p>
-          Your settings are saved automatically on this computer. You can customize which tools appear at any time.
-        </p>
-      </div>
+              <span
+                className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-none transition duration-150 ${
+                  isEnabled
+                    ? "translate-x-4 bg-[var(--accent-text)]"
+                    : "translate-x-0.5 bg-[var(--text-tertiary)]"
+                }`}
+              />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

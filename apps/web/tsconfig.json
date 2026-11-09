@@ -12,6 +12,7 @@
     "types": ["vite/client"],
     "noImplicitAny": false,
     "paths": {
+      "@/*": ["./src/*"],
       "@reference-vault/shared": ["../../packages/shared/src/index.ts"]
     }
   },

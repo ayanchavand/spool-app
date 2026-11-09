@@ -16,7 +16,8 @@ interface MetadataPanelProps {
   globalTags: string[];
   globalArtists?: string[];
   onUpdateVideoDetail(updatedVideo: VideoDetailType): void;
-  onDeleteVideo(): void;
+  onDeleteVideo(): void | Promise<void>;
+  onReleasePlayer?: () => void;
   onSelectMainVideo(): void;
   libraryConfig?: LibraryConfig;
   className?: string;
@@ -209,6 +210,7 @@ export function MetadataPanel({
   globalArtists,
   onUpdateVideoDetail,
   onDeleteVideo,
+  onReleasePlayer,
   onSelectMainVideo,
   libraryConfig,
   className = '',
@@ -414,6 +416,7 @@ export function MetadataPanel({
 
     try {
       if (deleteMode === 'mainOnly') {
+        onReleasePlayer?.();
         await deleteVideo({
           rootPath,
           videoRelativePath: video.relativePath,
@@ -422,13 +425,12 @@ export function MetadataPanel({
         const fresh = await getVideoDetail({ rootPath, videoRelativePath: video.relativePath });
         onUpdateVideoDetail(fresh.video);
         setSaveStatus('saved');
-      } else if (isMainVideo || deleteMode === 'entireVideo') {
-        await deleteVideo({
-          rootPath,
-          videoRelativePath: video.relativePath,
-        });
-        onDeleteVideo();
+      } else if (deleteMode === 'entireVideo' || isMainVideo) {
+        onReleasePlayer?.();
+        await onDeleteVideo();
+        setSaveStatus('saved');
       } else if (activeClip) {
+        onReleasePlayer?.();
         await deleteClip({
           rootPath,
           videoRelativePath: video.relativePath,
@@ -437,6 +439,7 @@ export function MetadataPanel({
         const fresh = await getVideoDetail({ rootPath, videoRelativePath: video.relativePath });
         onUpdateVideoDetail(fresh.video);
         onSelectMainVideo();
+        setSaveStatus('saved');
       }
     } catch (err) {
       setSaveStatus('error');
@@ -660,17 +663,46 @@ export function MetadataPanel({
               <span>Delete All</span>
             </Button>
           </div>
+        ) : activeClip ? (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                setDeleteMode('standard');
+                setIsConfirmingDelete(true);
+              }}
+              title="Delete this clip"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Clip</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-xs"
+              onClick={() => {
+                setDeleteMode('entireVideo');
+                setIsConfirmingDelete(true);
+              }}
+              title="Delete video and all clips"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-400" />
+              <span>Delete All</span>
+            </Button>
+          </div>
         ) : (
           <Button
             variant="danger"
             size="sm"
             onClick={() => {
-              setDeleteMode('standard');
+              setDeleteMode('entireVideo');
               setIsConfirmingDelete(true);
             }}
+            title="Delete video and all clips"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete {isMainVideo ? 'Video' : 'Clip'}</span>
+            <span>Delete All</span>
           </Button>
         )}
       </div>
@@ -682,16 +714,18 @@ export function MetadataPanel({
         title={
           deleteMode === 'mainOnly'
             ? 'Delete Source Video File?'
-            : `Delete ${isMainVideo || deleteMode === 'entireVideo' ? 'Entire Video' : 'Clip'}?`
+            : deleteMode === 'entireVideo' || isMainVideo
+            ? 'Delete Entire Video?'
+            : 'Delete Clip?'
         }
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--color-text-secondary)]">
             {deleteMode === 'mainOnly'
               ? 'Are you sure you want to delete the source video file? This will free up storage space. All your clips, custom details, preview images, and tags will remain preserved.'
-              : `Are you sure you want to delete this ${
-                  isMainVideo || deleteMode === 'entireVideo' ? 'video and all clips' : 'clip'
-                }? This operation cannot be undone.`}
+              : deleteMode === 'entireVideo' || isMainVideo
+              ? 'Are you sure you want to delete this video and all clips? This operation cannot be undone.'
+              : 'Are you sure you want to delete this clip? This operation cannot be undone.'}
           </p>
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" onClick={() => setIsConfirmingDelete(false)}>

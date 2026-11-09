@@ -319,7 +319,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
           {/* Header (Dynamic for Local Files vs Web Media) */}
           {dragSourceType === "web-media" ? (
             <div className="text-center space-y-2 animate-in fade-in zoom-in-95 duration-200">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-mono font-bold tracking-wider uppercase shadow-[0_0_20px_rgba(6,182,212,0.2)]">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-mono font-bold tracking-wider uppercase">
                 <Globe className="w-4 h-4 text-cyan-400" /> Web Media Import
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
@@ -331,7 +331,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
             </div>
           ) : (
             <div className="text-center space-y-2 animate-in fade-in zoom-in-95 duration-200">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] text-xs font-mono font-bold tracking-wider uppercase shadow-[var(--shadow-glow-md)]">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] text-xs font-mono font-bold tracking-wider uppercase">
                 <Sparkles className="w-4 h-4 text-[var(--accent)]" /> Quick Import Choice
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
@@ -349,16 +349,16 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
               {/* Unified Web Image Drop Card */}
               <div
                 data-drop-zone="media"
-                className="relative flex flex-col items-center text-center p-10 sm:p-12 w-full rounded-3xl border-2 border-cyan-400 bg-cyan-500/20 shadow-[0_0_80px_rgba(6,182,212,0.4)] scale-[1.02] transition-all duration-200"
+                className="relative flex flex-col items-center text-center p-10 sm:p-12 w-full rounded-none border-2 border-cyan-400 bg-cyan-500/20 scale-[1.02] transition-all duration-200"
               >
                 <div
                   data-drop-zone="media"
-                  className="w-20 h-20 rounded-2xl flex items-center justify-center mb-5 bg-cyan-400 text-black shadow-[0_0_40px_rgba(6,182,212,0.6)] scale-110"
+                  className="w-16 h-16 rounded-none flex items-center justify-center mb-5 bg-cyan-400 text-black"
                 >
-                  <ImageDown data-drop-zone="media" className="w-10 h-10" />
+                  <ImageDown data-drop-zone="media" className="w-8 h-8" />
                 </div>
                 <div data-drop-zone="media" className="space-y-2 max-w-md">
-                  <span data-drop-zone="media" className="inline-block px-3 py-1 rounded-md bg-cyan-400/15 text-cyan-300 font-mono text-xs uppercase font-bold tracking-wider">
+                  <span data-drop-zone="media" className="inline-block px-3 py-1 rounded-none bg-cyan-400/15 text-cyan-300 font-mono text-xs uppercase font-bold tracking-wider">
                     Direct Download
                   </span>
                   <h3 data-drop-zone="media" className="text-2xl font-bold text-white">Save to Media Library</h3>
@@ -368,7 +368,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                 </div>
                 <div
                   data-drop-zone="media"
-                  className="mt-8 px-6 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold bg-cyan-400 text-black shadow-lg animate-pulse"
+                  className="mt-8 px-6 py-2.5 rounded-none font-mono text-xs sm:text-sm font-bold bg-cyan-400 text-black animate-pulse"
                 >
                   ✨ Release anywhere to Save Web Image!
                 </div>
@@ -379,24 +379,24 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
               {/* Option 1: Video Reference */}
               <div
                 data-drop-zone="video"
-                className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 cursor-pointer ${
+                className={`relative flex flex-col items-center text-center p-8 rounded-none border-2 transition-all duration-200 cursor-pointer ${
                   hoveredZone === "video"
-                    ? "border-[var(--accent)] bg-[var(--accent-muted)] shadow-[var(--shadow-glow-md)] scale-[1.03]"
+                    ? "border-[var(--accent)] bg-[var(--accent-muted)]"
                     : "border-[var(--accent-border)] bg-[#12141a]/80"
                 }`}
               >
                 <div
                   data-drop-zone="video"
-                  className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
+                  className={`w-14 h-14 rounded-none flex items-center justify-center mb-4 transition-all duration-200 ${
                     hoveredZone === "video"
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-md)] scale-110"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)]"
                       : "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)]"
                   }`}
                 >
-                  <Film data-drop-zone="video" className="w-8 h-8" />
+                  <Film data-drop-zone="video" className="w-7 h-7" />
                 </div>
                 <div data-drop-zone="video" className="space-y-2">
-                  <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-md bg-[var(--accent-subtle)] text-[var(--accent)] font-mono text-[10px] uppercase font-bold tracking-wider">
+                  <span data-drop-zone="video" className="inline-block px-2.5 py-0.5 rounded-none bg-[var(--accent-subtle)] text-[var(--accent)] font-mono text-[10px] uppercase font-bold tracking-wider">
                     Option 01
                   </span>
                   <h3 data-drop-zone="video" className="text-xl font-bold text-white">Video Reference</h3>
@@ -406,9 +406,9 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                 </div>
                 <div
                   data-drop-zone="video"
-                  className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
+                  className={`mt-6 px-4 py-2 rounded-none font-mono text-xs font-semibold transition-all duration-200 ${
                     hoveredZone === "video"
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] shadow-lg"
+                      ? "bg-[var(--accent)] text-[var(--accent-text)]"
                       : "bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)]"
                   }`}
                 >
@@ -419,24 +419,24 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
               {/* Option 2: Media Asset */}
               <div
                 data-drop-zone="media"
-                className={`relative flex flex-col items-center text-center p-8 rounded-3xl border-2 transition-all duration-200 cursor-pointer ${
+                className={`relative flex flex-col items-center text-center p-8 rounded-none border-2 transition-all duration-200 cursor-pointer ${
                   hoveredZone === "media"
-                    ? "border-sky-400 bg-sky-500/20 shadow-[0_0_60px_rgba(56,189,248,0.4)] scale-[1.03]"
+                    ? "border-sky-400 bg-sky-500/20"
                     : "border-sky-500/30 bg-[#12141a]/80"
                 }`}
               >
                 <div
                   data-drop-zone="media"
-                  className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 transition-all duration-200 ${
+                  className={`w-14 h-14 rounded-none flex items-center justify-center mb-4 transition-all duration-200 ${
                     hoveredZone === "media"
-                      ? "bg-sky-400 text-black shadow-[0_0_30px_rgba(56,189,248,0.6)] scale-110"
+                      ? "bg-sky-400 text-black"
                       : "bg-sky-500/15 border border-sky-500/40 text-sky-400"
                   }`}
                 >
-                  <Folder data-drop-zone="media" className="w-8 h-8" />
+                  <Folder data-drop-zone="media" className="w-7 h-7" />
                 </div>
                 <div data-drop-zone="media" className="space-y-2">
-                  <span data-drop-zone="media" className="inline-block px-2.5 py-0.5 rounded-md bg-sky-400/10 text-sky-300 font-mono text-[10px] uppercase font-bold tracking-wider">
+                  <span data-drop-zone="media" className="inline-block px-2.5 py-0.5 rounded-none bg-sky-400/10 text-sky-300 font-mono text-[10px] uppercase font-bold tracking-wider">
                     Option 02
                   </span>
                   <h3 data-drop-zone="media" className="text-xl font-bold text-white">Media Asset</h3>
@@ -446,7 +446,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
                 </div>
                 <div
                   data-drop-zone="media"
-                  className={`mt-6 px-4 py-2 rounded-xl font-mono text-xs font-semibold transition-all duration-200 ${
+                  className={`mt-6 px-4 py-2 rounded-none font-mono text-xs font-semibold transition-all duration-200 ${
                     hoveredZone === "media"
                       ? "bg-sky-400 text-black shadow-lg"
                       : "bg-sky-400/10 border border-sky-400/20 text-sky-300"
@@ -459,7 +459,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
           )}
 
           <p className="text-xs font-mono text-white/40">
-            Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white/70">ESC</kbd> or drag outside window to cancel
+            Press <kbd className="px-1.5 py-0.5 rounded-none bg-white/10 text-white/70">ESC</kbd> or drag outside window to cancel
           </p>
         </div>
       </div>

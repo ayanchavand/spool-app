@@ -68,7 +68,7 @@ export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
           Blender {blenderConnected ? "Connected" : "Idle"}
         </span>
         {blenderConnected && (
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse inline-block" />
+          <span className="h-1.5 w-1.5 rounded-none bg-emerald-400 animate-pulse inline-block" />
         )}
       </div>
 
@@ -79,7 +79,7 @@ export function StatusBar({ videoCount, clipCount }: StatusBarProps) {
             fontFamily: "var(--font-mono)",
             fontSize: "10px",
             padding: "1px 5px",
-            borderRadius: "var(--radius-xs)",
+            borderRadius: "0px",
             background: "var(--surface-3)",
             border: "1px solid var(--border-default)",
             color: "var(--text-ghost)",

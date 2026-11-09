@@ -41,7 +41,7 @@ import { useSendToBlender } from "../../lib/useSendToBlender";
 import { useFeature } from "../../lib/featuresContext";
 import { useVaultNavigate } from "../../lib/router";
 import { DrawingCanvas, type DrawingCanvasRef, type DrawingStroke } from "./DrawingCanvas";
-import { DrawingToolbar } from "./DrawingToolbar";
+import { DrawingToolbar } from "../../components/drawing/DrawingToolbar";
 
 interface MediaLightboxProps {
   item: FeedMediaItem;
@@ -149,7 +149,7 @@ export function MediaLightbox({
 
   // Auto-hide HUD on idle (paused when draw mode is active)
   useEffect(() => {
-    const handleMouseMove = () => {
+    const showAndResetHud = () => {
       setIsHudVisible(true);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       if (!isDrawMode) {
@@ -159,9 +159,13 @@ export function MediaLightbox({
       }
     };
 
-    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mousemove", showAndResetHud);
+    window.addEventListener("pointerdown", showAndResetHud);
+    window.addEventListener("pointermove", showAndResetHud);
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mousemove", showAndResetHud);
+      window.removeEventListener("pointerdown", showAndResetHud);
+      window.removeEventListener("pointermove", showAndResetHud);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     };
   }, [isDrawMode]);
@@ -263,10 +267,14 @@ export function MediaLightbox({
           onClose();
         }
       } else if (e.key === "d" || e.key === "D") {
-        if (isImage) {
-          e.preventDefault();
-          setIsDrawMode((prev) => !prev);
-        }
+        e.preventDefault();
+        setIsDrawMode((prev) => {
+          const next = !prev;
+          if (next && videoRef.current && !videoRef.current.paused) {
+            videoRef.current.pause();
+          }
+          return next;
+        });
       } else if (isDrawMode && (e.key === "e" || e.key === "E")) {
         e.preventDefault();
         setDrawTool("eraser");
@@ -356,15 +364,72 @@ export function MediaLightbox({
     else handleZoomOut();
   };
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const activePointersRef = useRef<Map<number, { clientX: number; clientY: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    zoom: number;
+    midX: number;
+    midY: number;
+    pan: { x: number; y: number };
+  } | null>(null);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    if (activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (!p0 || !p1) return;
+      const dist = Math.hypot(p0.clientX - p1.clientX, p0.clientY - p1.clientY);
+      const midX = (p0.clientX + p1.clientX) / 2;
+      const midY = (p0.clientY + p1.clientY) / 2;
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        zoom,
+        midX,
+        midY,
+        pan: { ...pan },
+      };
+      isPanningRef.current = false;
+      return;
+    }
+
     if (isDrawMode && e.button === 0) return;
-    if (!isImage || zoom <= 1) return;
+    if (zoom <= 1) return;
     isPanningRef.current = true;
     panStartRef.current = { x: e.clientX, y: e.clientY };
     panOriginRef.current = { ...pan };
+    try {
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {}
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent) => {
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (!p0 || !p1) return;
+      const dist = Math.hypot(p0.clientX - p1.clientX, p0.clientY - p1.clientY);
+      const midX = (p0.clientX + p1.clientX) / 2;
+      const midY = (p0.clientY + p1.clientY) / 2;
+
+      const scale = dist / pinchStartRef.current.dist;
+      const nextZoom = Math.max(0.5, Math.min(5, pinchStartRef.current.zoom * scale));
+      const dx = midX - pinchStartRef.current.midX;
+      const dy = midY - pinchStartRef.current.midY;
+
+      setZoom(nextZoom);
+      setPan({
+        x: pinchStartRef.current.pan.x + dx,
+        y: pinchStartRef.current.pan.y + dy,
+      });
+      return;
+    }
+
     if (!isPanningRef.current) return;
     const dx = e.clientX - panStartRef.current.x;
     const dy = e.clientY - panStartRef.current.y;
@@ -374,8 +439,17 @@ export function MediaLightbox({
     });
   };
 
-  const handleMouseUp = () => {
-    isPanningRef.current = false;
+  const handlePointerUp = (e: React.PointerEvent) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (isPanningRef.current) {
+      isPanningRef.current = false;
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
   };
 
   // Build composite CSS transform and filter string matching gesture studio
@@ -408,18 +482,18 @@ export function MediaLightbox({
         }`}
       >
         {/* Left: Close & Title Info */}
-        <div className="flex items-center gap-2.5 pointer-events-auto shrink-0">
+        <div className="flex items-center gap-2 pointer-events-auto shrink-0">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close lightbox"
-            className="flex items-center gap-1.5 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 backdrop-blur-xl transition cursor-pointer shadow-lg"
+            className="flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 backdrop-blur-xl transition cursor-pointer shadow-lg"
           >
             <X className="h-3.5 w-3.5" />
             <span>Close</span>
           </button>
 
-          <div className="flex items-center gap-2 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3.5 py-1.5 backdrop-blur-xl shadow-lg">
+          <div className="flex items-center gap-2 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 backdrop-blur-xl shadow-lg">
             <span className="flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[var(--accent)]">
               {isVideoOrClip ? <Film className="h-3 w-3" /> : <ImageIcon className="h-3 w-3 text-emerald-400" />}
               {item.mediaType}
@@ -438,7 +512,7 @@ export function MediaLightbox({
         <div className="flex items-center justify-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar py-0.5 max-w-[48vw]">
           {/* Folder breadcrumb pill */}
           {folderBreadcrumbs.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
+            <div className="inline-flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
               <Folder className="h-3 w-3 text-[var(--accent)] shrink-0" />
               <div className="flex items-center gap-1">
                 {folderBreadcrumbs.map((crumb, idx) => (
@@ -470,7 +544,7 @@ export function MediaLightbox({
                 onClose();
               }}
               aria-label={`Filter by tag ${t}`}
-              className={`rv-tag ${getTagColorClass(t)} pointer-events-auto backdrop-blur-xl shadow-lg hover:scale-105 transition cursor-pointer text-[10px] py-1 px-2.5 shrink-0`}
+              className={`rv-tag ${getTagColorClass(t)} pointer-events-auto rounded-none backdrop-blur-xl shadow-lg hover:scale-105 transition cursor-pointer text-[10px] py-1 px-2.5 shrink-0`}
             >
               #{t}
             </button>
@@ -480,7 +554,7 @@ export function MediaLightbox({
             <button
               onClick={() => onOpenTagEditor(item)}
               title="Edit tags"
-              className="flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[rgba(24,24,32,0.88)] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-xl pointer-events-auto transition cursor-pointer shadow-lg shrink-0"
+              className="flex items-center gap-1 rounded-none border border-[var(--accent-border)] bg-[rgba(18,18,24,0.95)] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-xl pointer-events-auto transition cursor-pointer shadow-lg shrink-0"
             >
               <Tag className="h-2.5 w-2.5" />
               <span>Edit</span>
@@ -491,13 +565,13 @@ export function MediaLightbox({
         {/* Right: Zoom & Fullscreen Controls */}
         <div className="flex items-center gap-2 pointer-events-auto shrink-0">
           {isImage && (
-            <div className="flex items-center gap-1 rounded-full bg-[rgba(24,24,32,0.88)] p-1 px-2 border border-[rgba(255,255,255,0.12)] backdrop-blur-xl shadow-lg">
+            <div className="flex items-center gap-1 rounded-none bg-[rgba(18,18,24,0.95)] p-1 px-2 border border-[rgba(255,255,255,0.14)] backdrop-blur-xl shadow-lg">
               <HudTooltip label="Zoom Out" side="bottom">
                 <button
                   onClick={handleZoomOut}
                   disabled={zoom <= 1}
                   aria-label="Zoom Out"
-                  className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
+                  className="p-1 rounded-none text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
                 >
                   <ZoomOut className="h-3.5 w-3.5" />
                 </button>
@@ -512,7 +586,7 @@ export function MediaLightbox({
                   onClick={handleZoomIn}
                   disabled={zoom >= 5}
                   aria-label="Zoom In"
-                  className="p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
+                  className="p-1 rounded-none text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 transition cursor-pointer"
                 >
                   <ZoomIn className="h-3.5 w-3.5" />
                 </button>
@@ -523,7 +597,7 @@ export function MediaLightbox({
                   <button
                     onClick={resetZoom}
                     aria-label="Reset Zoom"
-                    className="p-1 rounded-full text-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    className="p-1 rounded-none text-[var(--accent)] hover:text-[var(--text-primary)] transition cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
                   </button>
@@ -538,7 +612,7 @@ export function MediaLightbox({
               type="button"
               onClick={handleToggleFullscreen}
               aria-label="Toggle Fullscreen"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[rgba(24,24,32,0.88)] border border-[rgba(255,255,255,0.12)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] backdrop-blur-xl transition cursor-pointer shadow-lg"
+              className="flex h-8 w-8 items-center justify-center rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] backdrop-blur-xl transition cursor-pointer shadow-lg"
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
@@ -548,12 +622,12 @@ export function MediaLightbox({
 
       {/* ── Main Viewport Area ── */}
       <div
-        className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden"
+        className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden touch-none"
         onWheel={handleWheel}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         style={{ cursor: zoom > 1 ? (isPanningRef.current ? "grabbing" : "grab") : "default" }}
       >
         {/* Left Arrow Button */}
@@ -569,9 +643,9 @@ export function MediaLightbox({
                 onPrev();
               }}
               aria-label="Previous Media"
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(18,18,24,0.8)] border border-[rgba(255,255,255,0.12)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-300 hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
+              className="flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
             >
-              <ChevronLeft className="h-6 w-6" />
+              <ChevronLeft className="h-5 w-5" />
             </button>
           </HudTooltip>
         </div>
@@ -589,73 +663,68 @@ export function MediaLightbox({
                 onNext();
               }}
               aria-label="Next Media"
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(18,18,24,0.8)] border border-[rgba(255,255,255,0.12)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-300 hover:scale-110 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
+              className="flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
             >
-              <ChevronRight className="h-6 w-6" />
+              <ChevronRight className="h-5 w-5" />
             </button>
           </HudTooltip>
         </div>
 
         {/* Central Media Canvas */}
         <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
-          {isVideoOrClip ? (
-            <video
-              ref={videoRef}
-              key={activeMediaUrl}
-              src={activeMediaUrl}
-              controls
-              autoPlay
-              playsInline
-              className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-lg pointer-events-auto transition-all duration-150"
-              style={{
-                transform: mediaTransform,
-                filter: mediaFilter,
-                transformOrigin: "center center",
-              }}
-            />
-          ) : (
-            <div
-              className="relative inline-flex items-center justify-center max-h-[82vh] max-w-[90vw] pointer-events-auto transition-all duration-150"
-              style={{
-                transform: mediaTransform,
-                filter: mediaFilter,
-                transformOrigin: "center center",
-              }}
-            >
+          <div
+            className="relative inline-flex items-center justify-center max-h-[82vh] max-w-[90vw] pointer-events-auto transition-all duration-150"
+            style={{
+              transform: mediaTransform,
+              filter: mediaFilter,
+              transformOrigin: "center center",
+            }}
+          >
+            {isVideoOrClip ? (
+              <video
+                ref={videoRef}
+                key={activeMediaUrl}
+                src={activeMediaUrl}
+                controls={!isDrawMode}
+                autoPlay
+                playsInline
+                className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-none pointer-events-auto transition-all duration-150"
+              />
+            ) : (
               <img
                 key={activeMediaUrl}
                 src={activeMediaUrl}
                 alt={item.title}
                 draggable={false}
-                className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-lg select-none block pointer-events-auto"
+                className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-none select-none block pointer-events-auto"
               />
-              <DrawingCanvas
-                ref={drawingCanvasRef}
-                isDrawMode={isDrawMode}
-                tool={drawTool}
-                color={drawColor}
-                size={drawSize}
-                isVisible={isSketchVisible}
-                initialStrokes={drawingsMap.current.get(activeMediaPath) || []}
-                onHistoryChange={(undo, redo) => {
-                  setCanUndo(undo);
-                  setCanRedo(redo);
-                }}
-                onStrokesUpdate={(strokes) => {
-                  drawingsMap.current.set(activeMediaPath, strokes);
-                }}
-              />
-            </div>
-          )}
+            )}
+            <DrawingCanvas
+              ref={drawingCanvasRef}
+              isDrawMode={isDrawMode}
+              tool={drawTool}
+              color={drawColor}
+              size={drawSize}
+              isVisible={isSketchVisible}
+              initialStrokes={drawingsMap.current.get(activeMediaPath) || []}
+              onHistoryChange={(undo, redo) => {
+                setCanUndo(undo);
+                setCanRedo(redo);
+              }}
+              onStrokesUpdate={(strokes) => {
+                drawingsMap.current.set(activeMediaPath, strokes);
+              }}
+            />
+          </div>
 
           {/* Grid Overlay Component */}
           <GestureGridOverlay type={gridOverlay} />
         </div>
       </div>
 
-      {/* ── Bottom Floating Control Deck (Practice-Studio Style Pill Deck) ── */}
+      {/* ── Bottom Floating Control Deck (Flat Pro Deck) ── */}
       <div
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 rounded-full bg-[rgba(18,18,24,0.92)] border border-[rgba(255,255,255,0.12)] p-2 px-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.8)] backdrop-blur-2xl transition-all duration-300 pointer-events-auto ${
+        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 rounded-none bg-[rgba(12,13,18,0.96)] border border-[rgba(255,255,255,0.14)] p-1.5 px-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.85)] backdrop-blur-2xl transition-all duration-200 pointer-events-auto ${
           isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4 pointer-events-none"
         }`}
       >
@@ -669,9 +738,9 @@ export function MediaLightbox({
                 onPrev();
               }}
               aria-label="Previous Media"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12 transition cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -683,14 +752,14 @@ export function MediaLightbox({
                 onNext();
               }}
               aria-label="Next Media"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12 transition cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
         </div>
 
-        <div className="w-[1px] h-5 bg-white/12" />
+        <div className="w-[1px] h-4 bg-white/12 mx-0.5" />
 
         {/* Artist Checking Tools Group (Flip H, Flip V, Grayscale, High Contrast, Grid) */}
         <div className="flex items-center gap-1">
@@ -700,13 +769,13 @@ export function MediaLightbox({
               type="button"
               onClick={() => setIsFlippedH((prev) => !prev)}
               aria-label="Flip Horizontal"
-              className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none text-xs font-mono transition cursor-pointer ${
                 isFlippedH
                   ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
-                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12"
               }`}
             >
-              <FlipHorizontal className="h-4 w-4" />
+              <FlipHorizontal className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -716,13 +785,13 @@ export function MediaLightbox({
               type="button"
               onClick={() => setIsFlippedV((prev) => !prev)}
               aria-label="Flip Vertical"
-              className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none text-xs font-mono transition cursor-pointer ${
                 isFlippedV
                   ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
-                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12"
               }`}
             >
-              <FlipVertical className="h-4 w-4" />
+              <FlipVertical className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -732,13 +801,13 @@ export function MediaLightbox({
               type="button"
               onClick={() => setIsGrayscale((prev) => !prev)}
               aria-label="Toggle Grayscale"
-              className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none text-xs font-mono transition cursor-pointer ${
                 isGrayscale
                   ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
-                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12"
               }`}
             >
-              <Contrast className="h-4 w-4" />
+              <Contrast className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -748,13 +817,13 @@ export function MediaLightbox({
               type="button"
               onClick={() => setIsHighContrast((prev) => !prev)}
               aria-label="Toggle High Contrast"
-              className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none text-xs font-mono transition cursor-pointer ${
                 isHighContrast
                   ? "bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold shadow-sm"
-                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12"
               }`}
             >
-              <SunMedium className="h-4 w-4" />
+              <SunMedium className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -771,18 +840,18 @@ export function MediaLightbox({
                 })
               }
               aria-label="Cycle Grid Overlay"
-              className={`flex items-center justify-center h-8 w-8 rounded-full text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none text-xs font-mono transition cursor-pointer ${
                 gridOverlay !== "none"
                   ? "bg-[rgba(56,189,248,0.2)] border border-[rgba(56,189,248,0.6)] text-[#38bdf8] font-bold shadow-sm"
-                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+                  : "bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12"
               }`}
             >
-              <Grid className="h-4 w-4" />
+              <Grid className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
         </div>
 
-        <div className="w-[1px] h-5 bg-white/12" />
+        <div className="w-[1px] h-4 bg-white/12 mx-0.5" />
 
         {/* Feature Actions Group (Blender, Palette, Moodboard, Practice, Copy, Favorite, Delete, Link) */}
         <div className="flex items-center gap-1">
@@ -799,9 +868,9 @@ export function MediaLightbox({
                 })
               }
               aria-label="Send to Blender"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-muted)] hover:border-[var(--accent)] hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-muted)] hover:border-[var(--accent)] transition cursor-pointer shadow-sm"
             >
-              <BlenderIcon size={15} />
+              <BlenderIcon size={14} />
             </button>
           </HudTooltip>
 
@@ -811,9 +880,9 @@ export function MediaLightbox({
               type="button"
               onClick={() => onOpenPalette(item)}
               aria-label="Color Palette"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--gradient-accent-soft)] border border-[var(--accent-border)] text-[var(--accent)] hover:border-[var(--accent)] active:scale-95 transition cursor-pointer shadow-sm"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:border-[var(--accent)] transition cursor-pointer"
             >
-              <Palette className="h-4 w-4 text-[var(--accent)]" />
+              <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
             </button>
           </HudTooltip>
 
@@ -823,29 +892,35 @@ export function MediaLightbox({
               type="button"
               onClick={handleAddToCanvas}
               aria-label="Drop into Moodboard Canvas"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 hover:border-[var(--accent)] transition cursor-pointer"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12 hover:border-[var(--accent)] transition cursor-pointer"
             >
-              <LayoutGrid className="h-4 w-4" />
+              <LayoutGrid className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
-          {/* Breakdown Drawing Overlay Tool for Images */}
-          {isImage && (
-            <HudTooltip label={isDrawMode ? "Exit Draw Mode (D)" : "Breakdown Sketch / Draw (D)"}>
-              <button
-                type="button"
-                onClick={() => setIsDrawMode((prev) => !prev)}
-                aria-label="Toggle Breakdown Drawing Mode"
-                className={`flex items-center justify-center h-8 w-8 rounded-full border transition cursor-pointer shadow-sm ${
-                  isDrawMode
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-[var(--shadow-glow-sm)] scale-105"
-                    : "bg-white/5 border-white/8 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent-border)]"
-                }`}
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-            </HudTooltip>
-          )}
+          {/* Breakdown Drawing Overlay Tool for Images & Video Clips */}
+          <HudTooltip label={isDrawMode ? "Exit Draw Mode (D)" : "Breakdown Sketch / Draw (D)"}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsDrawMode((prev) => {
+                  const next = !prev;
+                  if (next && videoRef.current && !videoRef.current.paused) {
+                    videoRef.current.pause();
+                  }
+                  return next;
+                });
+              }}
+              aria-label="Toggle Breakdown Drawing Mode"
+              className={`flex items-center justify-center h-7 w-7 rounded-none border transition cursor-pointer ${
+                isDrawMode
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]"
+                  : "bg-white/5 border-white/8 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent-border)]"
+              }`}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          </HudTooltip>
 
           {/* Analyze Video Studio for Videos and Clips */}
           {isVideoOrClip && (
@@ -854,18 +929,20 @@ export function MediaLightbox({
                 type="button"
                 onClick={() => {
                   const curTime = videoRef.current?.currentTime || 0;
+                  const parsedFps = (item as any).framerate ? parseFloat((item as any).framerate) : undefined;
                   onClose();
                   navigate({
                     view: "ANALYZE_VIDEO",
                     mediaPath: item.mediaPath,
                     initialTime: curTime,
                     backView: "CLIP_FEED",
+                    framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
                   });
                 }}
                 aria-label="Analyze Video"
-                className="flex items-center justify-center h-8 w-8 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:scale-105 active:scale-95 transition cursor-pointer shadow-sm"
+                className="flex items-center justify-center h-7 w-7 rounded-none bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer shadow-sm"
               >
-                <ScanLine className="h-4 w-4" />
+                <ScanLine className="h-3.5 w-3.5" />
               </button>
             </HudTooltip>
           )}
@@ -876,9 +953,9 @@ export function MediaLightbox({
               type="button"
               onClick={() => onCopyPath(item.mediaPath)}
               aria-label="Copy Path"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12 transition cursor-pointer"
             >
-              <Copy className="h-4 w-4" />
+              <Copy className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -888,13 +965,13 @@ export function MediaLightbox({
               type="button"
               onClick={() => onToggleFavorite(item.id)}
               aria-label="Toggle Favorite"
-              className={`flex items-center justify-center h-8 w-8 rounded-full border transition cursor-pointer ${
+              className={`flex items-center justify-center h-7 w-7 rounded-none border transition cursor-pointer ${
                 isFavorite
                   ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] shadow-sm"
                   : "bg-white/5 text-[var(--text-secondary)] border-white/8 hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)]"
               }`}
             >
-              <Star className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />
+              <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
             </button>
           </HudTooltip>
 
@@ -904,9 +981,9 @@ export function MediaLightbox({
               type="button"
               onClick={() => onDeleteRequest(item)}
               aria-label="Delete File"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500 transition cursor-pointer"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500 transition cursor-pointer"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
 
@@ -917,16 +994,16 @@ export function MediaLightbox({
               target="_blank"
               rel="noreferrer"
               aria-label="Direct Link"
-              className="flex items-center justify-center h-8 w-8 rounded-full bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition"
+              className="flex items-center justify-center h-7 w-7 rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-white hover:bg-white/12 transition"
             >
-              <ExternalLink className="h-4 w-4" />
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </HudTooltip>
         </div>
       </div>
 
       {/* ── Floating Breakdown Drawing Toolbar HUD (Active when isDrawMode is ON) ── */}
-      {isDrawMode && isImage && (
+      {isDrawMode && (
         <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-auto">
           <DrawingToolbar
             tool={drawTool}

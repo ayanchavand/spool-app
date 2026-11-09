@@ -1,78 +1,17 @@
 import { motion } from "framer-motion";
-import {
-  Sparkles,
-  Shuffle,
-  RefreshCw,
-  LayoutGrid,
-  Grid3x3,
-  Grid2x2,
-  SlidersHorizontal,
-  ChevronDown,
-  Tv,
-} from "lucide-react";
-import type { GridDensity, SortOption } from "./types";
-import type { LibraryConfig } from "@reference-vault/shared";
-import { motionPhysics } from "../../lib/motionTokens";
+import { Sparkles } from "lucide-react";
 
 interface FeedToolbarProps {
   totalVisible: number;
   totalFiltered: number;
-  gridDensity: GridDensity;
-  setGridDensity: (d: GridDensity) => void;
-  sortOption: SortOption;
-  setSortOption: (s: SortOption) => void;
-  feedViewMode: "feed" | "grid";
-  onChangeFeedViewMode: (m: "feed" | "grid") => void;
-  onShuffle: () => void;
-  onRefresh: () => void;
-  isLoading: boolean;
-  libraryConfig?: LibraryConfig | null;
 }
 
 export function FeedToolbar({
   totalVisible,
   totalFiltered,
-  gridDensity,
-  setGridDensity,
-  sortOption,
-  setSortOption,
-  feedViewMode,
-  onChangeFeedViewMode,
-  onShuffle,
-  onRefresh,
-  isLoading,
-  libraryConfig,
 }: FeedToolbarProps) {
-  const densityBtn = (d: GridDensity, icon: React.ReactNode, title: string) => {
-    const isSelected = gridDensity === d;
-    return (
-      <button
-        onClick={() => setGridDensity(d)}
-        title={title}
-        aria-label={title}
-        aria-pressed={isSelected}
-        className="relative rounded-lg p-1.5 transition-colors text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
-      >
-        {isSelected && (
-          <motion.div
-            layoutId="activeGridDensityPill"
-            className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
-            transition={motionPhysics.snappy}
-          />
-        )}
-        <span
-          className={`relative z-10 block transition-colors ${
-            isSelected ? "text-[var(--accent-text)] font-semibold" : "text-inherit"
-          }`}
-        >
-          {icon}
-        </span>
-      </button>
-    );
-  };
-
   return (
-    <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-1 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-center sm:justify-between">
       {/* Title + count */}
       <div>
         <div className="flex items-center gap-2">
@@ -97,112 +36,6 @@ export function FeedToolbar({
         <p className="mt-1 text-xs text-[var(--text-tertiary)] font-mono">
           Browse, filter, and discover all your visual references in one place
         </p>
-      </div>
-
-      {/* Controls toolbar */}
-      <div className="flex flex-wrap items-center gap-2.5" role="toolbar" aria-label="Feed controls">
-        {/* Grid density (only for grid mode) */}
-        {feedViewMode === "grid" && (
-          <div
-            className="flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono backdrop-blur-md"
-            role="group"
-            aria-label="Grid density"
-          >
-            {densityBtn("compact", <Grid3x3 className="h-3.5 w-3.5" />, "Compact View (5-7 Columns)")}
-            {densityBtn("balanced", <LayoutGrid className="h-3.5 w-3.5" />, "Balanced View (3-5 Columns)")}
-            {densityBtn("showcase", <Grid2x2 className="h-3.5 w-3.5" />, "Showcase View (1-3 Columns)")}
-          </div>
-        )}
-
-        {/* Sort selector */}
-        <div className="relative flex items-center">
-          <SlidersHorizontal className="absolute left-2.5 h-3.5 w-3.5 text-[var(--accent)] pointer-events-none" aria-hidden="true" />
-          <label htmlFor="feed-sort-select" className="sr-only">Sort order</label>
-          <select
-            id="feed-sort-select"
-            value={sortOption}
-            onChange={(e) => setSortOption(e.target.value as SortOption)}
-            className="appearance-none rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-8 pr-7 py-1.5 font-mono text-[0.72rem] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
-          >
-            <option value="shuffle" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Shuffle / Random</option>
-            <option value="title-asc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Title (A → Z)</option>
-            <option value="title-desc" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Title (Z → A)</option>
-            <option value="type" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Media Type</option>
-            <option value="aspect-wide" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Landscape First</option>
-            <option value="aspect-tall" className="bg-[var(--surface-1)] text-[var(--text-primary)]">Sort: Portrait First</option>
-          </select>
-          <ChevronDown className="absolute right-2 h-3.5 w-3.5 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
-        </div>
-
-        {/* View mode toggle with fluid sliding indicator */}
-        <div
-          className="flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono text-[0.72rem] backdrop-blur-md"
-          role="group"
-          aria-label="View mode"
-        >
-          <button
-            onClick={() => onChangeFeedViewMode("feed")}
-            aria-pressed={feedViewMode === "feed"}
-            className="relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            {feedViewMode === "feed" && (
-              <motion.div
-                layoutId="activeFeedViewModePill"
-                className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
-                transition={motionPhysics.snappy}
-              />
-            )}
-            <Tv className={`h-3.5 w-3.5 relative z-10 ${feedViewMode === "feed" ? "text-[var(--accent-text)]" : ""}`} aria-hidden="true" />
-            <span className={`relative z-10 ${feedViewMode === "feed" ? "text-[var(--accent-text)] font-semibold" : ""}`}>
-              Immersive
-            </span>
-          </button>
-
-          <button
-            onClick={() => onChangeFeedViewMode("grid")}
-            aria-pressed={feedViewMode === "grid"}
-            className="relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            {feedViewMode === "grid" && (
-              <motion.div
-                layoutId="activeFeedViewModePill"
-                className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
-                transition={motionPhysics.snappy}
-              />
-            )}
-            <LayoutGrid className={`h-3.5 w-3.5 relative z-10 ${feedViewMode === "grid" ? "text-[var(--accent-text)]" : ""}`} aria-hidden="true" />
-            <span className={`relative z-10 ${feedViewMode === "grid" ? "text-[var(--accent-text)] font-semibold" : ""}`}>
-              Grid
-            </span>
-          </button>
-        </div>
-
-        {/* Shuffle */}
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.95, rotate: -15 }}
-          onClick={onShuffle}
-          title="Randomize feed order"
-          aria-label="Shuffle media feed"
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] px-3.5 py-1.5 font-mono text-[0.72rem] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition-all cursor-pointer"
-        >
-          <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-          Shuffle
-        </motion.button>
-
-        {/* Refresh */}
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={onRefresh}
-          disabled={isLoading}
-          title="Re-scan media library"
-          aria-label="Refresh media library"
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] px-3 py-1.5 font-mono text-[0.72rem] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] disabled:opacity-40 transition-all cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" />
-          Refresh
-        </motion.button>
       </div>
     </div>
   );

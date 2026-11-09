@@ -4,11 +4,9 @@ import {
   LayoutGrid,
   Plus,
   Trash2,
-  RotateCcw,
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Save,
   Check,
   Magnet,
   Pipette,
@@ -18,8 +16,6 @@ import {
   Keyboard,
   Eye,
   Search,
-  Sliders,
-  Sparkles,
 } from "lucide-react";
 import type { CanvasBoard, CanvasBoardInfo, CanvasViewport } from "@reference-vault/shared";
 
@@ -67,10 +63,6 @@ export function CanvasHeaderBar({
   onCreateBoard,
   onDeleteBoard,
   onClearCanvas,
-  onAddTextNote,
-  onOpenPinterestModal,
-  onNavigateToPractice,
-  onAutoPack,
   isSnappingEnabled,
   onToggleSnapping,
   isEyedropperActive,
@@ -84,7 +76,6 @@ export function CanvasHeaderBar({
   onZoomOut,
   onResetZoom,
   onFitSelectedOrAll,
-  onFitAll,
   isSaving,
   saveSuccess,
   isZenMode,
@@ -92,7 +83,6 @@ export function CanvasHeaderBar({
   onOpenShortcuts,
   canvasTheme,
   onChangeCanvasTheme,
-  hasMediaItems,
 }: CanvasHeaderBarProps) {
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [boardSearch, setBoardSearch] = useState("");
@@ -126,40 +116,50 @@ export function CanvasHeaderBar({
     { id: "slate", label: "Slate Deep", bg: "#171b26" },
   ];
 
+  const syncTooltip = isSaving
+    ? "Saving board layout..."
+    : saveSuccess
+    ? "All changes saved"
+    : "Board auto-saved";
+
   return (
     <motion.header
       className="rv-canvas-floating-header"
-      initial={{ opacity: 0, x: "-50%", y: -20 }}
+      initial={{ opacity: 0, x: "-50%", y: -16 }}
       animate={{
         opacity: isZenMode ? 0 : 1,
-        y: isZenMode ? -54 : 0,
+        y: isZenMode ? -52 : 0,
         x: "-50%",
         pointerEvents: isZenMode ? "none" : "auto",
       }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="rv-canvas-header-pill">
-        {/* Left Segment: Board Switcher Popover */}
+      <div className="rv-canvas-header-pill" role="toolbar" aria-label="Canvas workspace toolbar">
+        {/* Segment 1: Board Switcher + Integrated Sync Status */}
         <div className="relative" ref={boardMenuRef}>
           <button
             type="button"
-            className="rv-canvas-board-pill-btn"
+            className={`rv-canvas-board-pill-btn ${boardMenuOpen ? "rv-bar-btn-open" : ""}`}
             onClick={() => setBoardMenuOpen((prev) => !prev)}
-            title="Switch or Manage Boards"
+            title={`Switch or Manage Boards • ${syncTooltip}`}
+            aria-expanded={boardMenuOpen}
           >
-            <LayoutGrid size={14} className="text-[var(--accent)] shrink-0" />
-            <span className="rv-board-name-truncate font-semibold text-zinc-100">
+            <span
+              className={`rv-board-sync-dot ${
+                isSaving ? "rv-board-sync-saving" : "rv-board-sync-synced"
+              }`}
+              title={syncTooltip}
+            />
+            <span className="rv-board-name-truncate">
               {currentBoard?.name || "Main Board"}
             </span>
-            <span className="rv-board-count-badge">
+            <span className="rv-board-count-badge font-mono">
               {currentBoard?.nodes.length || 0}
             </span>
             <ChevronDown
-              size={13}
-              className={`text-zinc-400 transition-transform duration-150 ${
-                boardMenuOpen ? "rotate-180" : ""
-              }`}
+              size={12}
+              className={`rv-board-chevron ${boardMenuOpen ? "rotate-180" : ""}`}
             />
           </button>
 
@@ -167,19 +167,26 @@ export function CanvasHeaderBar({
             {boardMenuOpen && (
               <motion.div
                 className="rv-canvas-board-popover"
-                initial={{ opacity: 0, scale: 0.95, y: 6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 4 }}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.12 }}
               >
+                <div className="rv-popover-section-header">
+                  <span>Moodboards ({boards.length})</span>
+                  <span className="rv-popover-sync-label font-mono">
+                    {isSaving ? "Saving…" : saveSuccess ? "Saved" : "Synced"}
+                  </span>
+                </div>
+
                 {boards.length > 4 && (
                   <div className="rv-board-search-wrapper">
-                    <Search size={13} className="text-zinc-400 shrink-0" />
+                    <Search size={12} className="text-[var(--text-tertiary)] shrink-0" />
                     <input
                       autoFocus
                       type="text"
                       className="rv-board-search-input"
-                      placeholder="Search boards..."
+                      placeholder="Filter boards..."
                       value={boardSearch}
                       onChange={(e) => setBoardSearch(e.target.value)}
                     />
@@ -202,13 +209,16 @@ export function CanvasHeaderBar({
                         }}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <LayoutGrid size={13} className={isSelected ? "text-[var(--accent)]" : "text-zinc-400"} />
+                          <LayoutGrid
+                            size={12}
+                            className={isSelected ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}
+                          />
                           <span className="truncate">{b.name}</span>
                         </div>
-                        <span className="text-[11px] font-mono text-zinc-400">
-                          {b.nodeCount} items
+                        <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
+                          {b.nodeCount}
                         </span>
-                        {isSelected && <Check size={13} className="text-[var(--accent)] shrink-0 ml-1.5" />}
+                        {isSelected && <Check size={12} className="text-[var(--accent)] shrink-0 ml-1" />}
                       </button>
                     );
                   })}
@@ -223,7 +233,7 @@ export function CanvasHeaderBar({
                       onCreateBoard();
                     }}
                   >
-                    <Plus size={13} />
+                    <Plus size={12} />
                     <span>New Board</span>
                   </button>
                   <button
@@ -235,8 +245,8 @@ export function CanvasHeaderBar({
                     }}
                     title="Delete current board"
                   >
-                    <Trash2 size={13} />
-                    <span>Delete Board</span>
+                    <Trash2 size={12} />
+                    <span>Delete</span>
                   </button>
                 </div>
               </motion.div>
@@ -246,93 +256,93 @@ export function CanvasHeaderBar({
 
         <div className="rv-header-divider" />
 
-        {/* History Undo / Redo */}
-        <div className="flex items-center gap-0.5">
+        {/* Segment 2: History Undo / Redo */}
+        <div className="rv-bar-segment">
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
+            className="rv-bar-btn rv-bar-btn-icon"
             onClick={onUndo}
             disabled={!canUndo}
             title="Undo (Ctrl+Z)"
+            aria-label="Undo"
           >
-            <Undo2 size={14} className={!canUndo ? "opacity-30" : "text-zinc-200"} />
+            <Undo2 size={13} />
           </button>
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
+            className="rv-bar-btn rv-bar-btn-icon"
             onClick={onRedo}
             disabled={!canRedo}
             title="Redo (Ctrl+Y)"
+            aria-label="Redo"
           >
-            <Redo2 size={14} className={!canRedo ? "opacity-30" : "text-zinc-200"} />
+            <Redo2 size={13} />
           </button>
         </div>
 
         <div className="rv-header-divider" />
 
-        {/* Layout, Magnetic Snapping & Eyedropper */}
-        <div className="flex items-center gap-1">
+        {/* Segment 3: Magnetic Snapping & Eyedropper */}
+        <div className="rv-bar-segment">
           <button
             type="button"
-            className="rv-btn rv-btn-sm rv-btn-secondary"
-            title="Auto-Pack Layout (Ctrl+P)"
-            onClick={onAutoPack}
-          >
-            <LayoutGrid size={13} className="text-[var(--accent)]" />
-            <span>Auto-Pack</span>
-          </button>
-
-          <button
-            type="button"
-            className={`rv-icon-btn rv-icon-btn-sm ${isSnappingEnabled ? "rv-btn-active" : ""}`}
+            className={`rv-bar-btn rv-bar-btn-icon ${isSnappingEnabled ? "rv-bar-btn-active" : ""}`}
             title={`Magnetic Snapping (S): ${isSnappingEnabled ? "ON" : "OFF"}`}
+            aria-pressed={isSnappingEnabled}
             onClick={onToggleSnapping}
           >
-            <Magnet size={14} className={isSnappingEnabled ? "text-cyan-400" : ""} />
+            <Magnet size={13} />
           </button>
 
           <button
             type="button"
-            className={`rv-icon-btn rv-icon-btn-sm ${isEyedropperActive ? "rv-btn-active" : ""}`}
+            className={`rv-bar-btn rv-bar-btn-icon ${isEyedropperActive ? "rv-bar-btn-active" : ""}`}
             title={`Color Eyedropper (I): ${isEyedropperActive ? "ACTIVE" : "READY"}`}
+            aria-pressed={isEyedropperActive}
             onClick={onToggleEyedropper}
           >
-            <Pipette size={14} className={isEyedropperActive ? "text-[var(--accent)]" : ""} />
+            <Pipette size={13} />
           </button>
         </div>
 
         <div className="rv-header-divider" />
 
-        {/* Camera Controls & Zoom */}
-        <div className="flex items-center gap-1">
+        {/* Segment 4: Camera & Viewport Stepper */}
+        <div className="rv-bar-segment">
+          <div className="rv-bar-stepper">
+            <button
+              type="button"
+              className="rv-bar-btn rv-bar-btn-icon"
+              title="Zoom Out"
+              aria-label="Zoom Out"
+              onClick={onZoomOut}
+            >
+              <ZoomOut size={12} />
+            </button>
+            <button
+              type="button"
+              className="rv-zoom-display-btn font-mono"
+              title="Reset to 100% Zoom"
+              onClick={onResetZoom}
+            >
+              {Math.round(viewport.zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="rv-bar-btn rv-bar-btn-icon"
+              title="Zoom In"
+              aria-label="Zoom In"
+              onClick={onZoomIn}
+            >
+              <ZoomIn size={12} />
+            </button>
+          </div>
+
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
-            title="Zoom Out"
-            onClick={onZoomOut}
-          >
-            <ZoomOut size={13} />
-          </button>
-          <button
-            type="button"
-            className="rv-zoom-display-btn"
-            title="Reset to 100% Zoom"
-            onClick={onResetZoom}
-          >
-            {Math.round(viewport.zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
-            title="Zoom In"
-            onClick={onZoomIn}
-          >
-            <ZoomIn size={13} />
-          </button>
-          <button
-            type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
+            className="rv-bar-btn rv-bar-btn-icon"
             title="Frame Selected (F) / Fit All (Shift+F)"
+            aria-label="Frame Selected or Fit All"
             onClick={onFitSelectedOrAll}
           >
             <Maximize2 size={13} />
@@ -341,18 +351,20 @@ export function CanvasHeaderBar({
 
         <div className="rv-header-divider" />
 
-        {/* Theme, Zen Mode, Cheatsheet & Clear */}
-        <div className="flex items-center gap-1">
+        {/* Segment 5: Workspace Tone, Zen Mode, Shortcuts & Clear */}
+        <div className="rv-bar-segment">
           {/* Canvas Tone Switcher */}
           <div className="relative" ref={themeMenuRef}>
             <button
               type="button"
-              className="rv-icon-btn rv-icon-btn-sm"
-              title="Canvas Tone Theme"
+              className={`rv-bar-btn rv-bar-btn-icon ${themeMenuOpen ? "rv-bar-btn-open" : ""}`}
+              title="Canvas Background Tone"
+              aria-label="Canvas Background Tone"
+              aria-expanded={themeMenuOpen}
               onClick={() => setThemeMenuOpen((p) => !p)}
             >
-              <div
-                className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
+              <span
+                className="rv-tone-swatch-indicator"
                 style={{
                   backgroundColor:
                     themeOptions.find((t) => t.id === canvasTheme)?.bg || "#14151b",
@@ -363,12 +375,14 @@ export function CanvasHeaderBar({
               {themeMenuOpen && (
                 <motion.div
                   className="rv-theme-popover"
-                  initial={{ opacity: 0, scale: 0.94, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.94, y: 4 }}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
                   transition={{ duration: 0.12 }}
                 >
-                  <span className="text-[10px] font-mono text-zinc-400 px-2 py-1 block">Canvas Tone</span>
+                  <div className="rv-popover-section-header">
+                    <span>Canvas Surface</span>
+                  </div>
                   {themeOptions.map((t) => (
                     <button
                       key={t.id}
@@ -379,9 +393,14 @@ export function CanvasHeaderBar({
                         setThemeMenuOpen(false);
                       }}
                     >
-                      <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: t.bg }} />
-                      <span className="text-xs">{t.label}</span>
-                      {canvasTheme === t.id && <Check size={12} className="text-[var(--accent)] ml-auto" />}
+                      <span
+                        className="rv-tone-swatch-indicator"
+                        style={{ backgroundColor: t.bg }}
+                      />
+                      <span className="text-xs font-medium">{t.label}</span>
+                      {canvasTheme === t.id && (
+                        <Check size={12} className="text-[var(--accent)] ml-auto" />
+                      )}
                     </button>
                   ))}
                 </motion.div>
@@ -392,74 +411,36 @@ export function CanvasHeaderBar({
           {/* Zen / Fullscreen Mode */}
           <button
             type="button"
-            className={`rv-icon-btn rv-icon-btn-sm ${isZenMode ? "rv-btn-active" : ""}`}
+            className={`rv-bar-btn rv-bar-btn-icon ${isZenMode ? "rv-bar-btn-active" : ""}`}
             title="Zen Mode: Borderless Reference Canvas (Tab)"
+            aria-label="Toggle Zen Mode"
+            aria-pressed={isZenMode}
             onClick={onToggleZenMode}
           >
-            <Eye size={14} className={isZenMode ? "text-[var(--accent)]" : ""} />
+            <Eye size={13} />
           </button>
 
           {/* Keyboard Shortcuts Cheat Sheet */}
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm"
+            className="rv-bar-btn rv-bar-btn-icon"
             title="Keyboard Shortcuts Cheat Sheet (?)"
+            aria-label="Keyboard Shortcuts"
             onClick={onOpenShortcuts}
           >
-            <Keyboard size={14} />
+            <Keyboard size={13} />
           </button>
 
           {/* Clear Canvas */}
           <button
             type="button"
-            className="rv-icon-btn rv-icon-btn-sm rv-danger-hover"
-            title="Clear canvas items"
+            className="rv-bar-btn rv-bar-btn-icon rv-bar-btn-danger"
+            title="Clear all canvas items"
+            aria-label="Clear canvas"
             onClick={onClearCanvas}
           >
             <Trash2 size={13} />
           </button>
-        </div>
-
-        <div className="rv-header-divider" />
-
-        {/* Autosave Status Indicator */}
-        <div className="rv-autosave-indicator">
-          <AnimatePresence mode="wait">
-            {isSaving ? (
-              <motion.div
-                key="saving"
-                className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--accent)]"
-                initial={{ opacity: 0, y: -2 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 2 }}
-              >
-                <div className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-ping" />
-                <span>Saving...</span>
-              </motion.div>
-            ) : saveSuccess ? (
-              <motion.div
-                key="saved"
-                className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-400"
-                initial={{ opacity: 0, y: -2 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 2 }}
-              >
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span>Saved</span>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="idle"
-                className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400"
-                initial={{ opacity: 0, y: -2 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 2 }}
-              >
-                <div className="w-1.5 h-1.5 rounded-full bg-zinc-500/60" />
-                <span>Auto-saved</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
       </div>
     </motion.header>

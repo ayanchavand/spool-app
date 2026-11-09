@@ -1,27 +1,30 @@
 import os
 import bpy
 from bpy.types import Operator
-from ..api_client import ReferenceVaultAPIClient
+from ..api_client import SpoolAPIClient
 from ..preferences import get_preferences
 from ..utils.preview_utils import get_preview_collection
 
 
-class REFVAULT_OT_refresh_library(Operator):
-    """Fetch/refresh items from Reference Vault server"""
-    bl_idname = "refvault.refresh_library"
+class SPOOL_OT_refresh_library(Operator):
+    """Fetch/refresh items from Spool server"""
+    bl_idname = "spool.refresh_library"
     bl_label = "Refresh Library"
-    bl_description = "Fetch latest media files and previews from Reference Vault"
+    bl_description = "Fetch latest media files and previews from Spool"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
         prefs = get_preferences(context)
-        server_url = prefs.server_url if prefs else "http://localhost:4310"
+        server_url = prefs.server_url if prefs else "http://localhost:4320"
         
-        client = ReferenceVaultAPIClient(server_url)
+        client = SpoolAPIClient(server_url)
         scene = context.scene
         
-        # Clear existing PropertyCollection
-        scene.refvault_items.clear()
+        # Clear existing PropertyCollections
+        if hasattr(scene, "spool_items"):
+            scene.spool_items.clear()
+        if hasattr(scene, "refvault_items"):
+            scene.refvault_items.clear()
         
         pcoll = get_preview_collection()
 
@@ -29,8 +32,8 @@ class REFVAULT_OT_refresh_library(Operator):
         ok_media, media_list = client.scan_media()
         count = 0
         
-        filter_type = scene.refvault_media_type_filter  # ALL, IMAGE, GIF, VIDEO
-        search_query = scene.refvault_search_query.lower()
+        filter_type = getattr(scene, "spool_media_type_filter", getattr(scene, "refvault_media_type_filter", "ALL"))
+        search_query = getattr(scene, "spool_search_query", getattr(scene, "refvault_search_query", "")).lower()
         
         if ok_media and media_list:
             for item in media_list:
@@ -54,7 +57,9 @@ class REFVAULT_OT_refresh_library(Operator):
                         continue
 
                 root_p = item.get("rootPath", "") or client.get_active_library_root()
-                new_item = scene.refvault_items.add()
+                
+                # Add to spool_items collection
+                new_item = scene.spool_items.add() if hasattr(scene, "spool_items") else scene.refvault_items.add()
                 new_item.relative_path = rel_path
                 new_item.root_path = root_p
                 new_item.title = os.path.basename(rel_path) or rel_path
@@ -74,9 +79,20 @@ class REFVAULT_OT_refresh_library(Operator):
                                 new_item.icon_id = thumb_icon.icon_id
                                 new_item.thumbnail_path = local_path
                             except Exception as err:
-                                print(f"[RefVault] Thumbnail load warning: {err}")
+                                print(f"[Spool] Thumbnail load warning: {err}")
 
                 count += 1
 
-        self.report({'INFO'}, f"Loaded {count} media item(s) from Reference Vault")
+        self.report({'INFO'}, f"Loaded {count} media item(s) from Spool")
         return {'FINISHED'}
+
+
+class REFVAULT_OT_refresh_library(Operator):
+    """Legacy compatibility library refresh operator"""
+    bl_idname = "refvault.refresh_library"
+    bl_label = "Refresh Library"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        return bpy.ops.spool.refresh_library()
+

@@ -56,10 +56,6 @@ export function FolderTree({
     <div className="flex flex-col h-full overflow-y-auto pr-1 select-none font-sans text-xs space-y-3">
       {/* Smart Buckets */}
       <div className="space-y-1">
-        <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] px-2 py-1 font-semibold">
-          Views & Triage
-        </div>
-
         {/* All Files */}
         <button
           type="button"
@@ -315,7 +311,10 @@ function FolderTreeNodeItem({
 
         {/* Count badge & Action Buttons */}
         <div className="flex items-center gap-1 shrink-0 ml-1">
-          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity">
+          <div
+            className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity rv-stylus-reveal"
+            data-stylus-reveal="true"
+          >
             <button
               type="button"
               title={`Create subfolder inside "${node.name}"`}

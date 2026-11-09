@@ -58,7 +58,7 @@ func registerStaticRoutes(api chi.Router, r chi.Router, webDistPath string) {
 		if strings.HasPrefix(cType, "image/") {
 			w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 		} else {
-			w.Header().Set("Cache-Control", "public, max-age=604800, must-revalidate")
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))

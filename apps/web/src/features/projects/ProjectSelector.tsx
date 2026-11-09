@@ -15,6 +15,7 @@ interface ProjectSelectorProps {
   activeProject: ProjectInfo | null;
   onSelectProject: (project: ProjectInfo) => void;
   onProjectCreated: (project: ProjectInfo) => void;
+  compact?: boolean;
 }
 
 export function ProjectSelector({
@@ -22,6 +23,7 @@ export function ProjectSelector({
   activeProject,
   onSelectProject,
   onProjectCreated,
+  compact = false,
 }: ProjectSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -62,28 +64,44 @@ export function ProjectSelector({
   }
 
   return (
-    <div className="relative w-full text-left" ref={dropdownRef}>
+    <div className={`relative ${compact ? "w-auto" : "w-full text-left"}`} ref={dropdownRef}>
       {/* Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-between w-full gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs transition-all hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] active:scale-[0.98]"
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <Folder className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-          <span className="truncate font-medium text-[11px] text-[var(--text-primary)]">
-            {activeProject ? activeProject.name : "Select Project"}
-          </span>
-        </div>
-        <ChevronDown className={`h-3 w-3 text-[var(--text-tertiary)] shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
-      </button>
+      {compact ? (
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          className="flex items-center justify-center w-8 h-8 rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-primary)] shadow-xs transition-all hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] active:scale-[0.98]"
+          title={activeProject ? `Workspace: ${activeProject.name}` : "Select Project"}
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+          aria-label={activeProject ? `Active workspace: ${activeProject.name}` : "Select Project"}
+        >
+          <Folder className="h-4 w-4 text-[var(--accent)] shrink-0" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          className="flex items-center justify-between w-full gap-2 rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs transition-all hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] active:scale-[0.98]"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Folder className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+            <span className="truncate font-medium text-[11px] text-[var(--text-primary)]">
+              {activeProject ? activeProject.name : "Select Project"}
+            </span>
+          </div>
+          <ChevronDown className={`h-3 w-3 text-[var(--text-tertiary)] shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+        </button>
+      )}
 
       {/* Dropdown Menu */}
       {isOpen && (
         <div
-          className="absolute left-0 mt-1.5 w-full min-w-[240px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-3)] p-1.5 shadow-[var(--shadow-xl)] backdrop-blur-[var(--glass-blur-lg)] z-[var(--z-dropdown)]"
+          className={`absolute ${
+            compact ? "left-full top-0 ml-2" : "left-0 mt-1.5 w-full"
+          } min-w-[240px] rounded-none border border-[var(--border-strong)] bg-[var(--surface-3)] p-1.5 shadow-[var(--shadow-xl)] z-[var(--z-dropdown)]`}
           style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
           role="listbox"
         >
@@ -114,7 +132,7 @@ export function ProjectSelector({
                       onSelectProject(proj);
                       setIsOpen(false);
                     }}
-                    className={`flex items-center justify-between w-full rounded-lg px-2.5 py-1.5 text-xs text-left transition-all ${
+                    className={`flex items-center justify-between w-full rounded-none px-2.5 py-1.5 text-xs text-left transition-all ${
                       isActive
                         ? "bg-[var(--accent-muted)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)]"
@@ -139,7 +157,7 @@ export function ProjectSelector({
                 setIsModalOpen(true);
                 setIsOpen(false);
               }}
-              className="flex items-center justify-center gap-1.5 w-full rounded-lg bg-[var(--surface-4)] border border-[var(--border-default)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--accent-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
+              className="flex items-center justify-center gap-1.5 w-full rounded-none bg-[var(--surface-4)] border border-[var(--border-default)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--accent-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
             >
               <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>New Project</span>

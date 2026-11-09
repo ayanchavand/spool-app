@@ -1,6 +1,6 @@
 {
   "name": "reference-vault",
-  "version": "0.0.0",
+  "version": "1.8.1",
   "private": true,
   "description": "A self-hosted, filesystem-first video reference library.",
   "workspaces": [
@@ -15,6 +15,8 @@
     "desktop:build": "python3 scripts/build_desktop_linux.py",
     "desktop:build:linux": "python3 scripts/build_desktop_linux.py",
     "desktop:build:win": "python scripts/build_desktop.py",
+    "desktop:build:win:fast": "python scripts/build_desktop.py --no-package --skip-typecheck",
+    "desktop:build:win:no-package": "python scripts/build_desktop.py --no-package",
     "desktop:build:no-package": "python3 scripts/build_desktop_linux.py --no-package",
     "desktop:build:no-bundle": "python3 scripts/build_desktop_linux.py --no-bundle",
     "server:build": "cd apps/server && go build -o bin/server ./cmd/server",
@@ -30,6 +32,7 @@
     "typescript": "^5.8.2"
   },
   "optionalDependencies": {
-    "@rolldown/binding-linux-x64-gnu": "^1.2.7"
+    "@rolldown/binding-linux-x64-gnu": "^1.2.7",
+    "@rolldown/binding-win32-x64-msvc": "^1.1.5"
   }
 }

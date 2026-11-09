@@ -40,10 +40,11 @@ func registerProjectsRoutes(r chi.Router) {
 				sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Project name must not be empty.", "")
 				return
 			}
-			if strings.TrimSpace(req.LibraryRoot) != "" {
-				_ = services.SetLastLibraryRoot(strings.TrimSpace(req.LibraryRoot))
+			targetRoot := strings.TrimSpace(req.LibraryRoot)
+			if targetRoot != "" {
+				_ = services.SetLastLibraryRoot(targetRoot)
 			}
-			proj, err := createProjectByName(req.Name)
+			proj, err := createProjectInBaseDir(req.Name, targetRoot)
 			if err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), "")
 				return

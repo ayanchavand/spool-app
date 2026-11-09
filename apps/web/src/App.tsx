@@ -27,7 +27,6 @@ import {
 
 // Layout components
 import { Sidebar } from "./components/layout/Sidebar";
-import { StatusBar } from "./components/layout/StatusBar";
 import { Breadcrumb } from "./components/layout/Breadcrumb";
 import type { BreadcrumbItem } from "./components/layout/Breadcrumb";
 
@@ -36,6 +35,7 @@ import { LoadingBar } from "./components/ui/LoadingBar";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
 import { ToastProvider, useToast } from "./components/ui/ToastProvider";
+import { DynamicIsland } from "./components/ui/DynamicIsland";
 import { ThemeProvider } from "./lib/themeContext";
 import { FeaturesProvider } from "./lib/featuresContext";
 import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
@@ -98,6 +98,7 @@ import {
   useDeleteVideo,
   queryKeys,
 } from "./lib/queries";
+import { useDriveWatcher } from "./hooks/useDriveWatcher";
 
 const activeProjectStorageKey = "reference-vault.active-project-path";
 
@@ -326,6 +327,16 @@ function AppContent() {
     [navigate]
   );
 
+  // ─── External Drive Watcher ────────────────────────────────────────────────
+  const {
+    islandPayload,
+    isIslandOpen,
+    openProjectFromIsland,
+    createProjectFromIsland,
+    dismissIsland,
+  } = useDriveWatcher({ activeProject, onSelectProject: handleSelectProject });
+
+
   const handleProjectCreated = useCallback(
     async (newProj: ProjectInfo) => {
       // 1. Immediately inject the new project into query cache so projects.length > 0 immediately
@@ -501,6 +512,13 @@ function AppContent() {
   if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isBusy)) {
     return (
       <main className="rv-app-onboarding">
+        <DynamicIsland
+          payload={islandPayload}
+          isOpen={isIslandOpen}
+          onOpenProject={openProjectFromIsland}
+          onCreateProject={createProjectFromIsland}
+          onDismiss={dismissIsland}
+        />
         <Suspense fallback={<ViewSkeleton view="SELECT_LIBRARY" />}>
           <Onboarding onComplete={handleProjectCreated} />
         </Suspense>
@@ -524,7 +542,15 @@ function AppContent() {
         fontFamily: "var(--font-sans)",
       }}
     >
+      <DynamicIsland
+        payload={islandPayload}
+        isOpen={isIslandOpen}
+        onOpenProject={openProjectFromIsland}
+        onCreateProject={createProjectFromIsland}
+        onDismiss={dismissIsland}
+      />
       <LoadingBar visible={isBusy} />
+
 
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
         <Sidebar
@@ -649,10 +675,15 @@ function AppContent() {
                     }}
                     onDeleteVideo={async () => {
                       if (videoDetail) {
+                        const targetPath = videoDetail.relativePath;
                         await deleteVideoMutation.mutateAsync({
                           rootPath: activeRootPath!,
-                          videoRelativePath: videoDetail.relativePath,
+                          videoRelativePath: targetPath,
                         });
+                        queryClient.removeQueries({
+                          queryKey: queryKeys.videoDetail(activeRootPath, targetPath),
+                        });
+                        await scanQuery.refetch();
                         navigate({ view: "BROWSE_LIBRARY" });
                       }
                     }}
@@ -667,6 +698,7 @@ function AppContent() {
                     rootPath={activeRootPath}
                     mediaPath={activeRoute.mediaPath}
                     initialTime={activeRoute.initialTime}
+                    initialFps={activeRoute.framerate}
                     backView={activeRoute.backView}
                     onBack={() => {
                       if (activeRoute.backView === "VIEW_VIDEO") {
@@ -705,11 +737,6 @@ function AppContent() {
         </main>
       </div>
 
-      <StatusBar
-        videoCount={scanResult?.videos?.length ?? 0}
-        clipCount={totalClips}
-      />
-
       <nav className="rv-mobile-tabbar sm:hidden" aria-label="Main navigation">
         {mobileTabItems.map((item) => {
           const isDisabled = item.requiresProject && !activeRootPath;
@@ -738,7 +765,7 @@ function AppContent() {
                     left: "25%",
                     right: "25%",
                     height: "2px",
-                    borderRadius: "0 0 var(--radius-full) var(--radius-full)",
+                    borderRadius: "0",
                     background: "var(--accent)",
                   }}
                 />

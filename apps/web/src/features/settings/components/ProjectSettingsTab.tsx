@@ -1,22 +1,25 @@
-import React, { FormEvent, useState, useEffect } from "react";
+import React, { FormEvent, useState } from "react";
 import {
-  Folder,
   Loader2,
-  Check,
-  RefreshCw,
   FolderOpen,
   HardDrive,
-  Cpu,
-  CheckCircle2,
-  AlertTriangle,
-  History,
+  RefreshCw,
   ExternalLink,
+  Usb,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button, Input, useToast } from "../../../components/ui";
-import { ApiError, renameProject, regenerateThumbnails, fetchSystemHealth } from "../../../lib/api";
+import { ApiError, renameProject, regenerateThumbnails } from "../../../lib/api";
 import { isTauri, revealInFileManager, pickDirectory } from "../../../lib/desktop";
-import { useSystemConfig, useUpdateSystemConfig } from "../../../lib/queries";
-import type { ProjectInfo, SystemHealthInfo } from "@reference-vault/shared";
+import { useVaultNavigate } from "../../../lib/router";
+import {
+  useSystemConfig,
+  useUpdateSystemConfig,
+  useDriveStatus,
+  useScanDrivesMutation,
+  queryKeys,
+} from "../../../lib/queries";
+import type { ProjectInfo } from "@reference-vault/shared";
 
 interface ProjectSettingsTabProps {
   videoLibraryPath: string;
@@ -30,6 +33,8 @@ export function ProjectSettingsTab({
   onProjectRenamed,
 }: ProjectSettingsTabProps) {
   const { showToast } = useToast();
+  const navigate = useVaultNavigate();
+  const queryClient = useQueryClient();
 
   const [projectNameInput, setProjectNameInput] = useState(
     () => activeProject?.name || videoLibraryPath.split("/").pop() || ""
@@ -37,17 +42,57 @@ export function ProjectSettingsTab({
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [isRegeneratingThumbnails, setIsRegeneratingThumbnails] = useState(false);
   const [isSwitchingLocation, setIsSwitchingLocation] = useState(false);
-  const [systemHealth, setSystemHealth] = useState<SystemHealthInfo | null>(null);
 
   const isDesktop = isTauri();
   const { data: systemConfig } = useSystemConfig();
   const updateConfigMutation = useUpdateSystemConfig();
+  const { data: driveStatus } = useDriveStatus();
+  const scanDrivesMutation = useScanDrivesMutation();
 
-  useEffect(() => {
-    fetchSystemHealth()
-      .then(setSystemHealth)
-      .catch((err) => console.warn("Failed to fetch system diagnostics:", err));
-  }, []);
+  const handleJumpToDrive = async (targetPath: string) => {
+    setIsSwitchingLocation(true);
+    try {
+      await updateConfigMutation.mutateAsync({ lastLibraryRoot: targetPath });
+      localStorage.setItem("reference-vault.active-project-path", targetPath);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.driveStatus }),
+      ]);
+      const folderName = targetPath.split(/[\/\\]/).filter(Boolean).pop() || targetPath;
+      showToast({
+        type: "success",
+        title: "Switched to Drive",
+        message: `Library location set to "${folderName}".`,
+      });
+      navigate({ view: "BROWSE_LIBRARY" });
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Failed to Switch Drive",
+        message: err?.message || "Failed to switch library location.",
+      });
+    } finally {
+      setIsSwitchingLocation(false);
+    }
+  };
+
+  const handleScanDrives = async () => {
+    try {
+      const res = await scanDrivesMutation.mutateAsync();
+      showToast({
+        type: "success",
+        title: "Drive Scan Complete",
+        message: `Found ${res.detectedVaults.length} external vault(s).`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Scan Failed",
+        message: err?.message || "Failed to scan drives.",
+      });
+    }
+  };
 
   const handleRenameProjectSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
@@ -61,8 +106,8 @@ export function ProjectSettingsTab({
       });
       showToast({
         type: "success",
-        title: "🎉 Project Renamed",
-        message: `Successfully renamed project to "${res.project.name}".`,
+        title: "Project Renamed",
+        message: `Renamed to "${res.project.name}".`,
       });
       if (onProjectRenamed) {
         onProjectRenamed(res.project);
@@ -90,25 +135,19 @@ export function ProjectSettingsTab({
       const res = await regenerateThumbnails(videoLibraryPath);
       showToast({
         type: "success",
-        title: "🎲 Thumbnails Regenerated!",
-        message: `Successfully generated new preview covers for ${res.count} video(s).`,
+        title: "Thumbnails Refreshed",
+        message: `Generated preview covers for ${res.count} video(s).`,
       });
       window.dispatchEvent(new Event("storage"));
       window.dispatchEvent(new CustomEvent("rv-thumbnails-regenerated"));
     } catch (err) {
       showToast({
         type: "error",
-        title: "Regeneration Failed",
+        title: "Refresh Failed",
         message: err instanceof ApiError ? err.message : "Failed to regenerate thumbnails.",
       });
     } finally {
       setIsRegeneratingThumbnails(false);
-    }
-  };
-
-  const handleRevealFolder = () => {
-    if (videoLibraryPath) {
-      revealInFileManager(videoLibraryPath);
     }
   };
 
@@ -126,8 +165,8 @@ export function ProjectSettingsTab({
       const folderName = selected.split(/[\/\\]/).filter(Boolean).pop() || selected;
       showToast({
         type: "success",
-        title: "📁 Library Root Updated",
-        message: `Reference library is now pointing to "${folderName}".`,
+        title: "Library Root Updated",
+        message: `Set to "${folderName}".`,
       });
     } catch (err: any) {
       showToast({
@@ -147,7 +186,7 @@ export function ProjectSettingsTab({
       const folderName = path.split(/[\/\\]/).filter(Boolean).pop() || path;
       showToast({
         type: "success",
-        title: "📁 Library Root Switched",
+        title: "Library Switched",
         message: `Switched to "${folderName}".`,
       });
     } catch (err: any) {
@@ -164,298 +203,222 @@ export function ProjectSettingsTab({
   const handleRevealLibraryRoot = () => {
     if (systemConfig?.lastLibraryRoot) {
       revealInFileManager(systemConfig.lastLibraryRoot);
+    } else if (videoLibraryPath) {
+      revealInFileManager(videoLibraryPath);
     }
   };
 
-  const currentLibraryRoot = systemConfig?.lastLibraryRoot || "";
+  const currentLibraryRoot = systemConfig?.lastLibraryRoot || videoLibraryPath || "";
   const otherRecentLibraries = (systemConfig?.recentLibraries || []).filter(
     (p) => p && p !== currentLibraryRoot
   );
 
   return (
-    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="space-y-1">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-            <Folder className="h-5 w-5 text-[var(--accent)]" />
-            Project & Library Settings
-          </h3>
-          <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Manage your project name, reference library folder location, and refresh video cover images.
-          </p>
-        </div>
-        {isDesktop && (
+    <div className="border border-[var(--border-default)] bg-[var(--surface-1)] divide-y divide-[var(--border-subtle)]">
+      {/* Project Name Form */}
+      <form onSubmit={handleRenameProjectSubmit} className="p-4 space-y-2.5">
+        <p className="text-xs font-semibold text-[var(--text-primary)]">Project Name</p>
+        <div className="flex gap-2">
+          <Input
+            value={projectNameInput}
+            onChange={(e) => setProjectNameInput(e.target.value)}
+            placeholder="Enter project name..."
+            disabled={isRenamingProject || !videoLibraryPath}
+            className="flex-1 font-mono text-xs bg-[var(--surface-2)] border-[var(--border-default)] focus:border-[var(--accent)] rounded-none h-8"
+          />
           <Button
-            type="button"
-            variant="secondary"
-            onClick={handleRevealFolder}
-            className="flex items-center gap-2 text-xs"
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={
+              isRenamingProject ||
+              !videoLibraryPath ||
+              !projectNameInput.trim() ||
+              projectNameInput.trim() === (activeProject?.name || "")
+            }
+            className="rounded-none h-8 px-4 text-xs font-mono shrink-0 cursor-pointer"
           >
-            <FolderOpen className="h-4 w-4 text-[var(--accent)]" />
-            <span>Open in File Manager</span>
+            {isRenamingProject ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              "Save Name"
+            )}
           </Button>
+        </div>
+      </form>
+
+      {/* Library Folder Path & Actions */}
+      <div className="p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-xs font-semibold text-[var(--text-primary)]">
+            Storage Location
+          </p>
+          <div className="flex items-center gap-1.5">
+            {isDesktop && (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRevealLibraryRoot}
+                  className="rounded-none h-7 px-2 text-xs font-mono cursor-pointer"
+                  title="Reveal in Explorer / Finder"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                  Reveal
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSwitchingLocation}
+                  onClick={handleSwitchLibraryFolder}
+                  className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 mr-1" />
+                  Switch Folder...
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="p-2.5 rounded-none bg-[var(--surface-2)] border border-[var(--border-default)] font-mono text-xs text-[var(--text-secondary)] truncate">
+          {currentLibraryRoot || "No folder selected"}
+        </div>
+
+        {/* Recent Libraries */}
+        {isDesktop && otherRecentLibraries.length > 0 && (
+          <div className="pt-2 space-y-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] block">
+              Recent Folders
+            </span>
+            <div className="space-y-1">
+              {otherRecentLibraries.map((recentPath) => {
+                const name = recentPath.split(/[\/\\]/).filter(Boolean).pop() || recentPath;
+                return (
+                  <div
+                    key={recentPath}
+                    className="flex items-center justify-between gap-2 p-2 bg-[var(--surface-2)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] transition-colors"
+                  >
+                    <div className="min-w-0 font-mono">
+                      <p className="text-xs text-[var(--text-primary)] truncate">{name}</p>
+                      <p className="text-[10px] text-[var(--text-tertiary)] truncate">{recentPath}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isSwitchingLocation}
+                      onClick={() => handleSelectRecent(recentPath)}
+                      className="rounded-none h-6 px-2 text-[10px] font-mono cursor-pointer shrink-0"
+                    >
+                      Switch
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Project Name Card */}
-        <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col justify-between space-y-4">
-          <form onSubmit={handleRenameProjectSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
-                Project Name
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <Input
-                  value={projectNameInput}
-                  onChange={(e) => setProjectNameInput(e.target.value)}
-                  placeholder="Enter project name..."
-                  disabled={isRenamingProject || !videoLibraryPath}
-                  className="bg-black/30 border-white/15 focus:border-[var(--accent)] font-medium"
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={
-                    isRenamingProject ||
-                    !videoLibraryPath ||
-                    !projectNameInput.trim() ||
-                    projectNameInput.trim() === (activeProject?.name || "")
-                  }
-                  className="shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-[var(--shadow-glow-sm)] px-5"
-                >
-                  {isRenamingProject ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin text-black" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="h-4 w-4 text-black" />
-                      <span>Save Name</span>
-                    </>
-                  )}
-                </Button>
-              </div>
-              <p className="text-[11px] font-mono text-white/40">
-                Renaming updates your project and refreshes your workspace header.
-              </p>
-            </div>
-          </form>
+      {/* Video Thumbnails Refresh */}
+      <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-[var(--text-primary)]">
+            Video Cover Images
+          </p>
+          <p className="text-xs text-[var(--text-tertiary)]">
+            Pick fresh random preview frames for all videos in this library.
+          </p>
         </div>
-
-        {/* Video Thumbnails Card */}
-        <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col justify-between space-y-4">
-          <div className="space-y-1">
-            <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
-              Refresh Video Cover Images
-            </label>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              Generates fresh cover preview frames for all videos across your library by picking random frames.
-            </p>
-          </div>
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isRegeneratingThumbnails || !videoLibraryPath}
-              onClick={handleRegenerateAllThumbnails}
-              className="flex items-center gap-2"
-            >
-              {isRegeneratingThumbnails ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                  <span>Refreshing Covers...</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
-                  <span>Refresh All Video Covers</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={isRegeneratingThumbnails || !videoLibraryPath}
+          onClick={handleRegenerateAllThumbnails}
+          className="rounded-none h-7 px-3 text-xs font-mono shrink-0 cursor-pointer"
+        >
+          {isRegeneratingThumbnails ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin text-[var(--accent)]" />
+              Refreshing...
+            </>
+          ) : (
+            "Refresh Covers"
+          )}
+        </Button>
       </div>
 
-      {/* Library Storage Location Card */}
-      <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-white/10 pb-3">
+      {/* External Storage / Connected Drives */}
+      <div className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-[var(--accent)]" />
-            <span className="font-mono text-xs uppercase tracking-wider text-white/80 font-bold">
-              {isDesktop ? "Library Folder Location" : "Storage Location"}
+            <Usb className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              External Storage & Drives
             </span>
-            {isDesktop ? (
-              <span className="font-mono text-[9px] px-2 py-0.5 rounded bg-[var(--accent)]/10 text-[var(--accent)] font-semibold border border-[var(--accent)]/20">
-                Native Desktop
-              </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={scanDrivesMutation.isPending}
+            onClick={handleScanDrives}
+            className="rounded-none h-6 px-2 text-[11px] font-mono cursor-pointer"
+          >
+            {scanDrivesMutation.isPending ? (
+              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
             ) : (
-              <span className="font-mono text-[9px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-semibold border border-blue-500/20">
-                Connected Server
-              </span>
+              <RefreshCw className="h-3 w-3 mr-1" />
             )}
-          </div>
+            Scan Drives
+          </Button>
+        </div>
 
-          {isDesktop && (
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={isSwitchingLocation}
-                onClick={handleRevealLibraryRoot}
-                className="flex items-center gap-1.5 text-xs py-1.5"
-                title="Open library in Windows Explorer / Finder"
+        {driveStatus?.connectedDrives && driveStatus.connectedDrives.length > 0 ? (
+          <div className="space-y-1.5">
+            {driveStatus.connectedDrives.map((drive) => (
+              <div
+                key={drive.driveRoot}
+                className="flex items-center justify-between gap-2 p-2 bg-[var(--surface-2)] border border-[var(--border-subtle)]"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Show in Explorer</span>
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={isSwitchingLocation}
-                onClick={handleSwitchLibraryFolder}
-                className="flex items-center gap-1.5 text-xs py-1.5 shadow-lg shadow-[var(--shadow-glow-sm)]"
-              >
-                {isSwitchingLocation ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FolderOpen className="h-3.5 w-3.5" />
+                <div className="min-w-0 font-mono">
+                  <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    Drive {drive.driveRoot} {drive.driveLabel ? `(${drive.driveLabel})` : ""}
+                  </p>
+                  <p className="text-[10px] text-[var(--text-tertiary)] truncate">
+                    {drive.hasVault && drive.vaultPath
+                      ? `Vault found: ${drive.vaultPath}`
+                      : "Ready"}
+                  </p>
+                </div>
+                {drive.hasVault && drive.vaultPath && (
+                  <Button
+                    type="button"
+                    variant={currentLibraryRoot === drive.vaultPath ? "ghost" : "primary"}
+                    size="sm"
+                    disabled={isSwitchingLocation || currentLibraryRoot === drive.vaultPath}
+                    onClick={() => handleJumpToDrive(drive.vaultPath!)}
+                    className="rounded-none h-6 px-2.5 text-[10px] font-mono font-semibold shrink-0 cursor-pointer"
+                  >
+                    {currentLibraryRoot === drive.vaultPath ? "Active" : "Jump to Drive"}
+                  </Button>
                 )}
-                <span>Switch Library Folder…</span>
-              </Button>
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-3">
-          <div className="p-3.5 rounded-xl bg-black/30 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <span className="text-[10px] font-mono text-white/40 uppercase block">Active Library Folder Path</span>
-              <p
-                className="text-xs font-mono font-semibold text-white truncate"
-                title={currentLibraryRoot || (isDesktop ? "Default Pictures Folder" : "/library")}
-              >
-                {isDesktop ? (currentLibraryRoot || "Default Pictures/ReferenceVault") : "/library"}
-              </p>
-            </div>
-            {!isDesktop && (
-              <span className="text-[11px] text-white/50 shrink-0">
-                Connected via local server configuration
-              </span>
-            )}
+              </div>
+            ))}
           </div>
-
-          {isDesktop && otherRecentLibraries.length > 0 && (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-1.5 text-white/60 text-xs font-medium">
-                <History className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>Recent Library Folders:</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {otherRecentLibraries.map((recentPath) => {
-                  const name = recentPath.split(/[\/\\]/).filter(Boolean).pop() || recentPath;
-                  return (
-                    <div
-                      key={recentPath}
-                      className="p-2.5 rounded-xl bg-black/20 border border-white/5 flex items-center justify-between gap-2 hover:border-white/15 transition-all"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Folder className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{name}</p>
-                          <p className="text-[10px] font-mono text-white/30 truncate" title={recentPath}>
-                            {recentPath}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={isSwitchingLocation}
-                        onClick={() => handleSelectRecent(recentPath)}
-                        className="text-[10px] px-2.5 py-1 h-7 shrink-0"
-                      >
-                        Switch
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        ) : (
+          <p className="text-xs font-mono text-[var(--text-tertiary)]">
+            No external drives detected.
+          </p>
+        )}
       </div>
-
-      {/* System Diagnostics Card */}
-      {systemHealth && (
-        <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-4">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[var(--accent)]" />
-              <span className="font-mono text-xs uppercase tracking-wider text-white/80 font-bold">
-                System & Media Engine Status
-              </span>
-            </div>
-            <span className="text-[11px] font-mono text-white/50">
-              v{systemHealth.version} ({systemHealth.platform}/{systemHealth.arch})
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
-            <div className="p-3 rounded-xl bg-black/20 border border-white/5 space-y-1">
-              <span className="text-white/40 block font-mono text-[10px] uppercase">Video Engine (FFmpeg)</span>
-              <div className="flex items-center gap-1.5 font-medium text-white">
-                {systemHealth.binaries.ffmpegAvailable ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    <span className="text-emerald-400">Ready</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-                    <span className="text-[var(--accent)]">Not Found</span>
-                  </>
-                )}
-              </div>
-              <p className="text-[10px] font-mono text-white/30 truncate" title={systemHealth.binaries.ffmpegPath}>
-                {systemHealth.binaries.ffmpegPath}
-              </p>
-            </div>
-
-            <div className="p-3 rounded-xl bg-black/20 border border-white/5 space-y-1">
-              <span className="text-white/40 block font-mono text-[10px] uppercase">Media Inspector (FFprobe)</span>
-              <div className="flex items-center gap-1.5 font-medium text-white">
-                {systemHealth.binaries.ffprobeAvailable ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    <span className="text-emerald-400">Ready</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-                    <span className="text-[var(--accent)]">Not Found</span>
-                  </>
-                )}
-              </div>
-              <p className="text-[10px] font-mono text-white/30 truncate" title={systemHealth.binaries.ffprobePath}>
-                {systemHealth.binaries.ffprobePath}
-              </p>
-            </div>
-
-            <div className="p-3 rounded-xl bg-black/20 border border-white/5 space-y-1">
-              <span className="text-white/40 block font-mono text-[10px] uppercase">Library Folder Path</span>
-              <div className="flex items-center gap-1.5 font-medium text-white">
-                <HardDrive className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                <span className="truncate" title={videoLibraryPath}>{videoLibraryPath || "Default"}</span>
-              </div>
-              <p className="text-[10px] font-mono text-white/30 truncate" title={systemHealth.configDir}>
-                Config: {systemHealth.configDir}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

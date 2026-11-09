@@ -43,21 +43,10 @@ export function EmptyState({
 
   const defaultIllustration = (
     <svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" className="rv-empty-illustration-svg">
-      <circle cx="60" cy="60" r="50" stroke="url(#empty_grad_1)" strokeWidth="2" strokeDasharray="6 6" opacity="0.4" />
-      <circle cx="60" cy="60" r="32" fill="url(#empty_grad_2)" opacity="0.15" />
-      <rect x="42" y="42" width="36" height="36" rx="8" stroke="url(#empty_grad_1)" strokeWidth="2" fill="var(--surface-3)" />
+      <circle cx="60" cy="60" r="50" stroke="var(--border-default)" strokeWidth="2" strokeDasharray="6 6" opacity="0.6" />
+      <circle cx="60" cy="60" r="32" fill="var(--accent-subtle)" opacity="0.3" />
+      <rect x="42" y="42" width="36" height="36" rx="0" stroke="var(--accent)" strokeWidth="2" fill="var(--surface-3)" />
       <path d="M52 60L58 66L68 54" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-      <defs>
-        <linearGradient id="empty_grad_1" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
-          <stop stopColor="var(--accent)" />
-          <stop offset="0.5" stopColor="var(--accent-cyan)" />
-          <stop offset="1" stopColor="var(--accent-rose)" />
-        </linearGradient>
-        <radialGradient id="empty_grad_2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(60 60) rotate(90) scale(32)">
-          <stop stopColor="var(--accent)" />
-          <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
     </svg>
   );
 

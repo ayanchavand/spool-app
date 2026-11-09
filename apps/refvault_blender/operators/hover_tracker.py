@@ -1,14 +1,14 @@
 import bpy
 import os
 from bpy.types import Operator
-from ..api_client import ReferenceVaultAPIClient
+from ..api_client import SpoolAPIClient
 from ..preferences import get_preferences
 from ..utils.viewport_preview import ViewportPreviewOverlay
 
 
-class REFVAULT_OT_hover_tracker(Operator):
+class SPOOL_OT_hover_tracker(Operator):
     """Tracks mouse movement over sidebar list items for zero-click hover previews"""
-    bl_idname = "refvault.hover_tracker"
+    bl_idname = "spool.hover_tracker"
     bl_label = "Hover Mouse Tracker"
     bl_options = {'INTERNAL'}
 
@@ -24,14 +24,14 @@ class REFVAULT_OT_hover_tracker(Operator):
         cls._running = False
 
     def modal(self, context, event):
-        if not REFVAULT_OT_hover_tracker._running:
+        if not SPOOL_OT_hover_tracker._running:
             ViewportPreviewOverlay.clear_preview()
             return {'FINISHED'}
 
         # Ensure active context exists
         if not context.screen or not context.area or context.area.type != 'VIEW_3D':
             ViewportPreviewOverlay.clear_preview()
-            REFVAULT_OT_hover_tracker._running = False
+            SPOOL_OT_hover_tracker._running = False
             return {'FINISHED'}
 
         # Track mouse movement in UI region (Sidebar N-Panel)
@@ -42,7 +42,7 @@ class REFVAULT_OT_hover_tracker(Operator):
                 my = event.mouse_region_y
                 
                 scene = context.scene
-                items = getattr(scene, "refvault_items", None)
+                items = getattr(scene, "spool_items", None) or getattr(scene, "refvault_items", None)
                 
                 if items and len(items) > 0 and mx > 0 and mx < region.width:
                     # Estimate item index based on region height
@@ -70,19 +70,33 @@ class REFVAULT_OT_hover_tracker(Operator):
 
     def load_and_preview(self, context, item):
         prefs = get_preferences(context)
-        server_url = prefs.server_url if prefs else "http://localhost:4310"
+        server_url = prefs.server_url if prefs else "http://localhost:4320"
         
-        client = ReferenceVaultAPIClient(server_url)
+        client = SpoolAPIClient(server_url)
         ok, local_path = client.download_media_file(item.relative_path)
         if ok and local_path and os.path.exists(local_path):
             ViewportPreviewOverlay.set_hover_preview(local_path)
-            context.scene.refvault_hovered_title = item.title
+            if hasattr(context.scene, "spool_hovered_title"):
+                context.scene.spool_hovered_title = item.title
+            if hasattr(context.scene, "refvault_hovered_title"):
+                context.scene.refvault_hovered_title = item.title
 
     def execute(self, context):
-        if REFVAULT_OT_hover_tracker._running:
+        if SPOOL_OT_hover_tracker._running:
             return {'CANCELLED'}
             
-        REFVAULT_OT_hover_tracker._running = True
+        SPOOL_OT_hover_tracker._running = True
         self._last_hovered_path = ""
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
+
+
+class REFVAULT_OT_hover_tracker(Operator):
+    """Legacy compatibility hover tracker"""
+    bl_idname = "refvault.hover_tracker"
+    bl_label = "Hover Mouse Tracker"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        return bpy.ops.spool.hover_tracker()
+

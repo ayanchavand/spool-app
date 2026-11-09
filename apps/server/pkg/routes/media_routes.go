@@ -188,13 +188,13 @@ func registerMediaRoutes(r chi.Router) {
 			parentRel, _ := filepath.Rel(canonicalRoot, parentDir)
 
 			if strings.ToLower(fileName) == "main.mp4" && parentDir != canonicalRoot && parentRel != "" && !strings.HasPrefix(parentRel, "..") {
-				_ = os.RemoveAll(parentDir)
+				_ = services.RobustRemoveAll(parentDir)
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					database.Exec("DELETE FROM clips WHERE video_relative_path = ?", filepath.ToSlash(parentRel))
 					database.Exec("DELETE FROM videos WHERE relative_path = ?", filepath.ToSlash(parentRel))
 				}
 			} else {
-				_ = os.Remove(targetPath)
+				_ = services.RobustRemove(targetPath)
 				_ = services.RemoveSidecar(targetPath)
 
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {

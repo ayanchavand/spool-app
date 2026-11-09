@@ -133,7 +133,7 @@ export function GestureSummaryModal({
           </div>
 
           <div className="rv-summary-stat-card">
-            <Sparkles size={20} className="rv-stat-icon rv-violet-icon" />
+            <Sparkles size={20} className="rv-stat-icon text-[var(--accent)]" />
             <div className="rv-stat-value">{formatDuration(avgSecPerPose)}</div>
             <div className="rv-stat-label">Avg Pace / Pose</div>
           </div>

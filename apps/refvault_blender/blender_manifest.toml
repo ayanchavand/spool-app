@@ -1,13 +1,13 @@
 schema_version = "1.0.0"
 
-id = "reference_vault"
+id = "spool"
 version = "1.4.0"
-name = "Reference Vault Integration"
-tagline = "Receive references sent from Reference Vault Web App and import into Blender"
-maintainer = "Reference Vault Team <contact@referencevault.dev>"
+name = "Spool Integration"
+tagline = "Receive references sent from Spool and import into Blender in real time"
+maintainer = "Spool Team <contact@spool.app>"
 type = "add-on"
 
-website = "https://github.com/reference-vault"
+website = "https://github.com/your-username/reference-vault"
 tags = ["3D View", "Import-Export"]
 
 blender_version_min = "4.2.0"
@@ -16,5 +16,5 @@ license = [
 ]
 
 [permissions]
-network = "Connect to Reference Vault server on localhost"
+network = "Connect to Spool server on localhost"
 files = "Load and save reference media from local disk"

@@ -139,7 +139,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       icon: FolderTree,
       shortcut: "⌘5",
       group: "Workspace",
-      accentVar: "var(--accent-violet)",
+      accentVar: "var(--accent)",
       action: () => { navigate({ view: "ORGANIZE_MEDIA" }); onClose(); },
     },
     {
@@ -196,6 +196,43 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       action: () => {
         onClose();
         toggleFullscreen();
+      },
+    },
+    {
+      id: "action-simulate-drive",
+      label: "Simulate External Drive Connection (Apple Dynamic Island Demo)",
+      icon: HardDrive,
+      group: "External Drives",
+      accentVar: "#10b981",
+      action: () => {
+        onClose();
+        if (typeof (window as any).__refvault_simulate_drive === "function") {
+          (window as any).__refvault_simulate_drive();
+        } else {
+          window.dispatchEvent(new CustomEvent("refvault:simulate-drive"));
+        }
+      },
+    },
+    {
+      id: "action-simulate-empty-drive",
+      label: "Simulate External Drive (No Vault Found)",
+      icon: HardDrive,
+      group: "External Drives",
+      accentVar: "#f59e0b",
+      action: () => {
+        onClose();
+        const eventData = {
+          type: "drive_connected",
+          drive: "F:/",
+          driveLabel: "Kingston USB",
+          vault: null,
+          projects: [],
+        };
+        if (typeof (window as any).__refvault_simulate_drive === "function") {
+          (window as any).__refvault_simulate_drive(eventData);
+        } else {
+          window.dispatchEvent(new CustomEvent("refvault:simulate-drive", { detail: eventData }));
+        }
       },
     },
     ...(isDesktop
@@ -360,7 +397,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 autoComplete="off"
                 spellCheck={false}
               />
-              <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-xs px-2 py-0.5 rounded bg-[var(--surface-4)] border border-[var(--border-default)] text-[var(--text-tertiary)]">
+              <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-xs px-2 py-0.5 rounded-none bg-[var(--surface-4)] border border-[var(--border-default)] text-[var(--text-tertiary)]">
                 ESC
               </kbd>
             </div>
@@ -382,7 +419,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                       {isRecentGroup ? (
                         <Clock size={11} className="text-[var(--accent)]" />
                       ) : (
-                        <Command size={11} className="text-[var(--accent-violet)]" />
+                        <Command size={11} className="text-[var(--accent)]" />
                       )}
                       <span>{group}</span>
                     </div>
@@ -393,7 +430,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                         <button
                           key={`${group}-${item.id}-${idx}`}
                           type="button"
-                          className="rv-command-item relative group flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-left transition-colors"
+                          className="rv-command-item relative group flex items-center gap-3 px-3.5 py-2.5 rounded-none text-left transition-colors"
                           onClick={() => executeCommand(item)}
                           onMouseEnter={() => setActiveIndex(idx)}
                           style={{
@@ -406,16 +443,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                             <motion.span
                               layoutId="commandActiveHighlight"
                               transition={motionPhysics.snappy}
-                              className="absolute inset-0 rounded-lg pointer-events-none"
+                              className="absolute inset-0 rounded-none pointer-events-none"
                               style={{
-                                background: `linear-gradient(90deg, color-mix(in srgb, ${item.accentVar} 18%, transparent), transparent)`,
-                                borderLeft: `3px solid ${item.accentVar}`,
-                                boxShadow: `inset 0 0 12px color-mix(in srgb, ${item.accentVar} 10%, transparent)`,
+                                background: `color-mix(in srgb, ${item.accentVar} 12%, var(--surface-3))`,
+                                border: `1px solid color-mix(in srgb, ${item.accentVar} 32%, var(--border-default))`,
                               }}
                             />
                           )}
                           <item.icon
-                            className="rv-command-item-icon relative z-10 w-4 h-4 transition-transform group-hover:scale-110"
+                            className="rv-command-item-icon relative z-10 w-4 h-4 transition-transform group-hover:scale-105"
                             style={{
                               color: isActive ? item.accentVar : "var(--text-secondary)",
                             }}
@@ -429,7 +465,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                             {item.label}
                           </span>
                           {item.shortcut && (
-                            <span className="relative z-10 rv-command-shortcut font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">
+                            <span className="relative z-10 rv-command-shortcut font-mono text-xs px-1.5 py-0.5 rounded-none bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-tertiary)]">
                               {formatShortcut(item.shortcut)}
                             </span>
                           )}
@@ -444,12 +480,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             <div className="flex items-center justify-between px-4 py-2 bg-[var(--surface-1)] border-t border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-ghost)]">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↑</kbd>
-                  <kbd className="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)]">↓</kbd>
+                  <kbd className="px-1 py-0.5 rounded-none bg-[var(--surface-3)] border border-[var(--border-default)]">↑</kbd>
+                  <kbd className="px-1 py-0.5 rounded-none bg-[var(--surface-3)] border border-[var(--border-default)]">↓</kbd>
                   <span>Navigate</span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] flex items-center gap-0.5">
+                  <kbd className="px-1.5 py-0.5 rounded-none bg-[var(--surface-3)] border border-[var(--border-default)] flex items-center gap-0.5">
                     <CornerDownLeft size={10} />
                   </kbd>
                   <span>Select</span>

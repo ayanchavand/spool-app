@@ -952,3 +952,52 @@ func CleanOrphans(libraryRoot string) (int, int, error) {
 
 	return prunedFolders, removedSidecars, nil
 }
+
+// RobustRemoveAll recursively removes a directory or file on Windows, clearing read-only attributes
+// and retrying if a file is temporarily locked by media players or background indexers.
+func RobustRemoveAll(targetPath string) error {
+	if _, err := os.Stat(targetPath); os.IsNotExist(err) {
+		return nil
+	}
+
+	// First pass: Clear read-only flags so Windows NTFS allows deletion
+	_ = filepath.WalkDir(targetPath, func(path string, d os.DirEntry, err error) error {
+		if err == nil {
+			_ = os.Chmod(path, 0666)
+		}
+		return nil
+	})
+
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		lastErr = os.RemoveAll(targetPath)
+		if lastErr == nil {
+			return nil
+		}
+		if _, statErr := os.Stat(targetPath); os.IsNotExist(statErr) {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt*50+50) * time.Millisecond)
+	}
+
+	return lastErr
+}
+
+// RobustRemove removes a single file on Windows, clearing read-only attributes and retrying if temporarily locked.
+func RobustRemove(targetPath string) error {
+	if _, err := os.Stat(targetPath); os.IsNotExist(err) {
+		return nil
+	}
+	_ = os.Chmod(targetPath, 0666)
+
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		lastErr = os.Remove(targetPath)
+		if lastErr == nil || os.IsNotExist(lastErr) {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt*50+50) * time.Millisecond)
+	}
+	return lastErr
+}
+

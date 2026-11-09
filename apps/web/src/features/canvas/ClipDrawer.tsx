@@ -658,17 +658,17 @@ export function ClipDrawer({
         <div className="pointer-events-auto flex flex-col items-center w-full max-w-6xl">
           {!isDrawerOpen ? (
             hideDockPill ? null : (
-              /* Collapsed Dock Pill with Apple Spring Morph */
+              /* Collapsed Dock Pill */
               <motion.div
                 key="dock-pill"
                 layoutId="rv-media-wall-panel"
                 transition={appleSpring}
-                className="rv-drawer-dock-pill flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors origin-bottom"
+                className="rv-drawer-dock-pill flex items-center gap-2 px-3.5 py-1.5 rounded-none cursor-pointer select-none shadow-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors origin-bottom"
                 onClick={() => setIsHovered(true)}
               >
                 <Sparkles size={13} className="text-[var(--accent)] animate-pulse" />
                 <span className="text-xs font-medium text-[var(--text-primary)]">Reference Media Wall</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--surface-4)] text-[var(--text-tertiary)] font-mono border border-[var(--border-subtle)]">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-none bg-[var(--surface-4)] text-[var(--text-tertiary)] font-mono border border-[var(--border-subtle)]">
                   {filteredItems.length}
                 </span>
               </motion.div>
@@ -678,14 +678,14 @@ export function ClipDrawer({
             <motion.div
               layoutId="rv-media-wall-panel"
               transition={appleSpring}
-              className="rv-clip-drawer-floating-panel w-full rounded-2xl overflow-hidden flex flex-col shadow-2xl border border-[var(--border-default)] origin-bottom"
+              className="rv-clip-drawer-floating-panel w-full rounded-none overflow-hidden flex flex-col shadow-2xl border border-[var(--border-default)] origin-bottom"
             >
               {/* Header Bar */}
               <div className="rv-clip-drawer-header flex items-center justify-between px-4 py-2 bg-[var(--surface-1)]/90 border-b border-[var(--border-subtle)] backdrop-blur-md">
                 <div className="flex items-center gap-2.5">
                   <Sparkles size={14} className="text-[var(--accent)]" />
                   <span className="text-xs font-semibold text-[var(--text-primary)]">Reference Media Wall</span>
-                  <span className="rv-drawer-badge font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                  <span className="rv-drawer-badge font-mono text-[10px] px-1.5 py-0.5 rounded-none bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
                     {filteredItems.length} items
                   </span>
                 </div>

@@ -53,7 +53,7 @@ class ViewportPreviewOverlay:
                         if area.type == 'VIEW_3D':
                             area.tag_redraw()
         except Exception as e:
-            print(f"[RefVault] Viewport GPU texture load error: {e}")
+            print(f"[Spool] Viewport GPU texture load error: {e}")
             cls.clear_preview()
 
     @classmethod

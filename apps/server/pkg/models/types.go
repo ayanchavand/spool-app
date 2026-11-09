@@ -848,3 +848,43 @@ type SaveVideoAnnotationsResponse struct {
 	MediaPath string `json:"mediaPath"`
 	UpdatedAt string `json:"updatedAt"`
 }
+
+// ─── External Drive Detection Types ─────────────────────────────────────────
+
+type DetectedVault struct {
+	DriveRoot    string        `json:"driveRoot"`
+	VaultPath    string        `json:"vaultPath"`
+	RelativePath string        `json:"relativePath"`
+	DriveLabel   string        `json:"driveLabel,omitempty"`
+	IsRemovable  bool          `json:"isRemovable"`
+	Projects     []ProjectInfo `json:"projects,omitempty"`
+}
+
+type ConnectedDriveInfo struct {
+	DriveRoot   string        `json:"driveRoot"`
+	DriveLabel  string        `json:"driveLabel,omitempty"`
+	IsRemovable bool          `json:"isRemovable"`
+	HasVault    bool          `json:"hasVault"`
+	VaultPath   string        `json:"vaultPath,omitempty"`
+	Projects    []ProjectInfo `json:"projects,omitempty"`
+}
+
+type DriveStatusResponse struct {
+	IsListening     bool                 `json:"isListening"`
+	Drives          []string             `json:"drives"`
+	ConnectedDrives []ConnectedDriveInfo `json:"connectedDrives"`
+	DetectedVaults  []DetectedVault      `json:"detectedVaults"`
+}
+
+type DriveScanResponse struct {
+	Success        bool            `json:"success"`
+	DetectedVaults []DetectedVault `json:"detectedVaults"`
+}
+
+type DriveEvent struct {
+	Type       string         `json:"type"` // "drive_connected", "drive_disconnected", "vault_detected"
+	Drive      string         `json:"drive"`
+	DriveLabel string         `json:"driveLabel,omitempty"`
+	Vault      *DetectedVault `json:"vault,omitempty"`
+	Projects   []ProjectInfo  `json:"projects,omitempty"`
+}

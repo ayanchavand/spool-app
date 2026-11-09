@@ -15,6 +15,8 @@ import {
   getLibraryStats,
   fetchSystemConfig,
   updateSystemConfig,
+  fetchDriveStatus,
+  scanDrives,
 } from "./api";
 import type {
   PutVideoMetadataRequest,
@@ -37,6 +39,7 @@ export const queryKeys = {
     ["video", rootPath, videoPath] as const,
   config: (rootPath: string | null) => ["config", rootPath] as const,
   stats: (rootPath: string | null) => ["stats", rootPath] as const,
+  driveStatus: ["drive-status"] as const,
 };
 
 // ─── Queries ────────────────────────────────────────────────────────────────
@@ -171,6 +174,9 @@ export function useDeleteVideo(rootPath: string | null) {
       queryClient.invalidateQueries({
         queryKey: queryKeys.library(rootPath),
       });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.media(rootPath),
+      });
     },
   });
 }
@@ -201,6 +207,25 @@ export function useUpdateSystemConfig() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig });
       queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+    },
+  });
+}
+
+export function useDriveStatus() {
+  return useQuery({
+    queryKey: queryKeys.driveStatus,
+    queryFn: fetchDriveStatus,
+    refetchInterval: 3000,
+    staleTime: 1000 * 2,
+  });
+}
+
+export function useScanDrivesMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: scanDrives,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.driveStatus });
     },
   });
 }

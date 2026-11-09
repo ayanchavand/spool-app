@@ -203,8 +203,47 @@ export const DrawingCanvas = forwardRef<DrawingCanvasRef, DrawingCanvasProps>(
       return () => ro.disconnect();
     }, [redrawCanvas]);
 
+    // Multi-touch gesture tracking (2-finger tap = undo, 3-finger tap = redo)
+    const touchPointersRef = useRef<Map<number, { time: number; x: number; y: number }>>(new Map());
+    const maxTouchCountRef = useRef<number>(0);
+
+    const undo = useCallback(() => {
+      if (strokesRef.current.length === 0) return;
+      const popped = strokesRef.current.pop();
+      if (popped) {
+        redoStackRef.current.push(popped);
+        redrawCanvas();
+        notifyHistory();
+      }
+    }, [redrawCanvas, notifyHistory]);
+
+    const redo = useCallback(() => {
+      if (redoStackRef.current.length === 0) return;
+      const popped = redoStackRef.current.pop();
+      if (popped) {
+        strokesRef.current.push(popped);
+        redrawCanvas();
+        notifyHistory();
+      }
+    }, [redrawCanvas, notifyHistory]);
+
     // Handle Pointer Down
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (e.pointerType === "touch") {
+        touchPointersRef.current.set(e.pointerId, { time: Date.now(), x: e.clientX, y: e.clientY });
+        const count = touchPointersRef.current.size;
+        if (count > maxTouchCountRef.current) {
+          maxTouchCountRef.current = count;
+        }
+        if (count >= 2) {
+          // Multi-touch gesture started (2-finger undo / 3-finger redo): abort any active drawing stroke
+          isDrawingRef.current = false;
+          currentStrokeRef.current = null;
+          redrawCanvas();
+          return;
+        }
+      }
+
       if (!isDrawMode || e.button !== 0) return;
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -268,6 +307,27 @@ export const DrawingCanvas = forwardRef<DrawingCanvasRef, DrawingCanvasProps>(
 
     // Handle Pointer Up / Cancel
     const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (e.pointerType === "touch") {
+        const start = touchPointersRef.current.get(e.pointerId);
+        const duration = start ? Date.now() - start.time : 1000;
+        const dist = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) : 100;
+        touchPointersRef.current.delete(e.pointerId);
+
+        if (touchPointersRef.current.size === 0) {
+          const maxCount = maxTouchCountRef.current;
+          maxTouchCountRef.current = 0;
+          if (duration < 380 && dist < 24) {
+            if (maxCount === 2) {
+              undo();
+              return;
+            } else if (maxCount === 3) {
+              redo();
+              return;
+            }
+          }
+        }
+      }
+
       if (!isDrawingRef.current) return;
       isDrawingRef.current = false;
 
@@ -300,22 +360,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasRef, DrawingCanvasProps>(
           notifyHistory();
         },
         undo() {
-          if (strokesRef.current.length === 0) return;
-          const popped = strokesRef.current.pop();
-          if (popped) {
-            redoStackRef.current.push(popped);
-            redrawCanvas();
-            notifyHistory();
-          }
+          undo();
         },
         redo() {
-          if (redoStackRef.current.length === 0) return;
-          const popped = redoStackRef.current.pop();
-          if (popped) {
-            strokesRef.current.push(popped);
-            redrawCanvas();
-            notifyHistory();
-          }
+          redo();
         },
         getStrokes() {
           return strokesRef.current;

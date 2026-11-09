@@ -149,12 +149,13 @@ def main():
                         os.unlink(fp)
                     except Exception:
                         pass
-            exe_target = os.path.join(DESKTOP_DIR, "src-tauri", "target", t_prof, "reference-vault-desktop")
-            if os.path.exists(exe_target):
-                try:
-                    os.unlink(exe_target)
-                except Exception:
-                    pass
+            for bin_name in ["SPOOL", "reference-vault-desktop"]:
+                exe_target = os.path.join(DESKTOP_DIR, "src-tauri", "target", t_prof, bin_name)
+                if os.path.exists(exe_target):
+                    try:
+                        os.unlink(exe_target)
+                    except Exception:
+                        pass
 
         print("\n[BUILD] Running Tauri packaging build on Linux...")
         tauri_cmd = ["npx", "tauri", "build"]
@@ -188,9 +189,9 @@ def main():
             print(f"[STAGE] Synchronized sidecar binaries to {target_profile} directory: {release_bin_dir}")
 
         # Summary of output artifacts
-        standalone_bin = os.path.join(DESKTOP_DIR, "src-tauri", "target", target_profile, "reference-vault-desktop")
+        standalone_bin = os.path.join(DESKTOP_DIR, "src-tauri", "target", target_profile, "SPOOL")
         if not os.path.exists(standalone_bin):
-            standalone_bin = os.path.join(DESKTOP_DIR, "src-tauri", "target", target_profile, "ReferenceVault")
+            standalone_bin = os.path.join(DESKTOP_DIR, "src-tauri", "target", target_profile, "reference-vault-desktop")
 
         bundle_dir = os.path.join(DESKTOP_DIR, "src-tauri", "target", target_profile, "bundle")
         print("\n==================================================")

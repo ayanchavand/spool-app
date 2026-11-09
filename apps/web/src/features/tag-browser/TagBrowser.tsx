@@ -39,6 +39,13 @@ import {
   SunMedium,
   Grid,
   LayoutGrid,
+  HelpCircle,
+  UploadCloud,
+  FolderPlus,
+  Shuffle,
+  Plus,
+  Minus,
+  CheckCircle2,
 } from "lucide-react";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useVaultNavigate } from "../../lib/router";
@@ -68,6 +75,7 @@ type SortOption =
 
 type MatchMode = "all" | "any";
 type TagSortMode = "frequency" | "alpha";
+type FilterInteractionMode = "include" | "exclude";
 
 interface FilterPreset {
   id: string;
@@ -89,6 +97,9 @@ type SearchSuggestion = {
 };
 
 const PRESETS_STORAGE_KEY = "reference-vault:tag-browser-presets";
+const MATCH_MODE_STORAGE_KEY = "reference-vault:tag-browser-match-mode";
+const SORT_STORAGE_KEY = "reference-vault:tag-browser-sort";
+const TAG_SORT_STORAGE_KEY = "reference-vault:tag-browser-tag-sort";
 const PAGE_SIZE = 48;
 
 const SORT_LABELS: Record<SortOption, string> = {
@@ -152,10 +163,10 @@ function getTagColorClass(tag: string): string {
     clean.includes("walk") ||
     clean.includes("jump")
   ) {
-    return "border-[var(--accent-violet)]/40 bg-[var(--accent-violet-muted)] text-[var(--accent-violet)]";
+    return "border-[var(--accent)]/40 bg-[var(--accent-muted)] text-[var(--accent)]";
   }
   if (clean.includes("fight") || clean.includes("combat") || clean.includes("hit")) {
-    return "border-rose-500/40 bg-rose-500/10 text-rose-300";
+    return "border-[var(--accent-rose-border)] bg-[var(--accent-rose-muted)] text-[var(--accent-rose)]";
   }
   if (clean.includes("env") || clean.includes("nature") || clean.includes("forest")) {
     return "border-[var(--accent-emerald)]/40 bg-[var(--accent-emerald-muted)] text-[var(--accent-emerald)]";
@@ -176,6 +187,88 @@ function highlightMatch(text: string, query: string) {
       </mark>
       {text.slice(idx + trimmed.length)}
     </>
+  );
+}
+
+// ── Keyboard Shortcuts Help Modal ─────────────────────────────────────────────
+interface ShortcutHelpModalProps {
+  onClose: () => void;
+}
+
+function ShortcutHelpModal({ onClose }: ShortcutHelpModalProps) {
+  useEffect(() => {
+    function handleKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape" || e.key === "?") {
+        e.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const shortcuts = [
+    { key: "/", desc: "Focus search bar" },
+    { key: "Alt + Click", desc: "Exclude tag / category (NOT filter)" },
+    { key: "?", desc: "Toggle this keyboard shortcuts cheat sheet" },
+    { key: "Esc", desc: "Close search suggestions / modal / lightboxes" },
+    { key: "H", desc: "Flip preview horizontally (in QuickLook modal)" },
+    { key: "V", desc: "Flip preview vertically (in QuickLook modal)" },
+    { key: "G", desc: "Toggle grayscale filter (in QuickLook modal)" },
+    { key: "C", desc: "Toggle high contrast filter (in QuickLook modal)" },
+    { key: "O", desc: "Cycle grid overlays: Thirds, Golden, Square (in QuickLook)" },
+  ];
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[var(--glass-blur-md)] animate-[rv-fade-in_0.15s_ease-out]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-2)] p-6 shadow-[var(--shadow-2xl)] space-y-4 text-[var(--text-primary)] animate-[rv-scale-in_0.15s_var(--ease-spring)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+          <div className="flex items-center gap-2">
+            <HelpCircle className="h-5 w-5 text-[var(--accent)]" />
+            <h3 className="font-bold text-base">Keyboard Shortcuts</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)] transition cursor-pointer select-none"
+            aria-label="Close modal"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+          {shortcuts.map(({ key, desc }) => (
+            <div
+              key={key}
+              className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-3.5 py-2 text-xs"
+            >
+              <span className="text-[var(--text-secondary)]">{desc}</span>
+              <kbd className="inline-flex items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-1)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)] shadow-2xs select-none">
+                {key}
+              </kbd>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-2 text-right">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] hover:bg-[var(--surface-4)] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer select-none"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -287,7 +380,7 @@ function QuickLookModal({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--surface-3)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold uppercase bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-semibold uppercase bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)] select-none">
               {entry.source === "clip" ? <Scissors className="h-3 w-3" /> : <Film className="h-3 w-3" />}
               {entry.source === "clip" ? "Clip" : "Main Video"}
             </span>
@@ -305,7 +398,7 @@ function QuickLookModal({
                   onClose();
                   navigate({ view: "GESTURE_DRAWING", tag: allTags[0] });
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--gradient-accent-soft)] text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-subtle)] text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] transition cursor-pointer select-none"
                 title="Practice in Gesture Studio with this tag"
               >
                 <Flame className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -316,7 +409,7 @@ function QuickLookModal({
             <button
               type="button"
               onClick={handleCopyPath}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-4)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-4)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer select-none"
               title="Copy File Path"
             >
               <Copy className="h-3.5 w-3.5" />
@@ -330,7 +423,7 @@ function QuickLookModal({
                   onClose();
                   onSelectVideo(video);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer select-none"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>Timeline</span>
@@ -340,7 +433,7 @@ function QuickLookModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer select-none"
               aria-label="Close Preview"
             >
               <X className="h-4 w-4" />
@@ -366,7 +459,7 @@ function QuickLookModal({
           <GestureGridOverlay type={gridOverlay} />
 
           {/* Floating Artist Inspection Toolbar inside Viewport */}
-          <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1.5 bg-[rgba(18,18,24,0.85)] border border-[rgba(255,255,255,0.12)] p-1.5 rounded-full backdrop-blur-md shadow-lg">
+          <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1.5 bg-[rgba(18,18,24,0.85)] border border-[rgba(255,255,255,0.12)] p-1.5 rounded-full backdrop-blur-md shadow-lg select-none">
             <button
               type="button"
               onClick={() => setIsFlippedH((prev) => !prev)}
@@ -430,7 +523,7 @@ function QuickLookModal({
         {/* Metadata & Tags Footer */}
         <div className="p-4 overflow-y-auto space-y-3 bg-[var(--surface-2)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] mr-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] mr-1 select-none">
               Tags:
             </span>
             {allTags.length === 0 ? (
@@ -444,7 +537,7 @@ function QuickLookModal({
                     onSelectTag?.(t);
                     onClose();
                   }}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-mono transition cursor-pointer ${getTagColorClass(
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-mono transition cursor-pointer select-none ${getTagColorClass(
                     t
                   )} hover:opacity-85`}
                   title={`Filter by tag #${t}`}
@@ -514,7 +607,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
     <div className="group relative flex flex-col text-left overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] hover:shadow-[var(--shadow-lg)] transition-all duration-200 focus-within:ring-2 focus-within:ring-[var(--accent)] w-full">
       {/* Thumbnail Viewport */}
       <div
-        className="relative aspect-video w-full overflow-hidden bg-black cursor-pointer"
+        className="relative aspect-video w-full overflow-hidden bg-black cursor-pointer select-none"
         ref={containerRef}
         onClick={() => onQuickLook(entry)}
         {...prefetchHandlers}
@@ -541,7 +634,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
               e.stopPropagation();
               onQuickLook(entry);
             }}
-            className="p-2 rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-sm)] hover:scale-110 active:scale-95 transition cursor-pointer"
+            className="p-2 rounded-full bg-[var(--accent)] text-[var(--accent-text)] hover:scale-105 active:scale-95 transition cursor-pointer select-none shadow-md"
             title="Quick Preview Clip"
             aria-label="Quick Preview Clip"
           >
@@ -554,7 +647,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
                 e.stopPropagation();
                 onSelect(video);
               }}
-              className="p-2 rounded-full bg-[var(--surface-4)] text-[var(--text-primary)] border border-[var(--border-default)] shadow-md hover:scale-110 active:scale-95 transition cursor-pointer"
+              className="p-2 rounded-full bg-[var(--surface-4)] text-[var(--text-primary)] border border-[var(--border-default)] shadow-md hover:scale-110 active:scale-95 transition cursor-pointer select-none"
               title="Open Detail Timeline"
               aria-label="Open Detail Timeline"
             >
@@ -581,7 +674,7 @@ const TagBrowserClipCard = memo(function TagBrowserClipCard({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1 select-none">
           <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
             {entry.source === "clip" ? <Scissors className="h-3 w-3" /> : <Film className="h-3 w-3" />}
             {entry.source === "clip" ? "clip" : "main video"}
@@ -638,9 +731,34 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
   const [excludedClipTags, setExcludedClipTags] = useState<string[]>([]);
   const [excludedCategories, setExcludedCategories] = useState<Record<string, string[]>>({});
 
-  const [matchMode, setMatchMode] = useState<MatchMode>("all");
-  const [sortBy, setSortBy] = useState<SortOption>("name-asc");
-  const [tagSortMode, setTagSortMode] = useState<TagSortMode>("frequency");
+  // Interaction mode switch for touch/desktop: include vs exclude
+  const [interactionMode, setInteractionMode] = useState<FilterInteractionMode>("include");
+
+  // Load persistent match mode and sort settings
+  const [matchMode, setMatchMode] = useState<MatchMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(MATCH_MODE_STORAGE_KEY);
+      if (saved === "all" || saved === "any") return saved;
+    } catch {}
+    return "all";
+  });
+
+  const [sortBy, setSortBy] = useState<SortOption>(() => {
+    try {
+      const saved = window.localStorage.getItem(SORT_STORAGE_KEY);
+      if (saved && saved in SORT_LABELS) return saved as SortOption;
+    } catch {}
+    return "name-asc";
+  });
+
+  const [tagSortMode, setTagSortMode] = useState<TagSortMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(TAG_SORT_STORAGE_KEY);
+      if (saved === "frequency" || saved === "alpha") return saved;
+    } catch {}
+    return "frequency";
+  });
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -659,6 +777,9 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
   // QuickLook modal state
   const [quickLookEntry, setQuickLookEntry] = useState<TaggedClip | null>(null);
 
+  // Keyboard shortcut modal state
+  const [showShortcutHelp, setShowShortcutHelp] = useState(false);
+
   // Saved filter presets (persisted locally)
   const [presets, setPresets] = useState<FilterPreset[]>([]);
   const [presetNameDraft, setPresetNameDraft] = useState("");
@@ -673,6 +794,37 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     "Clip Tags": false,
   }));
 
+  // Persist Match Mode
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MATCH_MODE_STORAGE_KEY, matchMode);
+    } catch {}
+  }, [matchMode]);
+
+  // Persist Sort By
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, sortBy);
+    } catch {}
+  }, [sortBy]);
+
+  // Persist Tag Sort Mode
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TAG_SORT_STORAGE_KEY, tagSortMode);
+    } catch {}
+  }, [tagSortMode]);
+
+  const allCategoryNames = useMemo(() => {
+    const names = ["Video Tags", "Clip Tags"];
+    libraryConfig?.fields.forEach((f) => names.push(f.name));
+    return names;
+  }, [libraryConfig]);
+
+  const areAllCategoriesCollapsed = useMemo(() => {
+    return allCategoryNames.every((name) => collapsedCategories[name] === true);
+  }, [allCategoryNames, collapsedCategories]);
+
   function toggleCategoryPanel(catName: string) {
     setCollapsedCategories((prev) => ({
       ...prev,
@@ -684,32 +836,30 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     return collapsedCategories[catName] === true;
   }
 
-  function expandAllCategories() {
-    const next: Record<string, boolean> = { "Video Tags": false, "Clip Tags": false };
-    libraryConfig?.fields.forEach((f) => {
-      next[f.name] = false;
+  function toggleAllCategories() {
+    const nextState = !areAllCategoriesCollapsed;
+    const next: Record<string, boolean> = {};
+    allCategoryNames.forEach((name) => {
+      next[name] = nextState;
     });
     setCollapsedCategories(next);
   }
 
-  function collapseAllCategories() {
-    const next: Record<string, boolean> = { "Video Tags": true, "Clip Tags": true };
-    libraryConfig?.fields.forEach((f) => {
-      next[f.name] = true;
-    });
-    setCollapsedCategories(next);
-  }
-
-  // Keyboard shortcut '/' to focus search
+  // Keyboard shortcut '/' to focus search & '?' to show help
   useEffect(() => {
     function handleGlobalKeyDown(e: globalThis.KeyboardEvent) {
       if (
-        e.key === "/" &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
       ) {
+        return;
+      }
+      if (e.key === "/") {
         e.preventDefault();
         mainSearchInputRef.current?.focus();
+      } else if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcutHelp((prev) => !prev);
       }
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
@@ -738,9 +888,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           setPresets(parsed as FilterPreset[]);
         }
       }
-    } catch {
-      // localStorage unavailable or corrupted
-    }
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -753,12 +901,6 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
       }
     }
     setVideoDetails(Array.from(uniqueMap.values()));
-    setSelectedVideoTags([]);
-    setSelectedClipTags([]);
-    setSelectedCategories({});
-    setExcludedVideoTags([]);
-    setExcludedClipTags([]);
-    setExcludedCategories({});
     setIsLoading(false);
   }, [videos]);
 
@@ -795,6 +937,8 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     };
   }, [videoDetails]);
 
+  const totalIndexedTags = videoTagsList.length + clipTagsList.length;
+
   const videoTagCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const detail of videoDetails) {
@@ -825,7 +969,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     return counts;
   }, [videoDetails]);
 
-  // Calculate counts for dynamic structured fields
+  // Calculate baseline counts for dynamic structured fields
   const categoryCounts = useMemo(() => {
     const counts: Record<string, Record<string, number>> = {};
 
@@ -1006,6 +1150,76 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     libraryConfig,
   ]);
 
+  const isFilterActive =
+    selectedVideoTags.length > 0 ||
+    selectedClipTags.length > 0 ||
+    Object.values(selectedCategories).some((vals) => vals.length > 0) ||
+    excludedVideoTags.length > 0 ||
+    excludedClipTags.length > 0 ||
+    Object.values(excludedCategories).some((vals) => vals.length > 0);
+
+  // ── Live Tag Counts & Graying Out for Narrowed Filters ────────────────────────
+  const liveTagStats = useMemo(() => {
+    if (!isFilterActive) {
+      return {
+        videoTagCounts,
+        clipTagCounts,
+        categoryCounts,
+      };
+    }
+
+    const liveVCounts: Record<string, number> = {};
+    const liveCCounts: Record<string, number> = {};
+    const liveCatCounts: Record<string, Record<string, number>> = {};
+
+    if (libraryConfig?.fields) {
+      for (const field of libraryConfig.fields) {
+        liveCatCounts[field.name] = {};
+        const fieldMap = liveCatCounts[field.name];
+        if (fieldMap) {
+          for (const val of field.values) {
+            fieldMap[val] = 0;
+          }
+        }
+      }
+    }
+
+    for (const entry of matchedClips) {
+      const vTags = extractTags(entry.video.metadata);
+      for (const tag of vTags) {
+        liveVCounts[tag] = (liveVCounts[tag] || 0) + 1;
+      }
+
+      const cTags = extractTags(entry.clip.metadata);
+      for (const tag of cTags) {
+        liveCCounts[tag] = (liveCCounts[tag] || 0) + 1;
+      }
+
+      if (libraryConfig?.fields) {
+        for (const field of libraryConfig.fields) {
+          const targetMeta = field.type === "video" ? entry.video.metadata : entry.clip.metadata;
+          const val = targetMeta?.[field.name];
+          if (val) {
+            const vals = Array.isArray(val) ? val : [val];
+            const fieldMap = liveCatCounts[field.name];
+            if (fieldMap) {
+              for (const v of vals) {
+                const vStr = String(v);
+                fieldMap[vStr] = (fieldMap[vStr] || 0) + 1;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      videoTagCounts: liveVCounts,
+      clipTagCounts: liveCCounts,
+      categoryCounts: liveCatCounts,
+    };
+  }, [isFilterActive, matchedClips, videoTagCounts, clipTagCounts, categoryCounts, libraryConfig]);
+
   // Apply the chosen sort
   const sortedMatchedClips = useMemo(() => {
     const list = [...matchedClips];
@@ -1114,80 +1328,141 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     return groups;
   }, [filteredSuggestions]);
 
-  const isFilterActive =
-    selectedVideoTags.length > 0 ||
-    selectedClipTags.length > 0 ||
-    Object.values(selectedCategories).some((vals) => vals.length > 0) ||
-    excludedVideoTags.length > 0 ||
-    excludedClipTags.length > 0 ||
-    Object.values(excludedCategories).some((vals) => vals.length > 0);
+  // ── Smart 3-State Tag Cycling Helper ──────────────────────────────────────────
+  // If user clicks normally: Neutral -> Included -> Excluded -> Neutral
+  // If user uses explicit mode switch: acts according to active mode
+  // If user Alt-clicks: directly toggles exclusion
+  function handleTagClick(
+    type: "video" | "clip" | "category",
+    tagOrVal: string,
+    categoryName?: string,
+    altKey = false
+  ) {
+    const isExcluded =
+      type === "video"
+        ? excludedVideoTags.includes(tagOrVal)
+        : type === "clip"
+        ? excludedClipTags.includes(tagOrVal)
+        : (excludedCategories[categoryName || ""] || []).includes(tagOrVal);
 
-  // ── Toggle Helpers for 3-State Filtering ─────────────────────────────────────
-  function toggleVideoTag(tag: string, isExclude = false) {
-    startTransition(() => {
-      if (isExclude) {
-        setSelectedVideoTags((prev) => prev.filter((t) => t !== tag));
-        setExcludedVideoTags((prev) =>
-          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-        );
+    const isIncluded =
+      type === "video"
+        ? selectedVideoTags.includes(tagOrVal)
+        : type === "clip"
+        ? selectedClipTags.includes(tagOrVal)
+        : (selectedCategories[categoryName || ""] || []).includes(tagOrVal);
+
+    if (altKey) {
+      // Direct exclusion toggle
+      toggleExplicit(type, tagOrVal, categoryName, true);
+      return;
+    }
+
+    if (interactionMode === "exclude") {
+      // In Exclude Mode
+      if (isExcluded) {
+        toggleExplicit(type, tagOrVal, categoryName, "remove");
       } else {
-        setExcludedVideoTags((prev) => prev.filter((t) => t !== tag));
-        setSelectedVideoTags((prev) =>
-          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-        );
+        toggleExplicit(type, tagOrVal, categoryName, true);
       }
-    });
+      return;
+    }
+
+    // Default 3-state cycle: Neutral -> Include -> Exclude -> Neutral
+    if (isIncluded) {
+      toggleExplicit(type, tagOrVal, categoryName, true); // switch to excluded
+    } else if (isExcluded) {
+      toggleExplicit(type, tagOrVal, categoryName, "remove"); // switch to neutral
+    } else {
+      toggleExplicit(type, tagOrVal, categoryName, false); // switch to included
+    }
   }
 
-  function toggleClipTag(tag: string, isExclude = false) {
+  function toggleExplicit(
+    type: "video" | "clip" | "category",
+    tagOrVal: string,
+    categoryName?: string,
+    mode: boolean | "remove" = false
+  ) {
     startTransition(() => {
-      if (isExclude) {
-        setSelectedClipTags((prev) => prev.filter((t) => t !== tag));
-        setExcludedClipTags((prev) =>
-          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-        );
-      } else {
-        setExcludedClipTags((prev) => prev.filter((t) => t !== tag));
-        setSelectedClipTags((prev) =>
-          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-        );
-      }
-    });
-  }
-
-  function toggleCategoryValue(fieldName: string, value: string, isExclude = false) {
-    startTransition(() => {
-      if (isExclude) {
-        setSelectedCategories((prev) => ({
-          ...prev,
-          [fieldName]: (prev[fieldName] || []).filter((v) => v !== value),
-        }));
-        setExcludedCategories((prev) => {
-          const current = prev[fieldName] || [];
-          const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
-          return { ...prev, [fieldName]: next };
-        });
-      } else {
-        setExcludedCategories((prev) => ({
-          ...prev,
-          [fieldName]: (prev[fieldName] || []).filter((v) => v !== value),
-        }));
-        setSelectedCategories((prev) => {
-          const current = prev[fieldName] || [];
-          const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
-          return { ...prev, [fieldName]: next };
-        });
+      if (type === "video") {
+        if (mode === "remove") {
+          setSelectedVideoTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setExcludedVideoTags((prev) => prev.filter((t) => t !== tagOrVal));
+        } else if (mode === true) {
+          // Exclude
+          setSelectedVideoTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setExcludedVideoTags((prev) =>
+            prev.includes(tagOrVal) ? prev : [...prev, tagOrVal]
+          );
+        } else {
+          // Include
+          setExcludedVideoTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setSelectedVideoTags((prev) =>
+            prev.includes(tagOrVal) ? prev : [...prev, tagOrVal]
+          );
+        }
+      } else if (type === "clip") {
+        if (mode === "remove") {
+          setSelectedClipTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setExcludedClipTags((prev) => prev.filter((t) => t !== tagOrVal));
+        } else if (mode === true) {
+          setSelectedClipTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setExcludedClipTags((prev) =>
+            prev.includes(tagOrVal) ? prev : [...prev, tagOrVal]
+          );
+        } else {
+          setExcludedClipTags((prev) => prev.filter((t) => t !== tagOrVal));
+          setSelectedClipTags((prev) =>
+            prev.includes(tagOrVal) ? prev : [...prev, tagOrVal]
+          );
+        }
+      } else if (type === "category" && categoryName) {
+        if (mode === "remove") {
+          setSelectedCategories((prev) => ({
+            ...prev,
+            [categoryName]: (prev[categoryName] || []).filter((v) => v !== tagOrVal),
+          }));
+          setExcludedCategories((prev) => ({
+            ...prev,
+            [categoryName]: (prev[categoryName] || []).filter((v) => v !== tagOrVal),
+          }));
+        } else if (mode === true) {
+          setSelectedCategories((prev) => ({
+            ...prev,
+            [categoryName]: (prev[categoryName] || []).filter((v) => v !== tagOrVal),
+          }));
+          setExcludedCategories((prev) => {
+            const cur = prev[categoryName] || [];
+            return {
+              ...prev,
+              [categoryName]: cur.includes(tagOrVal) ? cur : [...cur, tagOrVal],
+            };
+          });
+        } else {
+          setExcludedCategories((prev) => ({
+            ...prev,
+            [categoryName]: (prev[categoryName] || []).filter((v) => v !== tagOrVal),
+          }));
+          setSelectedCategories((prev) => {
+            const cur = prev[categoryName] || [];
+            return {
+              ...prev,
+              [categoryName]: cur.includes(tagOrVal) ? cur : [...cur, tagOrVal],
+            };
+          });
+        }
       }
     });
   }
 
   function toggleSuggestion(item: SearchSuggestion, isExclude = false) {
     if (item.type === "video-tag") {
-      toggleVideoTag(item.value, isExclude);
+      toggleExplicit("video", item.value, undefined, isExclude);
     } else if (item.type === "clip-tag") {
-      toggleClipTag(item.value, isExclude);
+      toggleExplicit("clip", item.value, undefined, isExclude);
     } else {
-      toggleCategoryValue(item.category, item.value, isExclude);
+      toggleExplicit("category", item.value, item.category, isExclude);
     }
   }
 
@@ -1224,9 +1499,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     setPresets(next);
     try {
       window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // storage unavailable
-    }
+    } catch {}
   }
 
   function saveCurrentAsPreset() {
@@ -1292,18 +1565,42 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
     return new Set(matchedClips.map((c) => c.video.relativePath)).size;
   }, [matchedClips]);
 
+  // Top popular tags for empty state suggestions
+  const topPopularTags = useMemo(() => {
+    const all = [
+      ...videoTagsList.map((t) => ({ tag: t, count: videoTagCounts[t] || 0, type: "video" as const })),
+      ...clipTagsList.map((t) => ({ tag: t, count: clipTagCounts[t] || 0, type: "clip" as const })),
+    ];
+    return all
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8)
+      .filter((item, idx, self) => self.findIndex((i) => i.tag === item.tag) === idx);
+  }, [videoTagsList, clipTagsList, videoTagCounts, clipTagCounts]);
+
+  function pickRandomTag() {
+    const candidates = [...videoTagsList, ...clipTagsList];
+    if (candidates.length === 0) return;
+    const randomTag = candidates[Math.floor(Math.random() * candidates.length)];
+    if (!randomTag) return;
+    if (videoTagsList.includes(randomTag)) {
+      handleTagClick("video", randomTag, undefined, false);
+    } else {
+      handleTagClick("clip", randomTag, undefined, false);
+    }
+  }
+
   return (
     <div className="flex min-h-[calc(100vh-7rem)] flex-col gap-4 text-[var(--text-primary)] animate-[rv-fade-up_0.25s_ease-out]">
       {/* ── Top Header ────────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-4 sm:flex-row sm:items-center sm:justify-between shadow-[var(--shadow-sm)]">
         <div>
           <div className="flex items-center gap-2">
-            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[var(--accent)] font-semibold">
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--accent)] font-bold">
               Vault / Tag Explorer
             </p>
-            <span className="text-[var(--text-ghost)] text-xs">·</span>
-            <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
-              {videoTagsList.length + clipTagsList.length} indexed tags
+            <span className="text-[var(--text-tertiary)] text-xs">·</span>
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] font-medium">
+              {totalIndexedTags} indexed tags
             </span>
           </div>
           <p className="mt-0.5 text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
@@ -1312,31 +1609,44 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
         </div>
 
         {/* Global Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 select-none">
           <button
             type="button"
-            onClick={expandAllCategories}
-            className="px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-            title="Expand all category panels"
+            onClick={toggleAllCategories}
+            className="px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none flex items-center gap-1.5"
+            title={areAllCategoriesCollapsed ? "Expand all category panels" : "Collapse all category panels"}
           >
-            Expand All
+            {areAllCategoriesCollapsed ? (
+              <>
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>Expand All</span>
+              </>
+            ) : (
+              <>
+                <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                <span>Collapse All</span>
+              </>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={collapseAllCategories}
-            className="px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-            title="Collapse all category panels"
-          >
-            Collapse All
-          </button>
+
           <button
             type="button"
             onClick={() => setTagSortMode((m) => (m === "frequency" ? "alpha" : "frequency"))}
-            className="px-2.5 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none flex items-center gap-1.5"
             title={`Tags sorted by: ${tagSortMode === "frequency" ? "Frequency (Most used)" : "Alphabetical (A-Z)"}`}
           >
             <ArrowUpDown className="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>{tagSortMode === "frequency" ? "By Count" : "A–Z"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowShortcutHelp(true)}
+            className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none"
+            title="Keyboard Shortcuts (?)"
+            aria-label="Keyboard Shortcuts"
+          >
+            <HelpCircle className="h-4 w-4 text-[var(--text-tertiary)] hover:text-[var(--accent)]" />
           </button>
         </div>
       </div>
@@ -1351,25 +1661,55 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-5 space-y-4 shadow-[var(--shadow-md)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[var(--accent)] font-semibold">
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--accent)] font-bold">
               Filter Library
             </p>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Click tags to include (<span className="text-[var(--accent)]">+</span>) or Alt+Click to exclude (<span className="text-rose-400 font-semibold">-</span>).
+              Click tags to cycle <span className="text-[var(--accent)] font-semibold">(+) Include</span>, <span className="text-rose-400 font-semibold">(-) Exclude</span>, or neutral. Alt+Click to exclude instantly.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Match Mode Toggle */}
+          <div className="flex flex-wrap items-center gap-2 select-none">
+            {/* Click Mode Toggle for Mobile & Touch */}
+            <div className="inline-flex items-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setInteractionMode("include")}
+                title="Tap tags to Include (+)"
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer select-none flex items-center gap-1 ${
+                  interactionMode === "include"
+                    ? "bg-[var(--accent-muted)] text-[var(--accent)] font-bold shadow-xs"
+                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Plus className="h-3 w-3" />
+                <span>Include</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInteractionMode("exclude")}
+                title="Tap tags to Exclude (-)"
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer select-none flex items-center gap-1 ${
+                  interactionMode === "exclude"
+                    ? "bg-rose-500/20 text-rose-300 font-bold shadow-xs border border-rose-500/30"
+                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Minus className="h-3 w-3" />
+                <span>Exclude</span>
+              </button>
+            </div>
+
+            {/* Match Mode Segmented Switch */}
             <div className="inline-flex items-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => startTransition(() => setMatchMode("all"))}
-                title="Every selected tag must be present"
-                className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                title="Clips must have every selected tag (AND logic)"
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer select-none ${
                   matchMode === "all"
-                    ? "bg-[var(--accent-muted)] text-[var(--accent)] font-bold shadow-xs"
-                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Match All Tags
@@ -1377,11 +1717,11 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               <button
                 type="button"
                 onClick={() => startTransition(() => setMatchMode("any"))}
-                title="Any selected tag may be present"
-                className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                title="Clips with at least one selected tag (OR logic)"
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer select-none ${
                   matchMode === "any"
-                    ? "bg-[var(--accent-muted)] text-[var(--accent)] font-bold shadow-xs"
-                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Match Any Tag
@@ -1393,7 +1733,8 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="appearance-none rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] py-1.5 pl-2.5 pr-7 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent-border)] focus:outline-none cursor-pointer"
+                aria-label="Sort clips"
+                className="appearance-none rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] py-1.5 pl-3 pr-8 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus:border-[var(--accent-border)] focus:outline-none cursor-pointer select-none"
               >
                 {(Object.keys(SORT_LABELS) as SortOption[]).map((key) => (
                   <option key={key} value={key} className="bg-[var(--surface-3)] text-[var(--text-primary)]">
@@ -1401,40 +1742,40 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                   </option>
                 ))}
               </select>
-              <ArrowUpDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-tertiary)]" />
+              <ArrowUpDown className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-tertiary)]" />
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            {/* Matched Count Readout */}
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] font-mono">
               <SlidersHorizontal className="h-3 w-3 text-[var(--accent)]" />
-              {matchedClips.length} matched
+              <span>
+                {matchedClips.length} clips · {uniqueVideosMatched} videos matched
+              </span>
               {isPending && <span className="ml-0.5 animate-pulse text-[var(--accent)]">…</span>}
             </span>
 
-            {/* Gesture Practice Button */}
-            {selectedVideoTags.length > 0 || selectedClipTags.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const firstTag = selectedVideoTags[0] || selectedClipTags[0];
-                  navigate({ view: "GESTURE_DRAWING", tag: firstTag });
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--gradient-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] active:scale-95 transition-all shadow-sm cursor-pointer"
-                title="Start Timed Gesture Drawing session with these filtered tags"
-              >
-                <Flame className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse" />
-                Practice Tags
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate({ view: "GESTURE_DRAWING" })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] transition cursor-pointer"
-                title="Open Gesture Drawing Studio"
-              >
-                <Flame className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Practice
-              </button>
-            )}
+            {/* Start Practice Session Button */}
+            <button
+              type="button"
+              disabled={matchedClips.length === 0}
+              onClick={() => {
+                const firstTag = selectedVideoTags[0] || selectedClipTags[0];
+                navigate({ view: "GESTURE_DRAWING", tag: firstTag });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all select-none ${
+                matchedClips.length > 0
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] hover:opacity-90 active:scale-95 shadow-sm cursor-pointer"
+                  : "bg-[var(--surface-2)] text-[var(--text-ghost)] border border-[var(--border-default)] cursor-not-allowed opacity-50"
+              }`}
+              title={
+                matchedClips.length > 0
+                  ? `Start timed gesture drawing practice session with ${matchedClips.length} matched clips`
+                  : "No matching clips. Select tags above to start practice."
+              }
+            >
+              <Flame className={`h-3.5 w-3.5 ${matchedClips.length > 0 ? "animate-pulse" : ""}`} />
+              <span>Start Practice Session</span>
+            </button>
           </div>
         </div>
 
@@ -1444,12 +1785,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             Search tags and categories
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
             <input
               ref={mainSearchInputRef}
               id="tag-search"
               type="text"
-              placeholder="Search tags, categories, or values… (Press '/' to focus)"
+              placeholder="Search tags, categories, or values…"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -1462,21 +1803,27 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               aria-expanded={isSearchFocused}
               aria-controls="tag-search-listbox"
               autoComplete="off"
-              className="rv-input pl-10 pr-10"
+              className="rv-input pl-11 pr-16"
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setActiveSuggestionIndex(-1);
-                }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
-                aria-label="Clear search"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setActiveSuggestionIndex(-1);
+                  }}
+                  className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] select-none transition cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <kbd className="hidden sm:inline-flex items-center justify-center h-5 px-1.5 rounded border border-[var(--border-default)] bg-[var(--surface-3)] font-mono text-[10px] font-semibold text-[var(--text-tertiary)] select-none pointer-events-none shadow-2xs">
+                  /
+                </kbd>
+              )}
+            </div>
           </div>
 
           {/* Search Dropdown overlay */}
@@ -1493,7 +1840,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               ) : (
                 Object.entries(groupedSuggestions).map(([category, items]) => (
                   <div key={category} className="mb-2 last:mb-0">
-                    <span className="block px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-ghost)]">
+                    <span className="block px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
                       {category}
                     </span>
                     <div className="space-y-0.5 mt-0.5">
@@ -1516,7 +1863,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                         return (
                           <div
                             key={item.value}
-                            className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs transition cursor-pointer ${
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs transition cursor-pointer select-none ${
                               isSelected
                                 ? "bg-[var(--accent-muted)] text-[var(--accent)] font-semibold border border-[var(--accent-border)]"
                                 : isExcluded
@@ -1536,7 +1883,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                                   e.stopPropagation();
                                   toggleSuggestion(item, true);
                                 }}
-                                className="p-0.5 rounded text-[10px] font-mono hover:bg-rose-500/20 text-rose-400 hover:text-rose-300"
+                                className="p-0.5 rounded text-[10px] font-mono hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 transition"
                                 title="Exclude tag"
                               >
                                 Exclude
@@ -1555,10 +1902,10 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           )}
         </div>
 
-        {/* Active Filters Pills List */}
+        {/* ── Active Filters Bar Above Results ───────────────────────────────── */}
         {isFilterActive && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] mr-1">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-bold mr-1 select-none">
               Active Filters:
             </span>
 
@@ -1566,16 +1913,16 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {selectedVideoTags.map((tag) => (
               <span
                 key={`active-v-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent)] pl-2.5 pr-1.5 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs select-none"
               >
                 <span>+{tag}</span>
                 <button
                   type="button"
-                  onClick={() => toggleVideoTag(tag, false)}
+                  onClick={() => toggleExplicit("video", tag, undefined, "remove")}
                   className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                   aria-label={`Remove filter ${tag}`}
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
@@ -1584,16 +1931,16 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {excludedVideoTags.map((tag) => (
               <span
                 key={`active-ev-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1.5 py-0.5 text-xs text-rose-300 font-semibold line-through select-none"
               >
                 <span>-{tag}</span>
                 <button
                   type="button"
-                  onClick={() => toggleVideoTag(tag, true)}
+                  onClick={() => toggleExplicit("video", tag, undefined, "remove")}
                   className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                   aria-label={`Remove exclusion ${tag}`}
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
@@ -1602,16 +1949,16 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {selectedClipTags.map((tag) => (
               <span
                 key={`active-c-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] pl-2.5 pr-1.5 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs select-none"
               >
                 <span>+{tag}</span>
                 <button
                   type="button"
-                  onClick={() => toggleClipTag(tag, false)}
+                  onClick={() => toggleExplicit("clip", tag, undefined, "remove")}
                   className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                   aria-label={`Remove filter ${tag}`}
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
@@ -1620,16 +1967,16 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             {excludedClipTags.map((tag) => (
               <span
                 key={`active-ec-${tag}`}
-                className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1.5 py-0.5 text-xs text-rose-300 font-semibold line-through select-none"
               >
                 <span>-{tag}</span>
                 <button
                   type="button"
-                  onClick={() => toggleClipTag(tag, true)}
+                  onClick={() => toggleExplicit("clip", tag, undefined, "remove")}
                   className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                   aria-label={`Remove exclusion ${tag}`}
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
@@ -1639,17 +1986,17 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               vals.map((val) => (
                 <span
                   key={`active-cat-${category}-${val}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-violet)]/50 bg-[var(--accent-violet)] pl-2.5 pr-1 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent)] pl-2.5 pr-1.5 py-0.5 text-xs text-[var(--accent-text)] font-semibold shadow-xs select-none"
                 >
                   <span className="opacity-80">{category}:</span>
                   <span>+{val}</span>
                   <button
                     type="button"
-                    onClick={() => toggleCategoryValue(category, val, false)}
+                    onClick={() => toggleExplicit("category", val, category, "remove")}
                     className="rounded-full p-0.5 hover:opacity-80 text-[var(--accent-text)] transition cursor-pointer"
                     aria-label={`Remove filter ${val}`}
                   >
-                    <X className="h-2.5 w-2.5" />
+                    <X className="h-3 w-3" />
                   </button>
                 </span>
               ))
@@ -1660,17 +2007,17 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               vals.map((val) => (
                 <span
                   key={`active-ecat-${category}-${val}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1 py-0.5 text-xs text-rose-300 font-semibold line-through"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 pl-2.5 pr-1.5 py-0.5 text-xs text-rose-300 font-semibold line-through select-none"
                 >
                   <span className="opacity-80">{category}:</span>
                   <span>-{val}</span>
                   <button
                     type="button"
-                    onClick={() => toggleCategoryValue(category, val, true)}
+                    onClick={() => toggleExplicit("category", val, category, "remove")}
                     className="rounded-full p-0.5 hover:bg-rose-500 hover:text-white text-rose-300 transition cursor-pointer"
                     aria-label={`Remove exclusion ${val}`}
                   >
-                    <X className="h-2.5 w-2.5" />
+                    <X className="h-3 w-3" />
                   </button>
                 </span>
               ))
@@ -1679,7 +2026,7 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             <button
               type="button"
               onClick={clearAllFilters}
-              className="ml-auto text-[11px] font-semibold text-rose-400 hover:text-rose-300 uppercase tracking-wider px-2 py-0.5 transition cursor-pointer"
+              className="ml-auto text-[11px] font-semibold text-rose-400 hover:text-rose-300 uppercase tracking-wider px-2 py-0.5 transition cursor-pointer select-none"
             >
               Clear all
             </button>
@@ -1688,26 +2035,26 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
 
         {/* Saved filter presets */}
         {(presets.length > 0 || isFilterActive) && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] shrink-0">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2.5 select-none">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-bold shrink-0">
               Presets:
             </span>
             {presets.length === 0 && (
-              <span className="text-xs text-[var(--text-ghost)] italic">No saved presets yet</span>
+              <span className="text-xs text-[var(--text-tertiary)] italic">No saved presets yet</span>
             )}
             {presets.map((preset) => (
               <span
                 key={preset.id}
                 className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/[0.08] pl-2.5 pr-1 py-0.5 text-xs text-emerald-300 font-medium"
               >
-                <button type="button" onClick={() => applyPreset(preset)} className="hover:underline cursor-pointer">
+                <button type="button" onClick={() => applyPreset(preset)} className="hover:underline cursor-pointer select-none">
                   {preset.name}
                 </button>
                 <button
                   type="button"
                   onClick={() => deletePreset(preset.id)}
                   aria-label={`Delete preset ${preset.name}`}
-                  className="rounded-full p-0.5 hover:bg-emerald-400/25 text-emerald-400/70 hover:text-emerald-300 transition cursor-pointer"
+                  className="rounded-full p-0.5 hover:bg-emerald-400/25 text-emerald-400/70 hover:text-emerald-300 transition cursor-pointer select-none"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -1723,13 +2070,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
                     if (e.key === "Enter") saveCurrentAsPreset();
                   }}
                   placeholder="Preset name…"
-                  className="w-32 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:border-emerald-400/50 focus:outline-none"
+                  className="w-32 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-emerald-400/50 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={saveCurrentAsPreset}
                   disabled={!presetNameDraft.trim()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40 transition cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40 transition cursor-pointer select-none"
                 >
                   <Save className="h-3 w-3" /> Save
                 </button>
@@ -1738,281 +2085,328 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           </div>
         )}
 
-        {/* ── Collapsible Categories Grid with In-Card Filter ──────────────── */}
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 pt-2">
-          {/* Card: Video Tags */}
-          <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs">
-            <button
-              type="button"
-              onClick={() => toggleCategoryPanel("Video Tags")}
-              className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">
-                  Video Tags
-                </span>
-                {selectedVideoTags.length > 0 && (
-                  <span className="rounded bg-[var(--accent-muted)] border border-[var(--accent-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                    +{selectedVideoTags.length}
-                  </span>
-                )}
-                {excludedVideoTags.length > 0 && (
-                  <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
-                    -{excludedVideoTags.length}
-                  </span>
-                )}
-              </div>
-              {isCollapsed("Video Tags") ? (
-                <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-              )}
-            </button>
-
-            {!isCollapsed("Video Tags") && (
-              <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
-                {videoTagsList.length > 8 && (
-                  <input
-                    type="text"
-                    placeholder="Filter video tags…"
-                    value={categorySearchQueries["Video Tags"] || ""}
-                    onChange={(e) =>
-                      setCategorySearchQueries((prev) => ({ ...prev, "Video Tags": e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:outline-none"
-                  />
-                )}
-                <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
-                  {isLoading ? (
-                    <div className="h-6 w-full rounded bg-[var(--surface-3)] animate-pulse" />
-                  ) : videoTagsList.length === 0 ? (
-                    <span className="text-xs text-[var(--text-ghost)] italic">No tags</span>
-                  ) : (
-                    videoTagsList
-                      .filter((tag) => {
-                        const q = (categorySearchQueries["Video Tags"] || "").trim().toLowerCase();
-                        return !q || tag.toLowerCase().includes(q);
-                      })
-                      .sort((a, b) => {
-                        if (tagSortMode === "frequency") {
-                          return (videoTagCounts[b] || 0) - (videoTagCounts[a] || 0);
-                        }
-                        return a.localeCompare(b);
-                      })
-                      .map((tag) => {
-                        const isSelected = selectedVideoTags.includes(tag);
-                        const isExcluded = excludedVideoTags.includes(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={(e) => toggleVideoTag(tag, e.altKey)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
-                              isSelected
-                                ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                                : isExcluded
-                                ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
-                                : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
-                            }`}
-                            title="Click to include, Alt+Click to exclude (NOT)"
-                          >
-                            <span>{tag}</span>
-                            <span className="opacity-60 font-mono text-[10px]">
-                              ({videoTagCounts[tag] || 0})
-                            </span>
-                          </button>
-                        );
-                      })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Card: Clip Tags */}
-          <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs">
-            <button
-              type="button"
-              onClick={() => toggleCategoryPanel("Clip Tags")}
-              className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent-cyan)]">
-                  Clip Tags
-                </span>
-                {selectedClipTags.length > 0 && (
-                  <span className="rounded bg-[var(--accent-cyan)] border border-[var(--accent-cyan-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
-                    +{selectedClipTags.length}
-                  </span>
-                )}
-                {excludedClipTags.length > 0 && (
-                  <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
-                    -{excludedClipTags.length}
-                  </span>
-                )}
-              </div>
-              {isCollapsed("Clip Tags") ? (
-                <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-              )}
-            </button>
-
-            {!isCollapsed("Clip Tags") && (
-              <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
-                {clipTagsList.length > 8 && (
-                  <input
-                    type="text"
-                    placeholder="Filter clip tags…"
-                    value={categorySearchQueries["Clip Tags"] || ""}
-                    onChange={(e) =>
-                      setCategorySearchQueries((prev) => ({ ...prev, "Clip Tags": e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:outline-none"
-                  />
-                )}
-                <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
-                  {isLoading ? (
-                    <div className="h-6 w-full rounded bg-[var(--surface-3)] animate-pulse" />
-                  ) : clipTagsList.length === 0 ? (
-                    <span className="text-xs text-[var(--text-ghost)] italic">No tags</span>
-                  ) : (
-                    clipTagsList
-                      .filter((tag) => {
-                        const q = (categorySearchQueries["Clip Tags"] || "").trim().toLowerCase();
-                        return !q || tag.toLowerCase().includes(q);
-                      })
-                      .sort((a, b) => {
-                        if (tagSortMode === "frequency") {
-                          return (clipTagCounts[b] || 0) - (clipTagCounts[a] || 0);
-                        }
-                        return a.localeCompare(b);
-                      })
-                      .map((tag) => {
-                        const isSelected = selectedClipTags.includes(tag);
-                        const isExcluded = excludedClipTags.includes(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={(e) => toggleClipTag(tag, e.altKey)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
-                              isSelected
-                                ? "border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] text-[var(--accent-text)] font-semibold shadow-xs"
-                                : isExcluded
-                                ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
-                                : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
-                            }`}
-                            title="Click to include, Alt+Click to exclude (NOT)"
-                          >
-                            <span>{tag}</span>
-                            <span className="opacity-60 font-mono text-[10px]">
-                              ({clipTagCounts[tag] || 0})
-                            </span>
-                          </button>
-                        );
-                      })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Cards for Dynamic Schema Categories */}
-          {libraryConfig?.fields.map((field) => {
-            const activeCount = (selectedCategories[field.name] || []).length;
-            const excludedCount = (excludedCategories[field.name] || []).length;
-            const valuesCount = categoryCounts[field.name] || {};
-            const q = (categorySearchQueries[field.name] || "").trim().toLowerCase();
-
-            return (
+        {/* ── Category Panels Grid ─────────────────────────────────────────── */}
+        {isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 pt-2">
+            {[1, 2, 3, 4].map((n) => (
               <div
-                key={field.name}
-                className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs"
+                key={n}
+                className="h-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-4 animate-pulse space-y-3"
               >
-                <button
-                  type="button"
-                  onClick={() => toggleCategoryPanel(field.name)}
-                  className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent-violet)]">
-                      {field.name}
+                <div className="h-4 w-1/2 bg-[var(--surface-3)] rounded" />
+                <div className="flex flex-wrap gap-1.5 pt-2">
+                  <div className="h-6 w-16 bg-[var(--surface-3)] rounded-full" />
+                  <div className="h-6 w-20 bg-[var(--surface-3)] rounded-full" />
+                  <div className="h-6 w-14 bg-[var(--surface-3)] rounded-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 pt-2">
+            {/* Card: Video Tags */}
+            <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={() => toggleCategoryPanel("Video Tags")}
+                className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold">
+                    Video Tags
+                  </span>
+                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                    ({videoTagsList.length})
+                  </span>
+                  {selectedVideoTags.length > 0 && (
+                    <span className="rounded bg-[var(--accent-muted)] border border-[var(--accent-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                      +{selectedVideoTags.length}
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--text-ghost)]">
-                      ({field.type})
-                    </span>
-                    {activeCount > 0 && (
-                      <span className="rounded bg-[var(--accent-violet)] border border-[var(--accent-violet)]/50 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
-                        +{activeCount}
-                      </span>
-                    )}
-                    {excludedCount > 0 && (
-                      <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
-                        -{excludedCount}
-                      </span>
-                    )}
-                  </div>
-                  {isCollapsed(field.name) ? (
-                    <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
                   )}
-                </button>
+                  {excludedVideoTags.length > 0 && (
+                    <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                      -{excludedVideoTags.length}
+                    </span>
+                  )}
+                </div>
+                {isCollapsed("Video Tags") ? (
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                )}
+              </button>
 
-                {!isCollapsed(field.name) && (
-                  <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
-                    {field.values.length > 8 && (
-                      <input
-                        type="text"
-                        placeholder={`Filter ${field.name}…`}
-                        value={categorySearchQueries[field.name] || ""}
-                        onChange={(e) =>
-                          setCategorySearchQueries((prev) => ({ ...prev, [field.name]: e.target.value }))
-                        }
-                        className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:outline-none"
-                      />
-                    )}
-                    <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
-                      {field.values
-                        .filter((val) => !q || val.toLowerCase().includes(q))
+              {!isCollapsed("Video Tags") && (
+                <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
+                  {videoTagsList.length > 8 && (
+                    <input
+                      type="text"
+                      placeholder="Filter video tags…"
+                      value={categorySearchQueries["Video Tags"] || ""}
+                      onChange={(e) =>
+                        setCategorySearchQueries((prev) => ({ ...prev, "Video Tags": e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+                    />
+                  )}
+                  <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
+                    {videoTagsList.length === 0 ? (
+                      <span className="text-xs text-[var(--text-tertiary)] italic p-1">No tags</span>
+                    ) : (
+                      videoTagsList
+                        .filter((tag) => {
+                          const q = (categorySearchQueries["Video Tags"] || "").trim().toLowerCase();
+                          return !q || tag.toLowerCase().includes(q);
+                        })
                         .sort((a, b) => {
                           if (tagSortMode === "frequency") {
-                            return (valuesCount[b] || 0) - (valuesCount[a] || 0);
+                            return (liveTagStats.videoTagCounts[b] || 0) - (liveTagStats.videoTagCounts[a] || 0);
                           }
                           return a.localeCompare(b);
                         })
-                        .map((val) => {
-                          const isSelected = (selectedCategories[field.name] || []).includes(val);
-                          const isExcluded = (excludedCategories[field.name] || []).includes(val);
+                        .map((tag) => {
+                          const isSelected = selectedVideoTags.includes(tag);
+                          const isExcluded = excludedVideoTags.includes(tag);
+                          const count = liveTagStats.videoTagCounts[tag] || 0;
+                          const isZeroYield = isFilterActive && !isSelected && !isExcluded && count === 0;
+
                           return (
                             <button
-                              key={val}
+                              key={tag}
                               type="button"
-                              onClick={(e) => toggleCategoryValue(field.name, val, e.altKey)}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer ${
+                              onClick={(e) => handleTagClick("video", tag, undefined, e.altKey)}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer select-none ${
                                 isSelected
-                                  ? "border-[var(--accent-violet)]/50 bg-[var(--accent-violet)] text-[var(--accent-text)] font-semibold shadow-xs"
+                                  ? "border-[var(--accent-border)] bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
                                   : isExcluded
                                   ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
-                                  : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
+                                  : isZeroYield
+                                  ? "border-dashed border-[var(--border-subtle)] bg-[var(--surface-3)]/40 text-[var(--text-ghost)] opacity-40 hover:opacity-75"
+                                  : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]"
                               }`}
-                              title="Click to include, Alt+Click to exclude (NOT)"
+                              title={
+                                isZeroYield
+                                  ? `Tag #${tag} yields 0 clips with active filters. Click to filter anyway.`
+                                  : `Tag #${tag} (${count} clips). Click to cycle +/-, Alt+Click to exclude.`
+                              }
                             >
-                              <span>{val}</span>
-                              <span className="opacity-60 font-mono text-[10px]">
-                                ({valuesCount[val] || 0})
+                              <span>{tag}</span>
+                              <span className="opacity-70 font-mono text-[10px]">
+                                · {count}
                               </span>
                             </button>
                           );
-                        })}
-                    </div>
+                        })
+                    )}
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* Card: Clip Tags */}
+            <div className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={() => toggleCategoryPanel("Clip Tags")}
+                className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent-cyan)] font-bold">
+                    Clip Tags
+                  </span>
+                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                    ({clipTagsList.length})
+                  </span>
+                  {selectedClipTags.length > 0 && (
+                    <span className="rounded bg-[var(--accent-cyan)] border border-[var(--accent-cyan-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
+                      +{selectedClipTags.length}
+                    </span>
+                  )}
+                  {excludedClipTags.length > 0 && (
+                    <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                      -{excludedClipTags.length}
+                    </span>
+                  )}
+                </div>
+                {isCollapsed("Clip Tags") ? (
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
                 )}
-              </div>
-            );
-          })}
-        </div>
+              </button>
+
+              {!isCollapsed("Clip Tags") && (
+                <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
+                  {clipTagsList.length > 8 && (
+                    <input
+                      type="text"
+                      placeholder="Filter clip tags…"
+                      value={categorySearchQueries["Clip Tags"] || ""}
+                      onChange={(e) =>
+                        setCategorySearchQueries((prev) => ({ ...prev, "Clip Tags": e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+                    />
+                  )}
+                  <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
+                    {clipTagsList.length === 0 ? (
+                      <span className="text-xs text-[var(--text-tertiary)] italic p-1">No tags</span>
+                    ) : (
+                      clipTagsList
+                        .filter((tag) => {
+                          const q = (categorySearchQueries["Clip Tags"] || "").trim().toLowerCase();
+                          return !q || tag.toLowerCase().includes(q);
+                        })
+                        .sort((a, b) => {
+                          if (tagSortMode === "frequency") {
+                            return (liveTagStats.clipTagCounts[b] || 0) - (liveTagStats.clipTagCounts[a] || 0);
+                          }
+                          return a.localeCompare(b);
+                        })
+                        .map((tag) => {
+                          const isSelected = selectedClipTags.includes(tag);
+                          const isExcluded = excludedClipTags.includes(tag);
+                          const count = liveTagStats.clipTagCounts[tag] || 0;
+                          const isZeroYield = isFilterActive && !isSelected && !isExcluded && count === 0;
+
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={(e) => handleTagClick("clip", tag, undefined, e.altKey)}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer select-none ${
+                                isSelected
+                                  ? "border-[var(--accent-cyan-border)] bg-[var(--accent-cyan)] text-[var(--accent-text)] font-semibold shadow-xs"
+                                  : isExcluded
+                                  ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
+                                  : isZeroYield
+                                  ? "border-dashed border-[var(--border-subtle)] bg-[var(--surface-3)]/40 text-[var(--text-ghost)] opacity-40 hover:opacity-75"
+                                  : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]"
+                              }`}
+                              title={
+                                isZeroYield
+                                  ? `Tag #${tag} yields 0 clips with active filters. Click to filter anyway.`
+                                  : `Tag #${tag} (${count} clips). Click to cycle +/-, Alt+Click to exclude.`
+                              }
+                            >
+                              <span>{tag}</span>
+                              <span className="opacity-70 font-mono text-[10px]">
+                                · {count}
+                              </span>
+                            </button>
+                          );
+                        })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Cards for Dynamic Schema Categories */}
+            {libraryConfig?.fields.map((field) => {
+              const activeCount = (selectedCategories[field.name] || []).length;
+              const excludedCount = (excludedCategories[field.name] || []).length;
+              const valuesCount = liveTagStats.categoryCounts[field.name] || {};
+              const q = (categorySearchQueries[field.name] || "").trim().toLowerCase();
+
+              return (
+                <div
+                  key={field.name}
+                  className="flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] overflow-hidden shadow-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleCategoryPanel(field.name)}
+                    className="flex items-center justify-between w-full p-3 font-semibold text-left border-b border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition cursor-pointer select-none"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold">
+                        {field.name}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                        ({field.values.length})
+                      </span>
+                      {activeCount > 0 && (
+                        <span className="rounded bg-[var(--accent)] border border-[var(--accent)]/50 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
+                          +{activeCount}
+                        </span>
+                      )}
+                      {excludedCount > 0 && (
+                        <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                          -{excludedCount}
+                        </span>
+                      )}
+                    </div>
+                    {isCollapsed(field.name) ? (
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                    )}
+                  </button>
+
+                  {!isCollapsed(field.name) && (
+                    <div className="flex flex-col p-2.5 gap-2 animate-[rv-slide-down_0.15s_ease-out]">
+                      {field.values.length > 8 && (
+                        <input
+                          type="text"
+                          placeholder={`Filter ${field.name}…`}
+                          value={categorySearchQueries[field.name] || ""}
+                          onChange={(e) =>
+                            setCategorySearchQueries((prev) => ({ ...prev, [field.name]: e.target.value }))
+                          }
+                          className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+                        />
+                      )}
+                      <div className="overflow-y-auto max-h-44 flex flex-wrap gap-1.5 pr-1">
+                        {field.values
+                          .filter((val) => !q || val.toLowerCase().includes(q))
+                          .sort((a, b) => {
+                            if (tagSortMode === "frequency") {
+                              return (valuesCount[b] || 0) - (valuesCount[a] || 0);
+                            }
+                            return a.localeCompare(b);
+                          })
+                          .map((val) => {
+                            const isSelected = (selectedCategories[field.name] || []).includes(val);
+                            const isExcluded = (excludedCategories[field.name] || []).includes(val);
+                            const count = valuesCount[val] || 0;
+                            const isZeroYield = isFilterActive && !isSelected && !isExcluded && count === 0;
+
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={(e) => handleTagClick("category", val, field.name, e.altKey)}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition cursor-pointer select-none ${
+                                  isSelected
+                                    ? "border-[var(--accent)]/50 bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
+                                    : isExcluded
+                                    ? "border-rose-500/40 bg-rose-500/20 text-rose-300 line-through font-semibold"
+                                    : isZeroYield
+                                    ? "border-dashed border-[var(--border-subtle)] bg-[var(--surface-3)]/40 text-[var(--text-ghost)] opacity-40 hover:opacity-75"
+                                    : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]"
+                                }`}
+                                title={
+                                  isZeroYield
+                                    ? `Value "${val}" yields 0 clips with active filters. Click to filter anyway.`
+                                    : `Value "${val}" (${count} clips). Click to cycle +/-, Alt+Click to exclude.`
+                                }
+                              >
+                                <span>{val}</span>
+                                <span className="opacity-70 font-mono text-[10px]">
+                                  · {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* ── Matched Results & Batch Actions Toolbar ────────────────────────── */}
         <div className="pt-4 border-t border-[var(--border-subtle)] space-y-4">
@@ -2021,15 +2415,15 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)]">
               <div className="flex items-center gap-2 text-xs font-mono">
                 <span className="font-bold text-[var(--accent)]">{matchedClips.length} clips</span>
-                <span className="text-[var(--text-ghost)]">across</span>
+                <span className="text-[var(--text-tertiary)]">across</span>
                 <span className="font-bold text-[var(--text-primary)]">{uniqueVideosMatched} videos</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 select-none">
                 <button
                   type="button"
                   onClick={handleCopyMatchedPaths}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-xs text-[var(--text-primary)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-4)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-xs text-[var(--text-primary)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-4)] transition cursor-pointer select-none"
                   title="Copy relative media paths to clipboard"
                 >
                   <Copy className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -2039,23 +2433,142 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
             </div>
           )}
 
-          {!isFilterActive ? (
-            <EmptyState
-              icon={<Tag />}
-              title="Select or Search Tags"
-              description="Choose tags or custom categories above to filter reference clips and main videos."
-            />
+          {/* ── State 1: True Empty Library (0 Indexed Tags) ────────────────── */}
+          {!isLoading && totalIndexedTags === 0 ? (
+            <div className="flex flex-col items-center justify-center p-8 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] text-center space-y-4">
+              <div className="p-4 rounded-full bg-[var(--surface-3)] border border-[var(--border-default)]">
+                <Tag className="h-10 w-10 text-[var(--accent)] stroke-[1.5]" />
+              </div>
+              <div className="max-w-md space-y-1.5">
+                <h3 className="text-base font-bold text-[var(--text-primary)]">
+                  Your vault has no tags yet
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  Tags help you organize, filter, and practice with reference clips. Add tags during video breakdown in the Studio, import tagged collections, or configure metadata fields.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => navigate({ view: "IMPORT_VIDEO" })}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-text)] text-xs font-semibold hover:opacity-90 transition cursor-pointer select-none shadow-sm"
+                >
+                  <UploadCloud className="h-4 w-4" />
+                  <span>Import Videos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer select-none"
+                >
+                  <Scissors className="h-4 w-4" />
+                  <span>Go to Media Organizer</span>
+                </button>
+              </div>
+
+              {/* Helpful Explanatory Tips Card */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl text-left pt-4 border-t border-[var(--border-subtle)] w-full">
+                <div className="p-3 rounded-xl bg-[var(--surface-3)] border border-[var(--border-default)] space-y-1">
+                  <span className="font-mono text-[10px] font-bold text-[var(--accent)]">1. Breakdown</span>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Tag key moments while clipping videos in the studio.</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[var(--surface-3)] border border-[var(--border-default)] space-y-1">
+                  <span className="font-mono text-[10px] font-bold text-[var(--accent-cyan)]">2. Fast Filter</span>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Combine camera angles, actions, and lighting styles.</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[var(--surface-3)] border border-[var(--border-default)] space-y-1">
+                  <span className="font-mono text-[10px] font-bold text-[var(--accent-emerald)]">3. Gesture Studio</span>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Practice timed drawing directly from filtered tags.</p>
+                </div>
+              </div>
+            </div>
+          ) : !isFilterActive ? (
+            /* ── State 2: Tags exist but none selected (Suggested Starting Points) ── */
+            <div className="flex flex-col items-center justify-center p-8 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] text-center space-y-4">
+              <div className="p-3 rounded-full bg-[var(--surface-3)] border border-[var(--border-default)]">
+                <Tag className="h-8 w-8 text-[var(--accent)] stroke-[1.5]" />
+              </div>
+              <div className="max-w-md space-y-1">
+                <h3 className="text-base font-bold text-[var(--text-primary)]">
+                  Select or Search Tags
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Choose tags or custom categories above, or jump in with popular suggestions below.
+                </p>
+              </div>
+
+              {/* Suggested Popular Starting Points */}
+              {topPopularTags.length > 0 && (
+                <div className="space-y-2 pt-2 max-w-lg w-full">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold block select-none">
+                    Popular Starting Tags:
+                  </span>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {topPopularTags.map(({ tag, count, type }) => (
+                      <button
+                        key={`suggest-${tag}`}
+                        type="button"
+                        onClick={() => handleTagClick(type, tag, undefined, false)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-mono transition cursor-pointer select-none hover:scale-105 active:scale-95 ${getTagColorClass(
+                          tag
+                        )}`}
+                        title={`Filter by tag #${tag} (${count} clips)`}
+                      >
+                        <span className="font-semibold">#{tag}</span>
+                        <span className="opacity-70 text-[10px]">· {count}</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={pickRandomTag}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-1 text-xs font-mono text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition cursor-pointer select-none"
+                      title="Pick a random tag"
+                    >
+                      <Shuffle className="h-3 w-3 text-[var(--accent)]" />
+                      <span>Surprise Me</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : matchedClips.length === 0 ? (
-            <EmptyState
-              icon={<Film />}
-              title="No Matching Videos or Clips"
-              description={
-                matchMode === "all"
-                  ? "No media matches every selected filter or exclusion criteria. Try switching to “Match Any” for broader results."
-                  : "No media content matches the active combination of selected filters."
-              }
-            />
+            /* ── State 3: Filter active but 0 matches ────────────────────────── */
+            <div className="flex flex-col items-center justify-center p-8 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] text-center space-y-3">
+              <div className="p-3 rounded-full bg-[var(--surface-3)] border border-[var(--border-default)]">
+                <Film className="h-8 w-8 text-[var(--text-tertiary)] stroke-[1.5]" />
+              </div>
+              <div className="max-w-md space-y-1">
+                <h3 className="text-base font-bold text-[var(--text-primary)]">
+                  No Matching Videos or Clips
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {matchMode === "all"
+                    ? "No media matches every selected filter. Try switching to “Match Any” mode for broader matching."
+                    : "No media content matches the active combination of selected filters and exclusions."}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-2 select-none">
+                {matchMode === "all" && (
+                  <button
+                    type="button"
+                    onClick={() => startTransition(() => setMatchMode("any"))}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-text)] text-xs font-semibold hover:opacity-90 transition cursor-pointer"
+                  >
+                    Switch to Match Any Tag
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-xs text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
+                >
+                  Clear all filters
+                </button>
+              </div>
+            </div>
           ) : (
+            /* ── State 4: Matched Results Grid ──────────────────────────────── */
             <>
               <div
                 className="grid grid-cols-1 min-[450px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 transition-opacity duration-200"
@@ -2077,13 +2590,13 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
               </div>
 
               {visibleCount < sortedMatchedClips.length && (
-                <div ref={sentinelRef} className="flex items-center justify-center py-6 text-xs text-[var(--text-ghost)]">
-                  Loading more…
+                <div ref={sentinelRef} className="flex items-center justify-center py-6 text-xs text-[var(--text-tertiary)] font-mono">
+                  Loading more clips…
                 </div>
               )}
 
-              <p className="pt-3 text-center text-xs text-[var(--text-ghost)]">
-                Showing {visibleClips.length} of {sortedMatchedClips.length}
+              <p className="pt-3 text-center text-xs text-[var(--text-tertiary)] font-mono">
+                Showing {visibleClips.length} of {sortedMatchedClips.length} clips
               </p>
             </>
           )}
@@ -2098,9 +2611,12 @@ export function TagBrowser({ rootPath, videos, onSelectVideo, libraryConfig }: T
           video={videoMap.get(quickLookEntry.video.relativePath)}
           onClose={() => setQuickLookEntry(null)}
           onSelectVideo={onSelectVideo}
-          onSelectTag={(tag) => toggleClipTag(tag, false)}
+          onSelectTag={(tag) => handleTagClick("clip", tag, undefined, false)}
         />
       )}
+
+      {/* Keyboard Shortcuts Help Modal */}
+      {showShortcutHelp && <ShortcutHelpModal onClose={() => setShowShortcutHelp(false)} />}
     </div>
   );
 }

@@ -4,20 +4,19 @@ import {
   Video,
   Film,
   Image as ImageIcon,
-  Sparkles,
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  Star,
-  Copy,
-  Check,
-  Maximize2,
   Palette,
   Tag,
   Plus,
-  Folder,
 } from "lucide-react";
+import {
+  AnimatedStar,
+  AnimatedCopyCheck,
+  AnimatedVolume,
+  AnimatedPlayPause,
+  AnimatedFolder,
+  AnimatedMaximize,
+  AnimatedSparkles,
+} from "../../components/ui/animated-icons";
 import type { FeedMediaItem } from "./types";
 import { DEFAULT_HOVER_DELAY_MS, HOVER_DELAY_STORAGE_KEY } from "./types";
 import { getInitialAspectRatio, feedAspectRatioCache, splitFolderAndCustomTags } from "./utils";
@@ -188,7 +187,7 @@ export const FeedCard = memo(function FeedCard({
     video: <Video className="h-3.5 w-3.5 text-[var(--accent)]" />,
     clip: <Film className="h-3.5 w-3.5 text-cyan-400" />,
     image: <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />,
-    gif: <Sparkles className="h-3.5 w-3.5 text-purple-400" />,
+    gif: <AnimatedSparkles size={14} className="text-purple-400" />,
   }[item.mediaType];
 
   return (
@@ -215,29 +214,20 @@ export const FeedCard = memo(function FeedCard({
           onClickCard(item);
         }
       }}
-      className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[var(--surface-2)] shadow-lg transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)] ${
+      className={`group relative break-inside-avoid overflow-hidden rounded-2xl border bg-[var(--surface-2)] shadow-sm transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)] ${
         isFavorite
-          ? "border-[var(--accent)] shadow-[var(--shadow-glow-sm)]"
-          : "border-[var(--border-default)] hover:border-[var(--accent)] hover:shadow-[var(--shadow-glow-sm)]"
+          ? "border-[var(--accent)]"
+          : "border-[var(--border-default)] hover:border-[var(--accent)]"
       }`}
     >
-      {/* Specular glare overlay that moves with mouse */}
-      <motion.div
-        style={{
-          opacity: isHovered ? glareOpacity : 0,
-          background: `radial-gradient(circle at ${glareX} ${glareY}, rgba(255,255,255,0.18) 0%, transparent 60%)`,
-        }}
-        className="pointer-events-none absolute inset-0 z-25 transition-opacity duration-200"
-      />
-
       <div
         className="relative w-full bg-[var(--surface-3)] overflow-hidden"
         style={{ aspectRatio: `${detectedRatio}` }}
       >
         {!isInView ? (
-          /* Skeleton shimmer */
+          /* Skeleton pulse */
           <div className="absolute inset-0 bg-[var(--surface-3)] overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.04] to-transparent animate-[rv-shimmer_1.8s_ease-in-out_infinite] -translate-x-full" />
+            <div className="absolute inset-0 bg-white/[0.03] animate-pulse" />
             <div className="absolute inset-0 flex items-center justify-center">
               {isVideoOrClip ? (
                 <Film className="h-6 w-6 text-white/[0.06]" />
@@ -343,15 +333,15 @@ export const FeedCard = memo(function FeedCard({
             {isVideoOrClip && showVideo && (
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50 z-30 overflow-hidden">
                 <div
-                  className="h-full bg-[var(--accent)] transition-all duration-100 ease-linear shadow-[var(--shadow-glow-sm)]"
+                  className="h-full bg-[var(--accent)] transition-all duration-100 ease-linear"
                   style={{ width: `${videoProgress}%` }}
                 />
               </div>
             )}
 
-            {/* Gradient overlay on hover */}
+            {/* Hover scrim overlay */}
             <div
-              className={`absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent transition-opacity duration-300 z-20 pointer-events-none ${
+              className={`absolute inset-0 bg-black/40 transition-opacity duration-200 z-20 pointer-events-none ${
                 isHovered ? "opacity-100" : "opacity-0"
               }`}
             />
@@ -386,7 +376,7 @@ export const FeedCard = memo(function FeedCard({
                     </motion.button>
                   )}
 
-                  {/* Favorite button with shockwave celebration */}
+                  {/* Favorite button with tactile pop */}
                   <motion.button
                     variants={actionButtonVariants}
                     whileHover={{ scale: 1.15 }}
@@ -404,12 +394,7 @@ export const FeedCard = memo(function FeedCard({
                         : "bg-black/75 text-white/80 border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)]"
                     }`}
                   >
-                    <motion.div
-                      animate={isFavorite ? { scale: [1, 1.4, 0.88, 1.12, 1], rotate: [0, -14, 14, 0] } : { scale: 1 }}
-                      transition={{ duration: 0.4 }}
-                    >
-                      <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
-                    </motion.div>
+                    <AnimatedStar size={14} isFilled={isFavorite} isActive={isFavorite} />
                   </motion.button>
 
                   {/* Send to Blender 3D */}
@@ -440,7 +425,7 @@ export const FeedCard = memo(function FeedCard({
                     aria-label="Copy file path to clipboard"
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 hover:bg-white hover:text-black shadow-md cursor-pointer"
                   >
-                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    <AnimatedCopyCheck size={14} isCopied={copied} />
                   </motion.button>
 
                   {/* Palette */}
@@ -474,7 +459,7 @@ export const FeedCard = memo(function FeedCard({
                       aria-pressed={globalMuted}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] cursor-pointer"
                     >
-                      {globalMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                      <AnimatedVolume size={14} isMuted={globalMuted} />
                     </motion.button>
                   )}
 
@@ -485,13 +470,9 @@ export const FeedCard = memo(function FeedCard({
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-md"
                   >
                     {isVideoOrClip ? (
-                      showVideo ? (
-                        <Pause className="h-3.5 w-3.5 fill-current" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
-                      )
+                      <AnimatedPlayPause size={14} isPlaying={showVideo} />
                     ) : (
-                      <Maximize2 className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <AnimatedMaximize size={14} />
                     )}
                   </motion.div>
                 </motion.div>
@@ -515,7 +496,7 @@ export const FeedCard = memo(function FeedCard({
                   {/* Clean Folder Breadcrumb Pill */}
                   {folderBreadcrumbs.length > 0 && (
                     <div className="inline-flex items-center gap-1 self-start max-w-full rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 border border-white/15 text-[0.6rem] font-mono text-white/90 truncate shadow-xs">
-                      <Folder className="h-2.5 w-2.5 text-[var(--accent)] shrink-0" />
+                      <AnimatedFolder size={11} className="text-[var(--accent)] shrink-0" />
                       <div className="flex items-center gap-1 truncate">
                         {folderBreadcrumbs.map((crumb, idx) => (
                           <span key={crumb.path} className="flex items-center gap-1 shrink-0">
@@ -577,6 +558,32 @@ export const FeedCard = memo(function FeedCard({
                       )
                     )}
                   </div>
+
+                  {/* Custom Properties / Attributes Chips */}
+                  {item.attributes && Object.keys(item.attributes).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 mt-1" role="list" aria-label="Custom Properties">
+                      {Object.entries(item.attributes).slice(0, 2).map(([key, val]) => {
+                        const displayVal = Array.isArray(val) ? val.join(", ") : val;
+                        return (
+                          <span
+                            key={key}
+                            title={`${key}: ${displayVal}`}
+                            className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[0.6rem] text-emerald-300 font-medium truncate max-w-[120px]"
+                          >
+                            {key}: {displayVal}
+                          </span>
+                        );
+                      })}
+                      {Object.keys(item.attributes).length > 2 && (
+                        <span
+                          title={Object.entries(item.attributes).slice(2).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')}
+                          className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-emerald-400/80 border border-emerald-500/20"
+                        >
+                          +{Object.keys(item.attributes).length - 2}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -593,6 +600,8 @@ export const FeedCard = memo(function FeedCard({
     prev.item.aspectRatio === next.item.aspectRatio &&
     prev.item.thumbnailUrl === next.item.thumbnailUrl &&
     prev.item.mediaUrl === next.item.mediaUrl &&
+    prev.item.attributes === next.item.attributes &&
+    prev.item.tags === next.item.tags &&
     prev.isFavorite === next.isFavorite &&
     prev.globalMuted === next.globalMuted &&
     prev.onClickCard === next.onClickCard &&

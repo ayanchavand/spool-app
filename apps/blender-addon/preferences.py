@@ -3,19 +3,22 @@ from bpy.types import AddonPreferences
 from bpy.props import StringProperty, EnumProperty, FloatProperty, BoolProperty
 
 
-class ReferenceVaultPreferences(AddonPreferences):
+class SpoolPreferences(AddonPreferences):
     # Package name matching extension / addon ID
-    bl_idname = __package__ if __package__ else "refvault_blender"
+    bl_idname = __package__ if __package__ else "spool"
 
     server_url: StringProperty(
         name="Server URL",
-        description="URL of your running Reference Vault instance (local or remote)",
+        description="URL of your running Spool instance (local or remote)",
         default="http://localhost:4320",
     ) # type: ignore
 
     def _on_mode_update(self, context):
         if context and hasattr(context, "scene") and context.scene:
-            context.scene.refvault_active_import_mode = self.default_import_mode
+            if hasattr(context.scene, "spool_active_import_mode"):
+                context.scene.spool_active_import_mode = self.default_import_mode
+            if hasattr(context.scene, "refvault_active_import_mode"):
+                context.scene.refvault_active_import_mode = self.default_import_mode
 
     default_import_mode: EnumProperty(
         name="Default Import Mode",
@@ -47,7 +50,7 @@ class ReferenceVaultPreferences(AddonPreferences):
     def draw(self, context):
         layout = self.layout
         box = layout.box()
-        box.label(text="Reference Vault Connection Settings", icon='URL')
+        box.label(text="Spool Connection Settings", icon='URL')
         box.prop(self, "server_url")
 
         box2 = layout.box()
@@ -55,6 +58,10 @@ class ReferenceVaultPreferences(AddonPreferences):
         box2.prop(self, "default_import_mode")
         box2.prop(self, "plane_scale")
         box2.prop(self, "auto_sync_fps")
+
+
+# Compatibility alias
+ReferenceVaultPreferences = SpoolPreferences
 
 
 def get_preferences(context=None):
@@ -70,27 +77,42 @@ def get_preferences(context=None):
         return None
     addons = prefs_container.addons
 
+    pref = None
     # 1. Try registered bl_idname
-    if ReferenceVaultPreferences.bl_idname in addons and hasattr(addons[ReferenceVaultPreferences.bl_idname], "preferences"):
-        return addons[ReferenceVaultPreferences.bl_idname].preferences
+    if SpoolPreferences.bl_idname in addons and hasattr(addons[SpoolPreferences.bl_idname], "preferences"):
+        pref = addons[SpoolPreferences.bl_idname].preferences
 
     # 2. Try __package__
-    if __package__ and __package__ in addons and hasattr(addons[__package__], "preferences"):
-        return addons[__package__].preferences
+    elif __package__ and __package__ in addons and hasattr(addons[__package__], "preferences"):
+        pref = addons[__package__].preferences
 
     # 3. Try common names & extension patterns
-    for name in ("refvault_blender", "reference_vault", "blender-addon", "blender_addon"):
-        if name in addons and hasattr(addons[name], "preferences"):
-            return addons[name].preferences
+    if not pref:
+        for name in ("spool", "spool_blender", "refvault_blender", "reference_vault", "blender-addon", "blender_addon"):
+            if name in addons and hasattr(addons[name], "preferences"):
+                pref = addons[name].preferences
+                break
 
-    # 4. Search matching extension keys (e.g. bl_ext.user_default.reference_vault)
-    for name, addon in addons.items():
-        if ("reference_vault" in name or "refvault" in name) and hasattr(addon, "preferences") and addon.preferences:
-            return addon.preferences
+    # 4. Search matching extension keys (e.g. bl_ext.user_default.spool)
+    if not pref:
+        for name, addon in addons.items():
+            if ("spool" in name or "reference_vault" in name or "refvault" in name) and hasattr(addon, "preferences") and addon.preferences:
+                pref = addon.preferences
+                break
 
     # 5. Search active addon instances
-    for addon in addons.values():
-        if isinstance(getattr(addon, "preferences", None), ReferenceVaultPreferences):
-            return addon.preferences
+    if not pref:
+        for addon in addons.values():
+            if isinstance(getattr(addon, "preferences", None), (SpoolPreferences, ReferenceVaultPreferences)):
+                pref = addon.preferences
+                break
 
-    return None
+    # Migrate legacy default port 4310 to current port 4320
+    if pref and getattr(pref, "server_url", None) in ("http://localhost:4310", "http://127.0.0.1:4310"):
+        try:
+            pref.server_url = "http://localhost:4320"
+        except Exception:
+            pass
+
+    return pref
+

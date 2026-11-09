@@ -13,7 +13,7 @@ export type Route =
   | { view: "CANVAS"; boardId?: string }
   | { view: "GESTURE_DRAWING"; tag?: string; boardId?: string; mode?: string }
   | { view: "VIEW_VIDEO"; path: string }
-  | { view: "ANALYZE_VIDEO"; mediaPath: string; initialTime?: number; backView?: string }
+  | { view: "ANALYZE_VIDEO"; mediaPath: string; initialTime?: number; backView?: string; framerate?: number }
   | { view: "IMPORT_VIDEO" }
   | { view: "STATS" }
   | { view: "SETTINGS" };
@@ -57,6 +57,9 @@ export function routeToPath(route: Route): string {
       }
       if (route.backView) {
         p.set("back", route.backView);
+      }
+      if (typeof route.framerate === "number" && !isNaN(route.framerate) && route.framerate > 0) {
+        p.set("fps", route.framerate.toString());
       }
       return `/analyze?${p.toString()}`;
     }
@@ -120,13 +123,16 @@ export function useVaultRoute(hasActiveLibrary: boolean): Route {
       const media = searchParams.get("media");
       const timeStr = searchParams.get("time");
       const backView = searchParams.get("back") || undefined;
+      const fpsStr = searchParams.get("fps");
       if (media) {
         const initialTime = timeStr ? parseFloat(timeStr) : 0;
+        const parsedFps = fpsStr ? parseFloat(fpsStr) : undefined;
         return {
           view: "ANALYZE_VIDEO",
           mediaPath: media,
           initialTime: isNaN(initialTime) ? 0 : initialTime,
           backView,
+          framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
         };
       }
     }

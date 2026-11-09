@@ -1,10 +1,9 @@
 import { useMemo, useState, useEffect, useCallback, useRef, memo } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { motionPhysics } from "../../lib/motionTokens";
 import {
   User,
   Film,
-  RefreshCw,
   Search,
   Rows3,
   Rows4,
@@ -13,7 +12,13 @@ import {
   Star,
   Play,
   AlertTriangle,
+  ChevronDown,
 } from "lucide-react";
+import {
+  EllipsisIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+} from "@animateicons/react/lucide";
 import type {
   ScannedVideo,
   LibraryConfig,
@@ -154,7 +159,7 @@ function getGridCols(density: DensityMode): string {
 function SkeletonCard() {
   return (
     <li className="w-full">
-      <div className="rv-skeleton aspect-video w-full rounded-2xl" />
+      <div className="rv-skeleton aspect-video w-full rounded-none" />
     </li>
   );
 }
@@ -221,7 +226,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
   return (
     <li
       className={`group flex flex-col w-full text-left transition-all duration-200 ${
-        isFocused ? "ring-2 ring-[var(--accent)] rounded-2xl" : ""
+        isFocused ? "ring-2 ring-[var(--accent)] rounded-none" : ""
       }`}
       style={{
         opacity: isOpening ? 0.6 : 1,
@@ -231,10 +236,10 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
     >
       <motion.button
         type="button"
-        whileHover={{ y: -3 }}
-        whileTap={{ scale: 0.98 }}
+        whileHover={{ y: -2 }}
+        whileTap={{ scale: 0.99 }}
         transition={motionPhysics.snappy}
-        className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-md transition-shadow duration-300 group-hover:shadow-2xl focus:outline-none cursor-pointer text-left block"
+        className="relative aspect-video w-full overflow-hidden rounded-none border border-[var(--border-default)] bg-black transition-colors group-hover:border-[var(--border-hover)] focus:outline-none cursor-pointer text-left block"
         onClick={() => onSelect(video)}
         disabled={disabled}
         aria-busy={isOpening}
@@ -255,24 +260,24 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             </div>
           )}
 
-          <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px] z-10">
+          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center z-10">
             <motion.div
-              whileHover={{ scale: 1.15 }}
+              whileHover={{ scale: 1.05 }}
               transition={motionPhysics.bouncy}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-xl transition-transform"
+              className="flex h-11 w-11 items-center justify-center rounded-none bg-[var(--accent)] text-[var(--accent-text)] shadow-[3px_3px_0px_var(--accent-shadow-flat)] transition-transform border border-black/20"
             >
               <Play className="h-5 w-5 fill-current ml-0.5" />
             </motion.div>
           </div>
 
           {rating > 0 && (
-            <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent)] backdrop-blur-xs shadow-xs border border-white/10">
+            <div className="absolute top-2 left-2 z-20 flex items-center gap-1 rounded-none bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent)] border border-white/15">
               <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
               <span>{rating}</span>
             </div>
           )}
 
-          <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 rounded-lg bg-black/75 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white backdrop-blur-xs shadow-xs border border-white/10">
+          <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5 rounded-none bg-black/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white border border-white/15">
             <Film className="h-3 w-3 text-[var(--accent)]" />
             <span>{video.clips.length} {video.clips.length === 1 ? 'clip' : 'clips'}</span>
             {video.hasMainVideo === false && (
@@ -282,10 +287,10 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             )}
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 z-20 pt-10 pb-3 px-3.5 bg-gradient-to-t from-black/95 via-black/65 to-transparent flex flex-col gap-0.5 text-left">
+          <div className="absolute inset-x-0 bottom-0 z-20 py-2.5 px-3.5 bg-black/80 flex flex-col gap-0.5 text-left">
             {showTitle && (
               <h3
-                className="font-bold text-sm sm:text-base text-white group-hover:text-[var(--accent)] transition-colors truncate drop-shadow-sm"
+                className="font-bold text-sm sm:text-base text-white group-hover:text-[var(--accent)] transition-colors truncate"
                 title={displayTitle}
               >
                 {displayTitle}
@@ -293,7 +298,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             )}
 
             {artist && (
-              <p className="text-xs text-white/80 font-medium truncate flex items-center gap-1.5 drop-shadow-xs">
+              <p className="text-xs text-white/80 font-medium truncate flex items-center gap-1.5">
                 <User className="h-3 w-3 text-white/60 shrink-0" />
                 <span>by {artist}</span>
               </p>
@@ -394,6 +399,48 @@ export function VideoList({
   // Tag filter
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
+  // 3-Dots Actions Menu logic
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const actionsCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleActionsMouseEnter = () => {
+    if (actionsCloseTimerRef.current) {
+      clearTimeout(actionsCloseTimerRef.current);
+      actionsCloseTimerRef.current = null;
+    }
+    setShowActionsMenu(true);
+  };
+
+  const handleActionsMouseLeave = () => {
+    if (actionsCloseTimerRef.current) {
+      clearTimeout(actionsCloseTimerRef.current);
+    }
+    actionsCloseTimerRef.current = setTimeout(() => {
+      setShowActionsMenu(false);
+    }, 180);
+  };
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setShowActionsMenu(false);
+      }
+    };
+    if (showActionsMenu) {
+      document.addEventListener("mousedown", handler);
+    }
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showActionsMenu]);
+
+  // Clean up timer on unmount
+  useEffect(() => {
+    return () => {
+      if (actionsCloseTimerRef.current) clearTimeout(actionsCloseTimerRef.current);
+    };
+  }, []);
+
   const safeVideos = videos || [];
 
   const topTags = useMemo(() => {
@@ -409,7 +456,6 @@ export function VideoList({
   }, [safeVideos]);
 
   const isInitialScan = isLoading && safeVideos.length === 0;
-  const totalVideoCount = totalVideos ?? safeVideos.length;
 
   const processedVideos = useMemo(() => {
     const filtered = filterVideos(safeVideos, searchQuery, selectedTag);
@@ -417,6 +463,35 @@ export function VideoList({
   }, [safeVideos, searchQuery, selectedTag, sortBy]);
 
   const gridCols = getGridCols(density);
+
+  const densityBtn = (d: DensityMode, icon: React.ReactNode, title: string) => {
+    const isSelected = density === d;
+    return (
+      <button
+        type="button"
+        onClick={() => handleDensityChange(d)}
+        title={title}
+        aria-label={title}
+        aria-pressed={isSelected}
+        className="relative rounded-lg p-1.5 transition-colors text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        {isSelected && (
+          <motion.div
+            layoutId="activeLibraryDensityPill"
+            className="absolute inset-0 rounded-lg bg-[var(--accent)]"
+            transition={motionPhysics.snappy}
+          />
+        )}
+        <span
+          className={`relative z-10 block transition-colors ${
+            isSelected ? "text-[var(--accent-text)] font-semibold" : "text-inherit"
+          }`}
+        >
+          {icon}
+        </span>
+      </button>
+    );
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -549,100 +624,128 @@ export function VideoList({
     <div className="rv-view-enter flex flex-col gap-4 max-w-[1720px] mx-auto w-full px-2 sm:px-6">
       {/* ── Page Header & Controls ──────────────────────────────────── */}
       <div className="flex flex-col gap-3 pb-3 border-b border-[var(--border-subtle)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">Videos</h1>
-            <span className="font-mono text-xs text-[var(--text-secondary)]">
-              {totalVideoCount} video{totalVideoCount !== 1 ? "s" : ""}
-            </span>
+        <div className="flex items-center justify-between gap-4">
+          {/* Left: Section Title (count removed) */}
+          <div className="flex items-center shrink-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Videos
+            </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-48 sm:w-64">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)] pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                placeholder="Search videos… (/)"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                className="h-8 w-full pl-8 pr-7 text-xs rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:outline-none focus:border-[var(--accent)] focus:bg-[var(--surface-3)] transition-colors"
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={() => {
+          {/* Center: Search Bar */}
+          <div className="flex-1 max-w-sm sm:max-w-md mx-auto relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)] pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search videos… (/)"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="h-8.5 w-full pl-8 pr-7 text-xs rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)] text-[var(--text-primary)] placeholder:text-[var(--text-ghost)] focus:outline-none focus:border-[var(--accent)] focus:bg-[var(--surface-3)] transition-all font-mono"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
                   setSearchInput("");
                   setSearchQuery("");
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 title="Clear search"
               >
                 <X size={12} />
               </button>
             )}
-            </div>
+          </div>
 
-            <div className="relative inline-flex items-center">
-              <select
-                value={sortBy}
-                onChange={(e) => handleSortChange(e.target.value as SortOption)}
-                className="h-8 pl-2.5 pr-7 text-xs rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus:outline-none focus:border-[var(--accent)] cursor-pointer transition-colors appearance-none font-medium"
-              >
-                {(Object.entries(SORT_LABELS) as [SortOption, string][]).map(([val, label]) => (
-                  <option key={val} value={val} className="bg-[var(--surface-3)] text-[var(--text-primary)]">
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-tertiary)]">
-                <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
+          {/* Right: 3-Dots Collapsed Actions Box (Hover/Click to open dock) */}
+          <div
+            ref={actionsMenuRef}
+            className="relative inline-flex items-center shrink-0"
+            onMouseEnter={handleActionsMouseEnter}
+            onMouseLeave={handleActionsMouseLeave}
+          >
+            <motion.button
+              whileTap={{ scale: 0.94 }}
+              type="button"
+              onClick={() => setShowActionsMenu((prev) => !prev)}
+              title="Library Actions (Density, Sort, Rescan)"
+              aria-label="Video library options"
+              aria-expanded={showActionsMenu}
+              className={`flex items-center justify-center h-8.5 w-9 rounded-xl border transition-all cursor-pointer ${
+                showActionsMenu
+                  ? "border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)] shadow-xs"
+                  : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)]"
+              }`}
+            >
+              <EllipsisIcon size={16} />
+            </motion.button>
 
-            <div className="hidden sm:inline-flex items-center h-8 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] p-0.5">
-              <button
-                type="button"
-                onClick={() => handleDensityChange("comfortable")}
-                className={`h-full px-2 rounded-md transition-all flex items-center justify-center cursor-pointer ${
-                  density === "comfortable"
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-                title="3-Column Comfortable Grid"
-              >
-                <Rows3 size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDensityChange("compact")}
-                className={`h-full px-2 rounded-md transition-all flex items-center justify-center cursor-pointer ${
-                  density === "compact"
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-                title="4-Column Compact Grid"
-              >
-                <Rows4 size={13} />
-              </button>
-            </div>
+            {/* Floating Action Dock Popover */}
+            <AnimatePresence>
+              {showActionsMenu && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: -6, filter: "blur(4px)" }}
+                  animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+                  exit={{ opacity: 0, scale: 0.95, y: -6, filter: "blur(4px)" }}
+                  transition={motionPhysics.snappy}
+                  className="absolute right-0 top-full mt-1.5 z-50 flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-2xl backdrop-blur-2xl"
+                  role="toolbar"
+                  aria-label="Video library display and scan controls"
+                >
+                  {/* 1. Grid Density Toggle (Icon-only) */}
+                  <div
+                    className="flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-0.5"
+                    role="group"
+                    aria-label="Grid density"
+                  >
+                    {densityBtn("comfortable", <Rows3 className="h-3.5 w-3.5" />, "Comfortable (3 Columns)")}
+                    {densityBtn("compact", <Rows4 className="h-3.5 w-3.5" />, "Compact (4 Columns)")}
+                  </div>
 
-            {onRescan && (
-              <button
-                type="button"
-                onClick={onRescan}
-                disabled={isLoading}
-                className="h-8 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={12}
-                  className={isLoading ? "animate-spin text-[var(--accent)]" : ""}
-                />
-                <span>{isLoading ? "Scanning…" : "Rescan"}</span>
-              </button>
-            )}
+                  {/* Divider */}
+                  <div className="h-5 w-[1px] bg-[var(--border-subtle)]" role="separator" />
+
+                  {/* 2. Sort selector */}
+                  <div className="relative flex items-center">
+                    <SlidersHorizontalIcon size={13} className="absolute left-2.5 text-[var(--accent)] pointer-events-none" aria-hidden="true" />
+                    <label htmlFor="video-sort-select" className="sr-only">Sort order</label>
+                    <select
+                      id="video-sort-select"
+                      value={sortBy}
+                      onChange={(e) => handleSortChange(e.target.value as SortOption)}
+                      className="appearance-none rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] pl-7 pr-6 py-1.5 font-mono text-[0.7rem] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] transition"
+                    >
+                      {(Object.entries(SORT_LABELS) as [SortOption, string][]).map(([val, label]) => (
+                        <option key={val} value={val} className="bg-[var(--surface-1)] text-[var(--text-primary)]">
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-1.5 h-3 w-3 text-[var(--text-tertiary)] pointer-events-none" aria-hidden="true" />
+                  </div>
+
+                  {/* 3. Rescan / Refresh Button */}
+                  {(onRescan || onRefresh) && (
+                    <>
+                      <div className="h-5 w-[1px] bg-[var(--border-subtle)]" role="separator" />
+                      <motion.button
+                        whileHover={{ scale: 1.08 }}
+                        whileTap={{ scale: 0.92 }}
+                        type="button"
+                        onClick={onRescan || onRefresh}
+                        disabled={isLoading}
+                        title="Rescan / Refresh Videos"
+                        aria-label="Rescan video library"
+                        className="flex items-center justify-center h-7.5 w-7.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] disabled:opacity-40 transition cursor-pointer"
+                      >
+                        <RefreshCwIcon size={14} className={isLoading ? "animate-spin text-[var(--accent)]" : ""} aria-hidden="true" />
+                      </motion.button>
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
@@ -652,10 +755,10 @@ export function VideoList({
             <button
               type="button"
               onClick={() => setSelectedTag(null)}
-              className={`px-2.5 py-0.5 rounded-full font-mono text-xs transition cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-0.5 rounded-none border font-mono text-xs transition-all cursor-pointer whitespace-nowrap ${
                 selectedTag === null
-                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                  : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)] font-semibold hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[2px_2px_0px_var(--accent-shadow-flat)] active:translate-x-0 active:translate-y-0 active:shadow-none"
+                  : "bg-[var(--surface-2)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
               }`}
             >
               All
@@ -667,10 +770,10 @@ export function VideoList({
                   key={tag}
                   type="button"
                   onClick={() => setSelectedTag(isSelected ? null : tag)}
-                  className={`px-2.5 py-0.5 rounded-full font-mono text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-0.5 rounded-none border font-mono text-xs transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     isSelected
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                      : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)] font-semibold hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[2px_2px_0px_var(--accent-shadow-flat)] active:translate-x-0 active:translate-y-0 active:shadow-none"
+                      : "bg-[var(--surface-2)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   #{tag} <span className="opacity-60 text-[10px]">{count}</span>

@@ -55,7 +55,7 @@ Reference Vault follows a strict **filesystem-as-database** architecture. The se
 │   React SPA     │                            │   Go/Fiber API   │
 │   (Vite + TS)   │                            │   Server         │
 │                 │                            │                  │
-│   Port 5173     │         /api/*             │   Port 4310      │
+│   Port 5173     │         /api/*             │   Port 4320      │
 │   (dev)         │         /library/*         │                  │
 └─────────────────┘                            └───────┬──────────┘
                                                        │
@@ -83,12 +83,12 @@ Reference Vault follows a strict **filesystem-as-database** architecture. The se
 | Setting | Value |
 |---|---|
 | **Framework** | [Fiber](https://gofiber.io/) (Go) |
-| **Port** | `4310` |
+| **Port** | `4320` |
 | **CORS** | Enabled for all origins (`*`) in development |
 | **Static serving** | `/library/*` serves files from the library root directory |
 | **Body limit** | Large (supports video/media upload payloads) |
 
-The server entry point is at `apps/server/cmd/server/main.go`. It initializes the Fiber app, registers all route groups, and starts listening on port 4310.
+The server entry point is at `apps/server/cmd/server/main.go`. It initializes the app, registers all route groups, and starts listening on port 4320.
 
 ---
 

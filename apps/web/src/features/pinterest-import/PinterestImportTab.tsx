@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Link,
+  Link as LinkIcon,
   DownloadCloud,
   CheckCircle2,
   AlertCircle,
-  FolderPlus,
   LayoutGrid,
   Sparkles,
   Loader2,
@@ -13,40 +12,48 @@ import {
   Check,
   Image as ImageIcon,
   Play,
+  X,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import { Button, Input, TagInput, Badge, Card, useToast } from "../../components/ui";
+import { Button, Input, TagInput, Badge, useToast } from "../../components/ui";
 import { useVaultNavigate } from "../../lib/router";
 import { usePinterestImport } from "./usePinterestImport";
 import { getMediaFolders } from "../../lib/api";
+import { FolderCombobox } from "../video-import/components/FolderCombobox";
 import type { MediaFolderNode } from "@reference-vault/shared";
-
-function flattenFolders(nodes: MediaFolderNode[]): string[] {
-  const result: string[] = [];
-  for (const node of nodes) {
-    if (node.path) result.push(node.path);
-    if (node.subfolders && node.subfolders.length > 0) {
-      result.push(...flattenFolders(node.subfolders));
-    }
-  }
-  return result;
-}
 
 export interface PinterestImportTabProps {
   rootPath: string;
   onImportSuccess?: () => void;
+  onCancel?: () => void;
 }
 
-export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImportTabProps) {
+function isValidPinterestUrl(testUrl: string): boolean {
+  const trimmed = testUrl.trim().toLowerCase();
+  if (!trimmed) return false;
+  return (
+    trimmed.includes("pinterest.com") ||
+    trimmed.includes("pinterest.co") ||
+    trimmed.includes("pin.it")
+  );
+}
+
+export function PinterestImportTab({ rootPath, onImportSuccess, onCancel }: PinterestImportTabProps) {
   const navigate = useVaultNavigate();
   const { showToast } = useToast();
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [existingFolders, setExistingFolders] = useState<string[]>([]);
+  const [availableFolders, setAvailableFolders] = useState<MediaFolderNode[]>([]);
+  const [pastedFeedback, setPastedFeedback] = useState(false);
+
+  // Pin selection in preview mode
+  const [selectedPinIds, setSelectedPinIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!rootPath) return;
     getMediaFolders(rootPath)
       .then((res) => {
-        setExistingFolders(flattenFolders(res.folders || []));
+        setAvailableFolders(res.folders || []);
       })
       .catch(() => {});
   }, [rootPath]);
@@ -90,22 +97,58 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
         title: "🎉 Pinterest Import Completed!",
         message: `Successfully imported ${finalProgress.downloadedCount} pins to your vault.`,
         duration: 5000,
+        action: {
+          label: "View Organizer →",
+          onClick: () => navigate({ view: "ORGANIZE_MEDIA" }),
+        },
       });
       onImportSuccess?.();
     },
   });
 
+  // When preview loads, select all pins by default
+  useEffect(() => {
+    if (preview?.previewPins) {
+      setSelectedPinIds(new Set(preview.previewPins.map((p) => p.id)));
+    }
+  }, [preview]);
+
+  const isUrlValid = useMemo(() => isValidPinterestUrl(url), [url]);
+
   const handlePasteClipboard = async () => {
     try {
       if (navigator.clipboard) {
         const text = await navigator.clipboard.readText();
-        if (text && (text.includes("pinterest.") || text.includes("pin.it"))) {
-          setUrl(text.trim());
-          fetchPreview(text.trim());
+        const trimmed = text.trim();
+        if (trimmed) {
+          setUrl(trimmed);
+          setPastedFeedback(true);
+          setTimeout(() => setPastedFeedback(false), 2000);
+          if (isValidPinterestUrl(trimmed)) {
+            fetchPreview(trimmed);
+          }
         }
       }
     } catch {
       // ignore
+    }
+  };
+
+  const togglePinSelection = (pinId: string) => {
+    setSelectedPinIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pinId)) next.delete(pinId);
+      else next.add(pinId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllPins = () => {
+    if (!preview?.previewPins) return;
+    if (selectedPinIds.size === preview.previewPins.length) {
+      setSelectedPinIds(new Set());
+    } else {
+      setSelectedPinIds(new Set(preview.previewPins.map((p) => p.id)));
     }
   };
 
@@ -115,284 +158,255 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
       : 0;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
+    <div className="flex flex-col gap-5 max-w-2xl mx-auto w-full py-2 animate-[rv-fade-up_0.2s_ease-out] text-[var(--text-primary)]">
       {/* ── State 1: Input URL ── */}
       {!preview && !isImporting && !isCompleted && (
-        <Card style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
-            <div
-              style={{
-                width: "44px",
-                height: "44px",
-                borderRadius: "var(--radius-md)",
-                background: "rgba(230, 0, 35, 0.15)",
-                color: "#E60023",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 800,
-                fontSize: "22px",
-              }}
-            >
+        <div className="flex flex-col gap-5 p-6 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xs">
+          <div className="flex items-center gap-3.5 border-b border-[var(--border-subtle)] pb-4">
+            <div className="w-10 h-10 rounded-xl bg-[#E60023] flex items-center justify-center text-white font-black text-xl shrink-0 shadow-sm">
               P
             </div>
             <div>
-              <h3 style={{ fontSize: "var(--text-heading)", fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-                Import from Pinterest Board
+              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                Import Pinterest Board
               </h3>
-              <p style={{ fontSize: "var(--text-body-sm)", color: "var(--text-secondary)", margin: "4px 0 0" }}>
-                Enter any public Pinterest board or folder URL to automatically fetch and save all high-resolution images.
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Paste any public Pinterest board or pin.it link to download high-resolution references.
               </p>
             </div>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-            <label style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-              Pinterest Board URL
+          {/* URL Input Form */}
+          <div className="space-y-2">
+            <label htmlFor="pinterest-url" className="text-xs font-semibold text-[var(--text-secondary)]">
+              Board or Section URL
             </label>
-            <div style={{ display: "flex", gap: "var(--space-2)" }}>
-              <div style={{ flex: 1 }}>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
                 <Input
+                  id="pinterest-url"
                   type="url"
                   placeholder="https://www.pinterest.com/username/board-name/ or https://pin.it/..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") {
+                    if (e.key === "Enter" && isUrlValid && !isLoadingPreview) {
                       e.preventDefault();
                       fetchPreview();
                     }
                   }}
                   autoFocus
+                  className="text-xs font-mono pr-8"
                 />
+                {url && (
+                  <button
+                    type="button"
+                    onClick={() => setUrl("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] p-1 cursor-pointer"
+                    aria-label="Clear URL"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-              <Button type="button" variant="secondary" onClick={handlePasteClipboard}>
-                <Clipboard size={16} />
-                Paste
+
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handlePasteClipboard}
+                className="px-3 text-xs font-semibold shrink-0"
+              >
+                {pastedFeedback ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Pasted!</span>
+                  </>
+                ) : (
+                  <>
+                    <Clipboard className="w-3.5 h-3.5" />
+                    <span>Paste</span>
+                  </>
+                )}
               </Button>
+
               <Button
                 type="button"
                 variant="primary"
                 onClick={() => fetchPreview()}
-                disabled={isLoadingPreview || !url.trim()}
+                disabled={isLoadingPreview || !isUrlValid}
+                className="px-4 text-xs font-bold shrink-0 shadow-sm"
               >
                 {isLoadingPreview ? (
                   <>
-                    <Loader2 size={16} className="animate-spin" />
-                    Fetching...
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Fetching…</span>
                   </>
                 ) : (
                   <>
-                    <Link size={16} />
-                    Preview Board
+                    <LinkIcon className="w-3.5 h-3.5" />
+                    <span>Preview</span>
                   </>
                 )}
               </Button>
             </div>
+
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)] pt-1">
+              <span>Supports public boards, sections, and pin.it short links.</span>
+            </div>
           </div>
 
+          {/* Skeleton Loader while preview is fetching */}
+          {isLoadingPreview && (
+            <div className="p-4 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] animate-pulse space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-lg bg-[var(--surface-3)]" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-1/3 bg-[var(--surface-3)] rounded" />
+                  <div className="h-3 w-1/4 bg-[var(--surface-3)] rounded" />
+                </div>
+              </div>
+              <div className="grid grid-cols-6 gap-2 pt-1">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <div key={i} className="aspect-square rounded bg-[var(--surface-3)]" />
+                ))}
+              </div>
+            </div>
+          )}
+
           {previewError && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--space-2)",
-                padding: "var(--space-3) var(--space-4)",
-                borderRadius: "var(--radius-md)",
-                background: "var(--danger-subtle, rgba(239, 68, 68, 0.1))",
-                border: "1px solid var(--danger-border, rgba(239, 68, 68, 0.2))",
-                color: "var(--danger, #ef4444)",
-                fontSize: "var(--text-body-sm)",
-              }}
-            >
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+            <div className="flex items-center gap-2 p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
               <span>{previewError}</span>
             </div>
           )}
-        </Card>
+
+          {onCancel && (
+            <div className="flex justify-start pt-2 border-t border-[var(--border-subtle)]">
+              <Button type="button" variant="secondary" onClick={onCancel} className="text-xs">
+                Cancel
+              </Button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* ── State 2: Preview & Configuration ── */}
       {preview && !isImporting && !isCompleted && (
-        <Card style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
+        <div className="flex flex-col gap-4 p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xs animate-[rv-fade-in_0.2s_ease-out]">
           {/* Header Card */}
-          <div
-            style={{
-              background: "var(--surface-1)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "var(--radius-lg)",
-              padding: "var(--space-4)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "var(--space-3)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "var(--space-3)" }}>
-              <div style={{ display: "flex", gap: "var(--space-3)", minWidth: 0 }}>
-                {preview.coverImageUrl ? (
-                  <img
-                    src={preview.coverImageUrl}
-                    alt={preview.boardName}
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "var(--radius-md)",
-                      objectFit: "cover",
-                      flexShrink: 0,
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "var(--radius-md)",
-                      background: "var(--surface-2)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "var(--text-muted)",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <ImageIcon size={28} />
-                  </div>
-                )}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                    <h3 style={{ fontSize: "var(--text-title)", fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-                      {preview.boardName}
-                    </h3>
-                    <Badge variant="accent">
-                      {preview.pinCount} pins
-                    </Badge>
-                  </div>
-                  <div style={{ fontSize: "var(--text-label)", color: "var(--text-secondary)", marginTop: "2px" }}>
-                    by {preview.authorName || preview.username || "Pinterest User"} • @{preview.username}
-                  </div>
-                  {preview.description && (
-                    <p style={{ fontSize: "var(--text-label)", color: "var(--text-muted)", margin: "4px 0 0" }}>
-                      {preview.description}
-                    </p>
-                  )}
+          <div className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)]">
+            <div className="flex items-center gap-3 min-w-0">
+              {preview.coverImageUrl ? (
+                <img
+                  src={preview.coverImageUrl}
+                  alt={preview.boardName}
+                  className="w-12 h-12 rounded-lg object-cover shrink-0 border border-[var(--border-default)]"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-lg bg-[var(--surface-3)] flex items-center justify-center text-[var(--text-tertiary)] shrink-0 border border-[var(--border-default)]">
+                  <ImageIcon className="w-5 h-5" />
                 </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                    {preview.boardName}
+                  </h3>
+                  <Badge variant="accent">
+                    {preview.pinCount} pins
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  by {preview.authorName || preview.username || "Pinterest Creator"} • @{preview.username}
+                </p>
               </div>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setUrl("");
-                  fetchPreview("");
-                }}
-              >
-                Change URL
-              </Button>
             </div>
 
-            {/* Pin Thumbnails Grid */}
-            {preview.previewPins && preview.previewPins.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
-                  <span style={{ fontWeight: 600 }}>Pins Ready to Import ({preview.previewPins.length}{preview.pinCount > preview.previewPins.length ? ` of ${preview.pinCount}` : ""}):</span>
-                  <span>Scroll to view all</span>
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))",
-                    gap: "var(--space-2)",
-                    maxHeight: "220px",
-                    overflowY: "auto",
-                    borderRadius: "var(--radius-md)",
-                    background: "var(--surface-0)",
-                    padding: "var(--space-2)",
-                    border: "1px solid var(--border-subtle)",
-                  }}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setUrl("");
+                fetchPreview("");
+              }}
+              className="text-xs shrink-0 select-none"
+            >
+              Change URL
+            </Button>
+          </div>
+
+          {/* Pin Gallery with Selection */}
+          {preview.previewPins && preview.previewPins.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                <span className="font-semibold">
+                  Pins Ready ({preview.previewPins.length}{preview.pinCount > preview.previewPins.length ? ` of ${preview.pinCount}` : ""}):
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSelectAllPins}
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer select-none"
                 >
-                  {preview.previewPins.map((pin, i) => (
+                  {selectedPinIds.size === preview.previewPins.length ? "Deselect All" : "Select All"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-[200px] overflow-y-auto p-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)]">
+                {preview.previewPins.map((pin, i) => {
+                  const isSelected = selectedPinIds.has(pin.id);
+                  return (
                     <div
                       key={pin.id || i}
                       title={pin.title || `Pin #${i + 1}`}
-                      style={{
-                        aspectRatio: "1/1",
-                        borderRadius: "var(--radius-sm)",
-                        overflow: "hidden",
-                        background: "var(--surface-2)",
-                        border: "1px solid var(--border-subtle)",
-                      }}
+                      onClick={() => togglePinSelection(pin.id)}
+                      className={`group relative aspect-square rounded-lg overflow-hidden border cursor-pointer transition select-none ${
+                        isSelected
+                          ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/50"
+                          : "border-[var(--border-default)] opacity-60 hover:opacity-100"
+                      }`}
                     >
                       <img
                         src={pin.thumbnailUrl || pin.imageUrl}
                         alt={pin.title || "Pin preview"}
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
                         loading="lazy"
                       />
+                      {isSelected && (
+                        <div className="absolute top-1 left-1 w-3.5 h-3.5 rounded-full bg-[var(--accent)] text-[var(--accent-text)] flex items-center justify-center text-[9px] font-bold shadow-xs">
+                          ✓
+                        </div>
+                      )}
                       {(pin.imageUrl.includes(".mp4") || pin.imageUrl.includes("/videos/")) && (
-                        <div
-                          style={{
-                            position: "absolute",
-                            bottom: "3px",
-                            right: "3px",
-                            background: "rgba(0, 0, 0, 0.75)",
-                            borderRadius: "var(--radius-xs)",
-                            padding: "2px 4px",
-                            display: "flex",
-                            alignItems: "center",
-                            color: "#fff",
-                          }}
-                        >
-                          <Play size={9} fill="#fff" />
+                        <div className="absolute bottom-1 right-1 bg-black/75 rounded p-0.5 text-white">
+                          <Play className="w-2.5 h-2.5 fill-current" />
                         </div>
                       )}
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Form Options */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-              <label style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                Destination Folder Name
-              </label>
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-                <FolderPlus size={18} style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
-                <Input
-                  value={targetFolder}
-                  onChange={(e) => setTargetFolder(e.target.value)}
-                  placeholder="e.g. cyberpunk-armor (or choose existing folder)"
-                  list="pinterest-tab-folder-list"
-                />
-                <datalist id="pinterest-tab-folder-list">
-                  {existingFolders.map((f) => (
-                    <option key={f} value={f} />
-                  ))}
-                </datalist>
+                  );
+                })}
               </div>
             </div>
+          )}
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "var(--space-3) var(--space-4)",
-                borderRadius: "var(--radius-md)",
-                background: "var(--surface-1)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
-                <LayoutGrid size={20} style={{ color: "var(--accent)" }} />
+          {/* Form Options */}
+          <div className="space-y-3.5 pt-1">
+            <FolderCombobox
+              folders={availableFolders}
+              selectedFolder={targetFolder}
+              onChangeFolder={setTargetFolder}
+              disabled={isImporting}
+            />
+
+            {/* Canvas Moodboard Toggle */}
+            <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] select-none">
+              <div className="flex items-center gap-2.5">
+                <LayoutGrid className="w-4 h-4 text-[var(--accent)]" />
                 <div>
-                  <div style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                    Auto-generate Canvas Moodboard
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    Auto-create Canvas Moodboard
                   </div>
-                  <div style={{ fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
-                    Creates a new moodboard board with all pins laid out in an infinite masonry grid
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Arranges all imported pins onto an infinite masonry canvas board
                   </div>
                 </div>
               </div>
@@ -400,103 +414,81 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
                 type="checkbox"
                 checked={createCanvasBoard}
                 onChange={(e) => setCreateCanvasBoard(e.target.checked)}
-                style={{ width: "18px", height: "18px", accentColor: "var(--accent)", cursor: "pointer" }}
+                className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
               />
             </div>
 
             {createCanvasBoard && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)", paddingLeft: "var(--space-6)" }}>
-                <label style={{ fontSize: "var(--text-label)", color: "var(--text-secondary)" }}>
+              <div className="space-y-1 pl-6">
+                <label htmlFor="canvas-board-name" className="text-xs text-[var(--text-secondary)]">
                   Canvas Board Title
                 </label>
                 <Input
+                  id="canvas-board-name"
                   value={canvasBoardName}
                   onChange={(e) => setCanvasBoardName(e.target.value)}
                   placeholder="e.g. Character Concepts"
+                  className="text-xs"
                 />
               </div>
             )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-              <label style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
-                Additional Tags
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                Tags (optional)
               </label>
               <TagInput
                 tags={tags}
                 onChange={setTags}
-                placeholder="Add tags..."
+                placeholder="Add tags and press Enter…"
               />
             </div>
 
+            {/* Advanced Options */}
             <div>
               <button
                 type="button"
                 onClick={() => setShowAdvanced((prev) => !prev)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "var(--text-secondary)",
-                  fontSize: "var(--text-label)",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "var(--space-1)",
-                  padding: "var(--space-1) 0",
-                }}
+                className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer select-none py-1"
               >
-                <Sliders size={14} />
-                {showAdvanced ? "Hide Advanced Options" : "Show Advanced Options"}
+                <Sliders className="w-3.5 h-3.5" />
+                <span>{showAdvanced ? "Hide Advanced Options" : "Show Advanced Options (Quality & Pin Limit)"}</span>
+                {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
 
               {showAdvanced && (
-                <div
-                  style={{
-                    marginTop: "var(--space-2)",
-                    padding: "var(--space-3)",
-                    borderRadius: "var(--radius-md)",
-                    background: "var(--surface-1)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "var(--space-3)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div className="mt-2 p-3.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] space-y-3 animate-[rv-fade-in_0.15s_ease-out]">
+                  <div className="flex items-center justify-between">
                     <div>
-                      <div style={{ fontSize: "var(--text-label)", fontWeight: 600, color: "var(--text-primary)" }}>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
                         Download Highest Quality (/originals/)
                       </div>
-                      <div style={{ fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
-                        Fetches maximum fidelity images from CDN
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        Fetches original uncompressed images from CDN
                       </div>
                     </div>
                     <input
                       type="checkbox"
                       checked={preferOriginalQuality}
                       onChange={(e) => setPreferOriginalQuality(e.target.checked)}
-                      style={{ width: "16px", height: "16px", accentColor: "var(--accent)", cursor: "pointer" }}
+                      className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
                     />
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div className="flex items-center justify-between">
                     <div>
-                      <div style={{ fontSize: "var(--text-label)", fontWeight: 600, color: "var(--text-primary)" }}>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
                         Pin Download Limit
                       </div>
-                      <div style={{ fontSize: "var(--text-micro)", color: "var(--text-secondary)" }}>
-                        Limit number of pins to download
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        Limit download count for very large boards
                       </div>
                     </div>
                     <select
                       value={maxPins}
                       onChange={(e) => setMaxPins(Number(e.target.value))}
-                      style={{
-                        background: "var(--surface-2)",
-                        color: "var(--text-primary)",
-                        border: "1px solid var(--border-subtle)",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "var(--space-1) var(--space-2)",
-                        fontSize: "var(--text-label)",
-                      }}
+                      aria-label="Pin Download Limit"
+                      className="rv-input py-1 px-2 text-xs font-mono"
                     >
                       <option value={0}>All Pins ({preview.pinCount})</option>
                       <option value={25}>First 25 Pins</option>
@@ -509,237 +501,131 @@ export function PinterestImportTab({ rootPath, onImportSuccess }: PinterestImpor
             </div>
           </div>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--space-2)" }}>
-            <Button variant="secondary" onClick={reset}>
+          {/* Action Footer */}
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
+            <Button variant="secondary" onClick={reset} className="text-xs select-none">
               Cancel
             </Button>
-            <Button variant="primary" onClick={startImport}>
-              <DownloadCloud size={16} />
-              Start Import ({maxPins > 0 && maxPins < preview.pinCount ? maxPins : preview.pinCount} Pins)
+            <Button
+              variant="primary"
+              onClick={startImport}
+              className="text-xs font-bold flex items-center gap-2 select-none shadow-md"
+            >
+              <DownloadCloud className="w-4 h-4" />
+              <span>
+                Start Import ({maxPins > 0 && maxPins < preview.pinCount ? maxPins : preview.pinCount} Pins)
+              </span>
             </Button>
           </div>
-        </Card>
+        </div>
       )}
 
       {/* ── State 3: Live Progress ── */}
       {isImporting && (
-        <Card style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "var(--text-heading)", fontWeight: 700, color: "var(--text-primary)" }}>
+        <div className="flex flex-col gap-4 p-5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xs animate-[rv-fade-in_0.2s_ease-out]">
+          <div className="flex justify-between items-center">
+            <span className="text-sm font-bold text-[var(--text-primary)]">
               {progress?.status === "fetching_pins"
-                ? "Connecting & Fetching Pins..."
+                ? "Connecting & Fetching Pins…"
                 : progress?.status === "creating_board"
-                ? "Generating Canvas Moodboard..."
-                : `Downloading Pins (${progress?.downloadedCount || 0} / ${progress?.totalPins || 0})`}
+                ? "Generating Canvas Moodboard…"
+                : `Downloading Pins (${progress?.downloadedCount || 0} / ${progress?.totalPins || preview?.pinCount || 0})`}
             </span>
-            <span style={{ fontSize: "var(--text-title)", fontFamily: "var(--font-mono)", color: "var(--accent)" }}>
+            <span className="font-mono text-sm font-bold text-[var(--accent)]">
               {percent}%
             </span>
           </div>
 
-          <div
-            style={{
-              width: "100%",
-              height: "10px",
-              borderRadius: "var(--radius-full)",
-              background: "var(--surface-2)",
-              overflow: "hidden",
-            }}
-          >
+          <div className="w-full h-2 rounded-full bg-[var(--surface-3)] overflow-hidden border border-[var(--border-default)]">
             <div
-              style={{
-                width: `${percent}%`,
-                height: "100%",
-                background: "var(--accent)",
-                transition: "width 200ms ease-out",
-                borderRadius: "var(--radius-full)",
-              }}
+              className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+              style={{ width: `${Math.max(5, percent)}%` }}
             />
           </div>
 
           {progress?.currentPinTitle && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--space-3)",
-                background: "var(--surface-1)",
-                padding: "var(--space-3)",
-                borderRadius: "var(--radius-md)",
-              }}
-            >
+            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)]">
               {progress.currentPinThumb ? (
                 <img
                   src={progress.currentPinThumb}
                   alt="Current pin"
-                  style={{ width: "44px", height: "44px", borderRadius: "var(--radius-sm)", objectFit: "cover" }}
+                  className="w-9 h-9 rounded-lg object-cover border border-[var(--border-default)]"
                 />
               ) : (
-                <Loader2 size={24} className="animate-spin" style={{ color: "var(--accent)" }} />
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
               )}
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: "var(--text-micro)", color: "var(--text-muted)", textTransform: "uppercase" }}>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] uppercase font-mono tracking-wider text-[var(--text-tertiary)]">
                   Downloading item
                 </div>
-                <div style={{ fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--text-primary)" }}>
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                   {progress.currentPinTitle}
                 </div>
               </div>
             </div>
           )}
 
-          {progress?.downloadedItems && progress.downloadedItems.length > 0 && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(64px, 1fr))",
-                gap: "var(--space-2)",
-                maxHeight: "180px",
-                overflowY: "auto",
-                padding: "var(--space-2)",
-                background: "var(--surface-1)",
-                borderRadius: "var(--radius-md)",
-              }}
+          <div className="pt-1 text-right">
+            <button
+              type="button"
+              onClick={cancelImport}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs text-rose-400 transition cursor-pointer select-none"
             >
-              {progress.downloadedItems.map((item, idx) => (
-                <div
-                  key={item.relativePath || idx}
-                  style={{
-                    aspectRatio: "1/1",
-                    borderRadius: "var(--radius-sm)",
-                    overflow: "hidden",
-                    position: "relative",
-                    background: "var(--surface-2)",
-                  }}
-                >
-                  {item.thumbnailUrl && (
-                    <img
-                      src={item.thumbnailUrl}
-                      alt={item.title}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    />
-                  )}
-                  <div
-                    style={{
-                      position: "absolute",
-                      bottom: "2px",
-                      right: "2px",
-                      background: "var(--accent)",
-                      color: "var(--accent-text)",
-                      borderRadius: "50%",
-                      width: "16px",
-                      height: "16px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Check size={10} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <Button variant="danger" size="sm" onClick={cancelImport}>
               Cancel Import
-            </Button>
+            </button>
           </div>
-        </Card>
+        </div>
       )}
 
-      {/* ── State 4: Complete Summary ── */}
+      {/* ── State 4: Import Complete Success Screen ── */}
       {isCompleted && (
-        <Card
-          style={{
-            padding: "var(--space-8)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            textAlign: "center",
-            gap: "var(--space-5)",
-          }}
-        >
-          <div
-            style={{
-              width: "72px",
-              height: "72px",
-              borderRadius: "50%",
-              background: "rgba(34, 197, 94, 0.15)",
-              color: "#22c55e",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <CheckCircle2 size={42} />
+        <div className="flex flex-col items-center justify-center p-8 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] text-center space-y-4 animate-[rv-fade-in_0.2s_ease-out]">
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <CheckCircle2 className="w-7 h-7" />
           </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-            <h2 style={{ fontSize: "var(--text-hero)", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
-              Board Successfully Imported!
-            </h2>
-            <p style={{ fontSize: "var(--text-body)", color: "var(--text-secondary)", margin: 0 }}>
-              Downloaded <strong>{progress?.downloadedCount}</strong> images with reference details into{" "}
-              <strong>{progress?.targetFolder}</strong>
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-[var(--text-primary)]">
+              Pinterest Import Completed!
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Saved {progress?.downloadedCount} pins to your vault.
             </p>
           </div>
 
-          <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", justifyContent: "center" }}>
+          <div className="flex items-center gap-3 pt-2 select-none flex-wrap justify-center">
             {progress?.createdCanvasBoardId && (
               <Button
                 variant="primary"
                 onClick={() => navigate({ view: "CANVAS", boardId: progress.createdCanvasBoardId })}
+                className="text-xs font-bold"
               >
-                <LayoutGrid size={16} />
                 Open Canvas Moodboard
               </Button>
             )}
-
-            <Button variant="secondary" onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}>
-              <FolderPlus size={16} />
-              Open in Media Organizer
+            <Button
+              variant="secondary"
+              onClick={() => navigate({ view: "ORGANIZE_MEDIA" })}
+              className="text-xs"
+            >
+              Browse in Media Organizer
             </Button>
-
-            <Button variant="ghost" onClick={() => navigate({ view: "CLIP_FEED" })}>
-              <Sparkles size={16} />
-              Browse Media Wall
-            </Button>
-
-            <Button variant="secondary" onClick={reset}>
-              Import Another Board
+            <Button variant="ghost" onClick={reset} className="text-xs">
+              Import Another
             </Button>
           </div>
-        </Card>
+        </div>
       )}
 
-      {/* Error / Cancelled Banner */}
+      {/* Error or Cancelled Banner */}
       {(isFailed || isCancelled || importError) && !isImporting && !isCompleted && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--space-3)",
-            padding: "var(--space-4)",
-            background: "var(--danger-subtle, rgba(239, 68, 68, 0.1))",
-            borderRadius: "var(--radius-md)",
-            border: "1px solid var(--danger-border, rgba(239, 68, 68, 0.2))",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--danger, #ef4444)" }}>
-            <AlertCircle size={20} />
-            <span style={{ fontWeight: 600 }}>
-              {isCancelled ? "Import cancelled." : "Import encountered an error."}
-            </span>
+        <div className="flex flex-col gap-3 p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs">
+          <div className="flex items-center gap-2 text-rose-400 font-semibold">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{isCancelled ? "Import was cancelled." : "Import encountered an error."}</span>
           </div>
-          {importError && (
-            <p style={{ margin: 0, fontSize: "var(--text-body-sm)", color: "var(--text-primary)" }}>
-              {importError}
-            </p>
-          )}
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <Button variant="secondary" size="sm" onClick={reset}>
+          {importError && <p className="font-mono">{importError}</p>}
+          <div className="flex justify-end">
+            <Button variant="secondary" size="sm" onClick={reset} className="text-xs">
               Try Again
             </Button>
           </div>

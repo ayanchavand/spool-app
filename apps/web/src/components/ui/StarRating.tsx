@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Star } from 'lucide-react';
+import { AnimatedStar } from './animated-icons';
 
 export interface StarRatingProps {
   value: number; // 0-5
@@ -94,9 +94,10 @@ export function StarRating({ value, onChange, readOnly = false, size = 'md' }: S
               cursor: readOnly ? 'default' : 'pointer'
             }}
           >
-            <Star 
+            <AnimatedStar 
               size={iconSize} 
-              fill={isFilled ? "currentColor" : "none"} 
+              isFilled={isFilled}
+              isHovered={isHovered}
             />
           </button>
         );

@@ -495,62 +495,56 @@ export function CategoriesSettingsTab({
   }, [libraryConfig.fields, groups]);
 
   return (
-    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-white/[0.08] shadow-2xl backdrop-blur-2xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="space-y-1">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-            <Sliders className="h-5 w-5 text-[var(--accent)]" />
-            Reference Tags & Custom Categories
-          </h3>
-          <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-            Organize your reference attributes by subject (like Characters, Environments, or Props). Create custom tags to easily filter and search your art library.
-          </p>
-        </div>
-        {videoLibraryPath && !editingField && (
+    <div className="space-y-4">
+      {videoLibraryPath && !editingField && (
+        <div className="flex items-center justify-between gap-2 border border-[var(--border-default)] bg-[var(--surface-1)] p-3">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            Custom Tag Groups & Fields
+          </span>
           <div className="flex items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
               onClick={handleOpenNewGroup}
-              className="border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
+              className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
             >
-              <Plus className="h-4 w-4 mr-1.5 text-emerald-400" />
-              Add Tag Group
+              <Plus className="h-3.5 w-3.5 mr-1 text-emerald-400" />
+              Add Group
             </Button>
 
             <Button
               variant="primary"
               size="sm"
               onClick={() => handleStartAdd()}
-              className="shadow-lg shadow-[var(--shadow-glow-sm)] cursor-pointer"
+              className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
             >
-              <Plus className="h-4 w-4 mr-1.5" />
-              Add Tag Category
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              Add Category
             </Button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {!videoLibraryPath ? (
-        <div className="py-10 text-center space-y-3 border border-dashed border-white/10 rounded-2xl bg-white/[0.01]">
-          <AlertCircle className="h-8 w-8 text-[var(--accent)] opacity-60 mx-auto" />
-          <p className="text-xs font-mono text-white/50">
+        <div className="py-8 text-center space-y-2 border border-dashed border-[var(--border-default)] rounded-none bg-[var(--surface-2)]">
+          <AlertCircle className="h-6 w-6 text-[var(--accent)] opacity-60 mx-auto" />
+          <p className="text-xs font-mono text-[var(--text-tertiary)]">
             Please select an active project to manage categories and tags.
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Preset Group Packs Quick-Start Banner */}
           {!editingField && (
-            <div className="rounded-2xl border border-[var(--accent-border)] bg-gradient-to-r from-[var(--accent-subtle)] via-purple-500/5 to-emerald-500/5 p-4 space-y-3">
+            <div className="rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[var(--accent)] animate-pulse" />
-                  <span className="text-xs font-bold text-white">Starter Tag Packs</span>
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span className="text-xs font-bold text-[var(--text-primary)]">Starter Tag Packs</span>
                 </div>
-                <span className="text-[10px] font-mono text-[var(--accent)] opacity-70 uppercase">Quick Setup</span>
+                <span className="text-[9px] font-mono text-[var(--accent)] font-bold uppercase">Quick Setup</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {PRESET_GROUP_PACKS.map((pack) => {
                   const Icon = getGroupIcon(pack.icon);
                   const isInstalled = groups.some(
@@ -559,26 +553,26 @@ export function CategoriesSettingsTab({
                   return (
                     <div
                       key={pack.id}
-                      className="p-3.5 rounded-xl border border-white/10 bg-white/[0.04] flex flex-col justify-between gap-2.5 transition-all hover:border-[var(--accent-border)] hover:bg-white/[0.07]"
+                      className="p-3 rounded-none border border-[var(--border-default)] bg-[var(--surface-3)] flex flex-col justify-between gap-2 transition-colors hover:border-[var(--accent)]"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-1.5">
-                            <Icon className="h-4 w-4 text-[var(--accent)]" />
-                            <span className="text-xs font-bold text-white">{pack.name}</span>
+                            <Icon className="h-3.5 w-3.5 text-[var(--accent)]" />
+                            <span className="text-xs font-bold text-[var(--text-primary)]">{pack.name}</span>
                           </div>
                           {isInstalled && (
-                            <Badge variant="default" className="text-[9px] font-mono bg-emerald-500/20 text-emerald-300 border-emerald-500/30 py-0">
+                            <span className="text-[9px] font-mono px-1 py-0.2 rounded-none bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
                               Installed
-                            </Badge>
+                            </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-white/50 line-clamp-2">{pack.description}</p>
+                        <p className="text-[10px] text-[var(--text-tertiary)] line-clamp-2">{pack.description}</p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
                         <span className="text-[9px] font-mono text-[var(--text-ghost)]">
-                          {pack.fields.length} tag categories
+                          {pack.fields.length} categories
                         </span>
 
                         <Button
@@ -586,9 +580,9 @@ export function CategoriesSettingsTab({
                           variant={isInstalled ? "ghost" : "secondary"}
                           onClick={() => handleAddPresetPack(pack)}
                           disabled={isSeedingPresets}
-                          className={`text-xs py-1 h-7 cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-[var(--accent)] border-[var(--accent-border)]"}`}
+                          className={`text-[10px] font-mono py-0.5 h-6 rounded-none cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-[var(--accent)] border-[var(--accent-border)]"}`}
                         >
-                          {isInstalled ? "Re-sync Pack" : "+ Install Pack"}
+                          {isInstalled ? "Re-sync" : "+ Install"}
                         </Button>
                       </div>
                     </div>
@@ -600,17 +594,17 @@ export function CategoriesSettingsTab({
 
           {/* If completely empty */}
           {libraryConfig.fields.length === 0 && groups.length === 0 && !editingField ? (
-            <div className="py-12 text-center text-xs font-mono text-[var(--text-tertiary)] border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] rounded-2xl space-y-4">
-              <Sliders className="h-10 w-10 text-[var(--text-ghost)] mx-auto" />
+            <div className="py-10 text-center text-xs font-mono text-[var(--text-tertiary)] border border-dashed border-[var(--border-default)] bg-[var(--surface-2)] rounded-none space-y-3">
+              <Sliders className="h-8 w-8 text-[var(--text-ghost)] mx-auto" />
               <p>No custom tags or category groups defined yet for this project.</p>
-              <div className="flex items-center justify-center gap-3">
-                <Button variant="secondary" size="sm" onClick={handleOpenNewGroup}>
-                  <Plus className="h-3.5 w-3.5 mr-1 text-emerald-400" />
-                  Create First Tag Group
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="secondary" size="sm" onClick={handleOpenNewGroup} className="rounded-none h-7 text-xs font-mono">
+                  <Plus className="h-3 w-3 mr-1 text-emerald-400" />
+                  Create Tag Group
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => handleStartAdd()}>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create First Tag Category
+                <Button variant="primary" size="sm" onClick={() => handleStartAdd()} className="rounded-none h-7 text-xs font-mono">
+                  <Plus className="h-3 w-3 mr-1" />
+                  Create Tag Category
                 </Button>
               </div>
             </div>
@@ -618,7 +612,7 @@ export function CategoriesSettingsTab({
             <>
               {/* Category Groups View */}
               {!editingField && (
-                <div className="space-y-6">
+                <div className="space-y-3">
                   {/* Defined Groups List */}
                   {groups.map((group) => {
                     const Icon = getGroupIcon(group.icon);
@@ -629,60 +623,57 @@ export function CategoriesSettingsTab({
                     return (
                       <div
                         key={group.id}
-                        className={`rounded-2xl border transition-all shadow-md overflow-hidden ${
+                        className={`rounded-none border transition-colors overflow-hidden ${
                           isEnabled
                             ? "border-[var(--border-default)] bg-[var(--surface-2)]"
                             : "border-[var(--border-subtle)] bg-[var(--surface-1)] opacity-75"
                         }`}
                       >
                         {/* Group Header Bar */}
-                        <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-3)]/40">
-                          <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-3)]/50">
+                          <div className="flex items-center gap-2 min-w-0">
                             <button
                               type="button"
                               onClick={() => toggleGroupCollapse(group.id)}
                               className="p-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                               title={isCollapsed ? "Expand group" : "Collapse group"}
                             >
-                              {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+                              {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                             </button>
 
-                            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                              <Icon size={18} />
+                            <div className="p-1.5 rounded-none bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                              <Icon size={15} />
                             </div>
 
                             <div className="space-y-0.5 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="font-bold text-sm text-white truncate">{group.name}</h4>
-                                <Badge
-                                  variant="default"
-                                  className="text-[9px] font-mono bg-white/10 text-white/70 py-0"
-                                >
+                                <h4 className="font-bold text-xs text-[var(--text-primary)] truncate">{group.name}</h4>
+                                <span className="text-[9px] font-mono px-1 py-0.2 rounded-none bg-[var(--surface-3)] text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
                                   {group.targetType || "folder"}
-                                </Badge>
-                                <span className="text-[10px] font-mono text-white/40">
-                                  ({fieldsInGroup.length} tag categor{fieldsInGroup.length === 1 ? "y" : "ies"})
+                                </span>
+                                <span className="text-[10px] font-mono text-[var(--text-ghost)]">
+                                  ({fieldsInGroup.length} categor{fieldsInGroup.length === 1 ? "y" : "ies"})
                                 </span>
                               </div>
                               {group.description && (
-                                <p className="text-xs text-white/50 truncate max-w-xl">{group.description}</p>
+                                <p className="text-[11px] text-[var(--text-tertiary)] truncate max-w-xl">{group.description}</p>
                               )}
                             </div>
                           </div>
 
                           {/* Group Actions & Enable/Disable Toggle */}
-                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
                             <button
                               type="button"
                               onClick={() => handleToggleGroupEnabled(group)}
-                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono border transition-all cursor-pointer ${
+                              className={`flex items-center gap-1 px-2 py-0.5 rounded-none text-xs font-mono border transition-colors cursor-pointer ${
                                 isEnabled
-                                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold"
+                                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-bold"
                                   : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               }`}
-                              title={isEnabled ? "Click to disable this tag group" : "Click to activate this tag group"}
+                              title={isEnabled ? "Click to disable tag group" : "Click to activate tag group"}
                             >
-                              <Power size={12} className={isEnabled ? "text-emerald-400" : "text-[var(--text-ghost)]"} />
+                              <Power size={11} className={isEnabled ? "text-emerald-400" : "text-[var(--text-ghost)]"} />
                               <span>{isEnabled ? "Active" : "Disabled"}</span>
                             </button>
 
@@ -690,42 +681,42 @@ export function CategoriesSettingsTab({
                               variant="ghost"
                               size="sm"
                               onClick={() => handleStartAdd(group.id)}
-                              className="text-xs text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 h-8 cursor-pointer"
+                              className="text-xs font-mono text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 h-7 rounded-none cursor-pointer"
                               title={`Add new category to ${group.name}`}
                             >
-                              <Plus size={13} className="mr-1" />
-                              Add Tag Category
+                              <Plus size={12} className="mr-1" />
+                              Add Category
                             </Button>
 
                             <button
                               type="button"
                               onClick={() => handleOpenEditGroup(group)}
-                              className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                              className="p-1 rounded-none text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
                               title="Edit group details"
                             >
-                              <Edit size={14} />
+                              <Edit size={13} />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleDeleteGroup(group)}
-                              className="p-1.5 rounded-lg text-red-400/70 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              className="p-1 rounded-none text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
                               title="Delete tag group"
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </div>
 
                         {/* Group Children (Categories) */}
                         {!isCollapsed && (
-                          <div className="p-4 space-y-3">
+                          <div className="p-3 space-y-2.5">
                             {fieldsInGroup.length === 0 ? (
-                              <div className="py-6 text-center text-xs font-mono text-white/30 border border-dashed border-white/5 rounded-xl">
-                                No categories in this group yet. Click &quot;Add Tag Category&quot; to create categories for this subject.
+                              <div className="py-4 text-center text-xs font-mono text-[var(--text-ghost)] border border-dashed border-[var(--border-default)] rounded-none">
+                                No categories in this group yet. Click &quot;Add Category&quot; to add tags here.
                               </div>
                             ) : (
-                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                                 {fieldsInGroup.map((field) => (
                                   <FieldCategoryRow
                                     key={field.name}
@@ -744,12 +735,12 @@ export function CategoriesSettingsTab({
 
                   {/* Ungrouped Categories Section */}
                   {groupedFields.ungrouped.length > 0 && (
-                    <div className="rounded-2xl border border-white/10 bg-surface-2/80 p-4 space-y-3 shadow-md">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                        <div className="flex items-center gap-2">
-                          <Tag size={16} className="text-[var(--accent)]" />
-                          <h4 className="font-bold text-sm text-white">General & Standalone Tags</h4>
-                          <span className="text-xs font-mono text-white/40">
+                    <div className="rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] p-3 space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                        <div className="flex items-center gap-1.5">
+                          <Tag size={14} className="text-[var(--accent)]" />
+                          <h4 className="font-bold text-xs text-[var(--text-primary)]">General & Standalone Tags</h4>
+                          <span className="text-xs font-mono text-[var(--text-ghost)]">
                             ({groupedFields.ungrouped.length})
                           </span>
                         </div>
@@ -758,14 +749,14 @@ export function CategoriesSettingsTab({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleStartAdd()}
-                          className="text-xs text-[var(--accent)] hover:text-[var(--accent-hover)] h-7 cursor-pointer"
+                          className="text-xs font-mono text-[var(--accent)] hover:text-[var(--accent-hover)] h-6 rounded-none cursor-pointer"
                         >
-                          <Plus size={13} className="mr-1" />
-                          Add Tag Category
+                          <Plus size={12} className="mr-1" />
+                          Add Category
                         </Button>
                       </div>
 
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 pt-1">
+                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 pt-0.5">
                         {groupedFields.ungrouped.map((field) => (
                           <FieldCategoryRow
                             key={field.name}
@@ -784,11 +775,11 @@ export function CategoriesSettingsTab({
               {editingField && (
                 <form
                   onSubmit={handleSaveField}
-                  className="rounded-2xl border border-[var(--accent-border)] bg-gradient-to-b from-surface-2 to-surface-1 p-6 space-y-6 shadow-2xl"
+                  className="rounded-none border border-[var(--accent-border)] bg-[var(--surface-2)] p-4 sm:p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <h4 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-2">
-                      <Edit className="h-4 w-4" />
+                  <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                    <h4 className="font-mono text-xs uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
+                      <Edit className="h-3.5 w-3.5" />
                       {editingOriginalName
                         ? `Editing Tag Category: "${editingOriginalName}"`
                         : "Create New Tag Category"}
@@ -799,17 +790,17 @@ export function CategoriesSettingsTab({
                         setEditingField(null);
                         setEditingOriginalName(null);
                       }}
-                      className="text-white/40 hover:text-white transition cursor-pointer"
+                      className="text-[var(--text-ghost)] hover:text-[var(--text-primary)] transition cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
 
-                  <div className="space-y-5">
+                  <div className="space-y-4">
                     {/* Name Input & Group Selection Row */}
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                           Category Name
                         </label>
                         <Input
@@ -817,24 +808,24 @@ export function CategoriesSettingsTab({
                           onChange={(e) => setEditingField({ ...editingField, name: e.target.value })}
                           placeholder="e.g. Pose Type, Lighting, Anatomy, Camera Motion"
                           disabled={isSavingField}
-                          className="bg-black/30 border-white/15 focus:border-[var(--accent)]"
+                          className="bg-[var(--surface-1)] border-[var(--border-default)] focus:border-[var(--accent)] rounded-none h-8 text-xs font-mono"
                         />
                       </div>
 
                       {/* Group Assignment */}
-                      <div className="space-y-1.5">
-                        <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+                      <div className="space-y-1">
+                        <label className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                           Assign to Tag Group (Optional)
                         </label>
                         <select
                           value={editingField.group || ""}
                           onChange={(e) => setEditingField({ ...editingField, group: e.target.value })}
                           disabled={isSavingField}
-                          className="rv-input w-full text-xs font-mono bg-black/30 border-white/15 focus:border-[var(--accent)]"
+                          className="rv-input w-full text-xs font-mono bg-[var(--surface-1)] border-[var(--border-default)] focus:border-[var(--accent)] rounded-none h-8"
                         >
                           <option value="">None (Standalone / Ungrouped)</option>
                           {groups.map((g) => (
-                            <option key={g.id} value={g.id} className="bg-surface-3 text-white">
+                            <option key={g.id} value={g.id} className="bg-[var(--surface-3)] text-white">
                               📦 {g.name}
                             </option>
                           ))}
@@ -842,13 +833,13 @@ export function CategoriesSettingsTab({
                       </div>
                     </div>
 
-                    <div className="grid gap-5 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       {/* Level Selection */}
-                      <div className="space-y-2">
-                        <span className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold block">
+                      <div className="space-y-1.5">
+                        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-semibold block">
                           Apply Category To
                         </span>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-3 gap-1.5">
                           {[
                             { value: "folder" as const, label: "Folders", icon: FolderTree },
                             { value: "video" as const, label: "Videos", icon: Folder },
@@ -868,18 +859,18 @@ export function CategoriesSettingsTab({
                                     leafOnly: opt.value === "folder" ? (editingField.leafOnly ?? true) : undefined,
                                   })
                                 }
-                                className={`flex flex-col items-center justify-center gap-1.5 rounded-xl p-2.5 text-xs font-mono border transition-all cursor-pointer ${
+                                className={`flex flex-col items-center justify-center gap-1 rounded-none p-2 text-xs font-mono border transition-colors cursor-pointer ${
                                   isSelected
                                     ? opt.value === "folder"
-                                      ? "border-emerald-400 bg-emerald-400/15 text-emerald-300 font-bold shadow-xs"
+                                      ? "border-emerald-400 bg-emerald-400/15 text-emerald-300 font-bold"
                                       : opt.value === "video"
-                                      ? "border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)] font-bold shadow-xs"
-                                      : "border-purple-400 bg-purple-400/15 text-purple-300 font-bold shadow-xs"
+                                      ? "border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)] font-bold"
+                                      : "border-cyan-400 bg-cyan-400/15 text-cyan-300 font-bold"
                                     : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                                 }`}
                               >
-                                <Icon className="h-4 w-4" />
-                                <span className="text-[11px]">{opt.label}</span>
+                                <Icon className="h-3.5 w-3.5" />
+                                <span className="text-[10px]">{opt.label}</span>
                               </button>
                             );
                           })}
@@ -887,11 +878,11 @@ export function CategoriesSettingsTab({
                       </div>
 
                       {/* Selection Mode Selection */}
-                      <div className="space-y-2">
-                        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-tertiary)] font-semibold block">
+                      <div className="space-y-1.5">
+                        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-semibold block">
                           Selection Mode
                         </span>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5">
                           {[
                             { value: false, label: "Single-select", icon: CheckSquare },
                             { value: true, label: "Multi-select", icon: Layers },
@@ -904,13 +895,13 @@ export function CategoriesSettingsTab({
                                 type="button"
                                 disabled={isSavingField}
                                 onClick={() => setEditingField({ ...editingField, isMulti: opt.value })}
-                                className={`flex items-center justify-center gap-2 rounded-xl p-3 text-xs font-mono border transition-all cursor-pointer ${
+                                className={`flex items-center justify-center gap-1.5 rounded-none p-2 text-xs font-mono border transition-colors cursor-pointer ${
                                   isSelected
-                                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-xs"
+                                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)] font-bold"
                                     : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                                 }`}
                               >
-                                <Icon className="h-4 w-4" />
+                                <Icon className="h-3.5 w-3.5" />
                                 <span>{opt.label}</span>
                               </button>
                             );
@@ -921,8 +912,8 @@ export function CategoriesSettingsTab({
 
                     {/* Folder Target Scope (Only when type === "folder") */}
                     {editingField.type === "folder" && (
-                      <div className="space-y-2 p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03]">
-                        <span className="font-mono text-xs uppercase tracking-wider text-emerald-300 font-semibold block">
+                      <div className="space-y-1.5 p-2.5 rounded-none border border-emerald-500/20 bg-emerald-500/[0.03]">
+                        <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-300 font-semibold block">
                           Folder Target Rule
                         </span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -930,18 +921,18 @@ export function CategoriesSettingsTab({
                             type="button"
                             disabled={isSavingField}
                             onClick={() => setEditingField({ ...editingField, leafOnly: true })}
-                            className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            className={`flex flex-col text-left p-2.5 rounded-none border transition-colors cursor-pointer ${
                               editingField.leafOnly !== false
-                                ? "border-emerald-400 bg-emerald-400/20 text-emerald-200 font-semibold shadow-xs"
+                                ? "border-emerald-400 bg-emerald-400/20 text-emerald-200 font-semibold"
                                 : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
-                              <span>🌿 Folders with Media Only (Recommended)</span>
-                              {editingField.leafOnly !== false && <Check className="h-3.5 w-3.5 text-emerald-400" />}
+                              <span>🌿 Media Folders Only (Recommended)</span>
+                              {editingField.leafOnly !== false && <Check className="h-3 w-3 text-emerald-400" />}
                             </div>
-                            <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
-                              Only applies to folders that directly contain reference images or videos.
+                            <p className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                              Only applies to folders that directly contain images or videos.
                             </p>
                           </button>
 
@@ -949,18 +940,18 @@ export function CategoriesSettingsTab({
                             type="button"
                             disabled={isSavingField}
                             onClick={() => setEditingField({ ...editingField, leafOnly: false })}
-                            className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            className={`flex flex-col text-left p-2.5 rounded-none border transition-colors cursor-pointer ${
                               editingField.leafOnly === false
-                                ? "border-cyan-400 bg-cyan-400/20 text-cyan-200 font-semibold shadow-xs"
+                                ? "border-cyan-400 bg-cyan-400/20 text-cyan-200 font-semibold"
                                 : "border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
                             }`}
                           >
                             <div className="flex items-center justify-between font-bold text-xs">
                               <span>📁 All Folders & Subfolders</span>
-                              {editingField.leafOnly === false && <Check className="h-3.5 w-3.5 text-cyan-400" />}
+                              {editingField.leafOnly === false && <Check className="h-3 w-3 text-cyan-400" />}
                             </div>
-                            <p className="text-[10px] text-[var(--text-tertiary)] mt-1">
-                              Applies to any folder in your library, including parent category folders.
+                            <p className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                              Applies to any folder in your library, including parents.
                             </p>
                           </button>
                         </div>
@@ -968,13 +959,13 @@ export function CategoriesSettingsTab({
                     )}
 
                     {/* Predefined Values Tag Builder */}
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
+                        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                           Tag Options (At least one required)
                         </span>
                         <span className="text-[10px] font-mono text-[var(--text-ghost)]">
-                          Press <kbd className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-primary)]">Enter ↵</kbd> to add
+                          Press <kbd className="px-1 py-0.2 rounded-none bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-primary)]">Enter ↵</kbd>
                         </span>
                       </div>
                       <div className="flex gap-2">
@@ -989,29 +980,28 @@ export function CategoriesSettingsTab({
                           }}
                           placeholder="Type an option name (e.g. Golden Hour) and press Enter"
                           disabled={isSavingField}
-                          className="flex-1 font-mono text-xs bg-[var(--surface-2)] border-[var(--border-default)]"
+                          className="flex-1 font-mono text-xs bg-[var(--surface-1)] border-[var(--border-default)] rounded-none h-8"
                         />
                         <Button
                           type="button"
                           variant="secondary"
                           onClick={handleAddValue}
                           disabled={isSavingField || newValueInput.trim().length === 0}
-                          className="cursor-pointer"
+                          className="cursor-pointer rounded-none h-8 text-xs font-mono"
                         >
                           Add Option
                         </Button>
                       </div>
 
                       {/* Display value chips */}
-                      <div className="flex flex-wrap gap-2 min-h-[3.5rem] p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-default)] items-center">
+                      <div className="flex flex-wrap gap-1.5 min-h-[3rem] p-2.5 rounded-none bg-[var(--surface-1)] border border-[var(--border-default)] items-center">
                         {editingField.values.length === 0 ? (
                           <span className="text-xs font-mono text-[var(--text-ghost)] italic">No tag options added yet.</span>
                         ) : (
                           editingField.values.map((val) => (
-                            <Badge
+                            <span
                               key={val}
-                              variant="accent"
-                              className="font-mono text-xs py-1 px-3 flex items-center gap-2 bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)] font-semibold"
+                              className="font-mono text-xs py-0.5 px-2 flex items-center gap-1.5 bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)] font-bold rounded-none"
                             >
                               <span>{val}</span>
                               <button
@@ -1020,9 +1010,9 @@ export function CategoriesSettingsTab({
                                 disabled={isSavingField}
                                 className="hover:text-red-400 transition cursor-pointer"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-3 w-3" />
                               </button>
-                            </Badge>
+                            </span>
                           ))
                         )}
                       </div>
@@ -1030,22 +1020,22 @@ export function CategoriesSettingsTab({
                   </div>
 
                   {fieldError && (
-                    <div className="flex items-center gap-2.5 rounded-xl bg-red-500/10 p-3.5 text-xs font-mono text-red-300 border border-red-500/30">
-                      <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+                    <div className="flex items-center gap-2 rounded-none bg-red-500/10 p-2.5 text-xs font-mono text-red-300 border border-red-500/30">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
                       <span>{fieldError}</span>
                     </div>
                   )}
 
-                  <div className="flex items-center gap-3 border-t border-white/10 pt-4">
+                  <div className="flex items-center gap-2.5 border-t border-[var(--border-subtle)] pt-3">
                     <Button
                       type="submit"
                       variant="primary"
                       disabled={isSavingField}
-                      className="shadow-lg shadow-[var(--shadow-glow-sm)] cursor-pointer"
+                      className="cursor-pointer rounded-none h-8 text-xs font-mono"
                     >
                       {isSavingField ? (
                         <>
-                          <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                          <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />
                           Saving Category...
                         </>
                       ) : (
@@ -1060,7 +1050,7 @@ export function CategoriesSettingsTab({
                         setEditingOriginalName(null);
                       }}
                       disabled={isSavingField}
-                      className="cursor-pointer"
+                      className="cursor-pointer rounded-none h-8 text-xs font-mono"
                     >
                       Cancel
                     </Button>
@@ -1071,34 +1061,31 @@ export function CategoriesSettingsTab({
           )}
 
           {/* Reset & Refresh Tags Card */}
-          <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <RotateCcw className="h-4 w-4 text-[var(--accent)]" />
-                  <h4 className="text-sm font-bold text-white">Clean & Refresh Library Tags</h4>
-                </div>
-                <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
-                  Cleans up unused tags across this library, then rescans your folders to rebuild fresh tags directly from your current folder organization.
+          <div className="rounded-none border border-[var(--border-default)] bg-[var(--surface-1)] p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Clean & Refresh Library Tags
+                </p>
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  Cleans up unused tag caches and syncs tags with your current folder hierarchy.
                 </p>
               </div>
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 disabled={!videoLibraryPath || isRebuildingSidecars}
                 onClick={() => setIsRebuildConfirmOpen(true)}
-                className="border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent)] flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="shrink-0 cursor-pointer rounded-none h-7 px-3 text-xs font-mono"
               >
                 {isRebuildingSidecars ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                    <span>Refreshing Tags...</span>
+                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin text-[var(--accent)]" />
+                    Refreshing...
                   </>
                 ) : (
-                  <>
-                    <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
-                    <span>Refresh All Tags</span>
-                  </>
+                  "Refresh Tags"
                 )}
               </Button>
             </div>
@@ -1117,7 +1104,7 @@ export function CategoriesSettingsTab({
                       size="sm"
                       onClick={() => setIsRebuildConfirmOpen(false)}
                       disabled={isRebuildingSidecars}
-                      className="cursor-pointer"
+                      className="cursor-pointer rounded-none h-7 text-xs font-mono"
                     >
                       Cancel
                     </Button>
@@ -1126,7 +1113,7 @@ export function CategoriesSettingsTab({
                       size="sm"
                       onClick={handleRebuildSidecars}
                       disabled={isRebuildingSidecars}
-                      className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-text)] font-bold flex items-center gap-1.5 cursor-pointer"
+                      className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-text)] font-bold flex items-center gap-1.5 cursor-pointer rounded-none h-7 text-xs font-mono"
                     >
                       {isRebuildingSidecars ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1138,11 +1125,11 @@ export function CategoriesSettingsTab({
                   </div>
                 }
               >
-                <div className="space-y-3 text-sm text-[var(--text-secondary)]">
+                <div className="space-y-2 text-xs text-[var(--text-secondary)]">
                   <p>
                     This will clean up tag cache data for this library and re-extract clean tags based on your current folder structure.
                   </p>
-                  <p className="text-xs text-[var(--accent)]/90 font-medium">
+                  <p className="text-xs text-[var(--accent)] font-medium font-mono">
                     ✓ Safe: Your artwork, images, and video files will remain completely untouched.
                   </p>
                 </div>
@@ -1151,11 +1138,11 @@ export function CategoriesSettingsTab({
 
             {/* Result Summary */}
             {rebuildResultSummary && (
-              <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3.5 text-xs text-[var(--accent)] flex items-start gap-2.5 animate-[rv-fade-in_0.2s_ease-out]">
-                <Check className="w-4 h-4 shrink-0 text-[var(--accent)] mt-0.5" />
+              <div className="rounded-none border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3 text-xs text-[var(--accent)] flex items-start gap-2 animate-[rv-fade-in_0.15s_ease-out]">
+                <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] mt-0.5" />
                 <div className="space-y-0.5">
-                  <p className="font-semibold text-white">Tags & Categories Refreshed</p>
-                  <p className="text-[var(--accent)]/90 font-mono text-[11px] leading-relaxed">{rebuildResultSummary}</p>
+                  <p className="font-semibold text-[var(--text-primary)]">Tags & Categories Refreshed</p>
+                  <p className="text-[var(--accent)] font-mono text-[11px] leading-relaxed">{rebuildResultSummary}</p>
                 </div>
               </div>
             )}
@@ -1171,9 +1158,9 @@ export function CategoriesSettingsTab({
           title={editingGroup.name ? `Edit Tag Group: ${editingGroup.name}` : "Create Tag Group"}
           maxWidth="520px"
         >
-          <form onSubmit={handleSaveGroup} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+          <form onSubmit={handleSaveGroup} className="space-y-3.5">
+            <div className="space-y-1">
+              <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                 Group Name
               </label>
               <Input
@@ -1181,12 +1168,12 @@ export function CategoriesSettingsTab({
                 onChange={(e) => setEditingGroup({ ...editingGroup, name: e.target.value })}
                 placeholder="e.g. Character & Model, Environment & World, Props & Gear"
                 disabled={isSavingGroup}
-                className="bg-black/30 border-white/15 focus:border-emerald-400"
+                className="bg-[var(--surface-1)] border-[var(--border-default)] focus:border-emerald-400 rounded-none h-8 text-xs font-mono"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+            <div className="space-y-1">
+              <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                 Description (Optional)
               </label>
               <Input
@@ -1194,21 +1181,21 @@ export function CategoriesSettingsTab({
                 onChange={(e) => setEditingGroup({ ...editingGroup, description: e.target.value })}
                 placeholder="e.g. Anatomy, clothing, and poses for model references"
                 disabled={isSavingGroup}
-                className="bg-black/30 border-white/15"
+                className="bg-[var(--surface-1)] border-[var(--border-default)] rounded-none h-8 text-xs font-mono"
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               {/* Target Scope */}
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                   Applies To
                 </label>
                 <select
                   value={editingGroup.targetType || "folder"}
                   onChange={(e) => setEditingGroup({ ...editingGroup, targetType: e.target.value as any })}
                   disabled={isSavingGroup}
-                  className="rv-input w-full text-xs font-mono bg-black/30 border-white/15"
+                  className="rv-input w-full text-xs font-mono bg-[var(--surface-1)] border-[var(--border-default)] rounded-none h-8"
                 >
                   <option value="folder">📁 Folders (Reference Sets)</option>
                   <option value="video">🗂️ Videos</option>
@@ -1218,15 +1205,15 @@ export function CategoriesSettingsTab({
               </div>
 
               {/* Icon Selector */}
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase tracking-wider text-white/70 font-semibold">
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
                   Group Icon
                 </label>
                 <select
                   value={editingGroup.icon || "User"}
                   onChange={(e) => setEditingGroup({ ...editingGroup, icon: e.target.value })}
                   disabled={isSavingGroup}
-                  className="rv-input w-full text-xs font-mono bg-black/30 border-white/15"
+                  className="rv-input w-full text-xs font-mono bg-[var(--surface-1)] border-[var(--border-default)] rounded-none h-8"
                 >
                   <option value="User">👤 Character & Figures</option>
                   <option value="Trees">🌲 Environments & Nature</option>
@@ -1242,20 +1229,20 @@ export function CategoriesSettingsTab({
             </div>
 
             {groupError && (
-              <div className="flex items-center gap-2 rounded-xl bg-red-500/10 p-3 text-xs font-mono text-red-300 border border-red-500/30">
-                <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+              <div className="flex items-center gap-2 rounded-none bg-red-500/10 p-2.5 text-xs font-mono text-red-300 border border-red-500/30">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
                 <span>{groupError}</span>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
+            <div className="flex justify-end gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => setIsGroupModalOpen(false)}
                 disabled={isSavingGroup}
-                className="cursor-pointer"
+                className="cursor-pointer rounded-none h-7 text-xs font-mono"
               >
                 Cancel
               </Button>
@@ -1264,7 +1251,7 @@ export function CategoriesSettingsTab({
                 variant="primary"
                 size="sm"
                 disabled={isSavingGroup}
-                className="bg-emerald-500 hover:bg-emerald-400 text-black font-bold cursor-pointer"
+                className="bg-emerald-500 hover:bg-emerald-400 text-black font-bold cursor-pointer rounded-none h-7 text-xs font-mono"
               >
                 {isSavingGroup ? "Saving..." : "Save Group"}
               </Button>

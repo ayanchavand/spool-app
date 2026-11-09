@@ -15,87 +15,80 @@ export function FieldCategoryRow({ field, onEdit, onDelete }: FieldCategoryRowPr
   const isFolder = field.type === "folder";
 
   return (
-    <Card className="p-4.5 flex flex-col justify-between gap-3 group border-white/10 bg-surface-2/90 hover:border-white/20 transition-all shadow-md">
+    <div className="p-3 flex flex-col justify-between gap-2.5 rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] hover:border-[var(--border-hover)] transition-colors">
       <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1.5 min-w-0">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="font-bold text-sm text-white truncate">{field.name}</p>
-            <Badge
-              variant={isVideo ? "accent" : isClip ? "info" : "default"}
-              className={`text-[9px] font-mono py-0.5 ${
+            <p className="font-bold text-xs text-[var(--text-primary)] truncate">{field.name}</p>
+            <span
+              className={`text-[9px] font-mono px-1.5 py-0.2 rounded-none border font-bold ${
                 isVideo
                   ? "bg-[var(--accent-subtle)] text-[var(--accent)] border-[var(--accent-border)]"
                   : isClip
-                  ? "bg-purple-400/10 text-purple-300 border-purple-400/20"
+                  ? "bg-cyan-400/10 text-cyan-300 border-cyan-400/20"
                   : "bg-emerald-400/10 text-emerald-300 border-emerald-400/20"
               }`}
             >
               {isVideo ? "For Videos" : isClip ? "For Clips" : "For Folders"}
-            </Badge>
+            </span>
 
             {isFolder && field.leafOnly && (
               <span title="Only applies to folders that directly contain images or videos">
-                <Badge
-                  variant="default"
-                  className="text-[9px] font-mono py-0.5 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 flex items-center gap-1 cursor-help"
-                >
-                  <span>🌿 Media Folders Only</span>
-                </Badge>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-none bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 cursor-help">
+                  🌿 Media Folders Only
+                </span>
               </span>
             )}
             {isFolder && !field.leafOnly && (
               <span title="Applies to all folders and subfolders in your library">
-                <Badge
-                  variant="default"
-                  className="text-[9px] font-mono py-0.5 bg-cyan-500/10 text-cyan-300 border-cyan-500/20 cursor-help"
-                >
-                  <span>📁 All Folders</span>
-                </Badge>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-none bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 cursor-help">
+                  📁 All Folders
+                </span>
               </span>
             )}
 
             {field.group && (
-              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.06] text-white/70 border border-white/10 flex items-center gap-1">
-                <span>📦 {field.group}</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-none bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                📦 {field.group}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Badge variant="default" className="text-[10px] font-mono text-white/60">
+            <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
               {field.isMulti ? "Multi-select" : "Single-select"}
-            </Badge>
-            <span className="text-[10px] font-mono text-white/40">
-              {field.values.length} option{field.values.length === 1 ? "" : "s"}
+            </span>
+            <span className="text-[10px] font-mono text-[var(--text-ghost)]">
+              • {field.values.length} option{field.values.length === 1 ? "" : "s"}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1">
           <IconButton
-            icon={<Edit size={14} />}
+            icon={<Edit size={13} />}
             label="Edit category"
             onClick={() => onEdit(field)}
+            className="rounded-none h-7 w-7 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
           />
           <IconButton
-            icon={<Trash2 size={14} />}
+            icon={<Trash2 size={13} />}
             label="Delete category"
             onClick={() => onDelete(field.name)}
-            className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+            className="rounded-none h-7 w-7 text-red-400 hover:text-red-300 hover:bg-red-500/10"
           />
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 pt-1">
+      <div className="flex flex-wrap gap-1 pt-0.5">
         {field.values.map((val) => (
-          <Badge
+          <span
             key={val}
-            variant="default"
-            className="text-[10px] font-mono bg-white/[0.04] text-white/80 border-white/10"
+            className="text-[10px] font-mono px-1.5 py-0.2 rounded-none bg-[var(--surface-3)] text-[var(--text-secondary)] border border-[var(--border-default)]"
           >
             {val}
-          </Badge>
+          </span>
         ))}
       </div>
-    </Card>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trash2, X } from "lucide-react";
+import { X } from "lucide-react";
+import { AnimatedTrash } from "./animated-icons";
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../../lib/motionTokens";
 
 interface ConfirmDialogProps {
@@ -74,7 +75,7 @@ export function ConfirmDialog({
                     flexShrink: 0,
                   }}
                 >
-                  <Trash2 size={14} style={{ color: "var(--accent-rose)" }} />
+                  <AnimatedTrash size={14} trigger="hover" style={{ color: "var(--accent-rose)" }} />
                 </div>
               )}
               <div style={{ flex: 1 }}>

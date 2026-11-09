@@ -1,10 +1,10 @@
 bl_info = {
-    "name": "Reference Vault Integration",
-    "author": "Reference Vault Team",
+    "name": "Spool Integration",
+    "author": "Spool Team",
     "version": (1, 4, 0),
     "blender": (4, 2, 0),
-    "location": "View3D > Sidebar (N) > RefVault Tab",
-    "description": "Receive references sent from Reference Vault Web App and import into Blender",
+    "location": "View3D > Sidebar (N) > Spool Tab",
+    "description": "Receive references sent from Spool and import into Blender",
     "warning": "",
     "doc_url": "https://github.com/your-username/reference-vault",
     "category": "3D View",
@@ -14,7 +14,7 @@ import bpy
 from bpy.types import PropertyGroup
 from bpy.props import StringProperty, EnumProperty, CollectionProperty, IntProperty, BoolProperty
 
-from .preferences import ReferenceVaultPreferences, get_preferences
+from .preferences import SpoolPreferences, ReferenceVaultPreferences, get_preferences
 from .operators import register_operators, unregister_operators
 from .operators.bridge_ops import BridgeManager
 from .ui import register_ui, unregister_ui
@@ -22,7 +22,7 @@ from .utils.preview_utils import init_preview_collection, remove_preview_collect
 from .utils.viewport_preview import ViewportPreviewOverlay
 
 
-class RefVaultItem(PropertyGroup):
+class SpoolItem(PropertyGroup):
     id: StringProperty(name="ID", default="") # type: ignore
     relative_path: StringProperty(name="Relative Path") # type: ignore
     root_path: StringProperty(name="Root Path", default="") # type: ignore
@@ -34,15 +34,19 @@ class RefVaultItem(PropertyGroup):
     timestamp: IntProperty(name="Timestamp", default=0) # type: ignore
 
 
+# Backwards compatibility alias
+RefVaultItem = SpoolItem
+
 addon_keymaps = []
 
 
 def _on_scene_import_mode_update(self, context):
     prefs = get_preferences(context)
-    if prefs and hasattr(prefs, "default_import_mode"):
+    mode = getattr(self, "spool_active_import_mode", None) or getattr(self, "refvault_active_import_mode", None)
+    if prefs and hasattr(prefs, "default_import_mode") and mode:
         try:
-            if prefs.default_import_mode != self.refvault_active_import_mode:
-                prefs.default_import_mode = self.refvault_active_import_mode
+            if prefs.default_import_mode != mode:
+                prefs.default_import_mode = mode
         except Exception:
             pass
 
@@ -51,15 +55,18 @@ def _auto_start_bridge():
     """Starts bridge listener on background thread once Blender is initialized"""
     try:
         prefs = get_preferences(bpy.context)
-        server_url = prefs.server_url if prefs else "http://localhost:4310"
+        server_url = prefs.server_url if prefs else "http://localhost:4320"
         mgr = BridgeManager.get_instance()
         mgr.start(server_url)
         if bpy.context and bpy.context.scene:
-            bpy.context.scene.refvault_bridge_active = True
+            scene = bpy.context.scene
+            scene.spool_bridge_active = True
+            scene.refvault_bridge_active = True
             if prefs and hasattr(prefs, "default_import_mode") and prefs.default_import_mode:
-                bpy.context.scene.refvault_active_import_mode = prefs.default_import_mode
+                scene.spool_active_import_mode = prefs.default_import_mode
+                scene.refvault_active_import_mode = prefs.default_import_mode
     except Exception as e:
-        print(f"[RefVault] Auto-start bridge error: {e}")
+        print(f"[Spool] Auto-start bridge error: {e}")
     return None
 
 
@@ -71,45 +78,45 @@ def register():
     ViewportPreviewOverlay.register_draw_handler()
 
     # Register PropertyGroups & Preferences
-    bpy.utils.register_class(RefVaultItem)
-    bpy.utils.register_class(ReferenceVaultPreferences)
+    bpy.utils.register_class(SpoolItem)
+    bpy.utils.register_class(SpoolPreferences)
 
     # Register Operators & UI
     register_operators()
     register_ui()
 
-    # Register Scene Properties
-    bpy.types.Scene.refvault_status = StringProperty(
+    # Register Scene Properties (Primary: spool_*)
+    bpy.types.Scene.spool_status = StringProperty(
         name="Server Status",
         default="Disconnected",
     )
-    bpy.types.Scene.refvault_bridge_active = BoolProperty(
+    bpy.types.Scene.spool_bridge_active = BoolProperty(
         name="Bridge Active",
-        description="Whether the bridge is actively receiving references sent from web app",
+        description="Whether the bridge is actively receiving references sent from Spool",
         default=False,
     )
-    bpy.types.Scene.refvault_auto_import = BoolProperty(
+    bpy.types.Scene.spool_auto_import = BoolProperty(
         name="Auto-Import References",
-        description="Automatically import references into 3D view when sent from Reference Vault web app",
+        description="Automatically import references into 3D view when sent from Spool",
         default=True,
     )
-    bpy.types.Scene.refvault_search_query = StringProperty(
+    bpy.types.Scene.spool_search_query = StringProperty(
         name="Search Query",
         default="",
     )
-    bpy.types.Scene.refvault_hovered_title = StringProperty(
+    bpy.types.Scene.spool_hovered_title = StringProperty(
         name="Hovered Title",
         default="",
     )
-    bpy.types.Scene.refvault_selected_item_path = StringProperty(
+    bpy.types.Scene.spool_selected_item_path = StringProperty(
         name="Selected Item Path",
         default="",
     )
-    bpy.types.Scene.refvault_selected_item_title = StringProperty(
+    bpy.types.Scene.spool_selected_item_title = StringProperty(
         name="Selected Item Title",
         default="",
     )
-    bpy.types.Scene.refvault_media_type_filter = EnumProperty(
+    bpy.types.Scene.spool_media_type_filter = EnumProperty(
         name="Media Type Filter",
         description="Filter media library by file type",
         items=[
@@ -120,7 +127,7 @@ def register():
         ],
         default="ALL",
     )
-    bpy.types.Scene.refvault_active_import_mode = EnumProperty(
+    bpy.types.Scene.spool_active_import_mode = EnumProperty(
         name="Import Mode",
         description="Choose how reference media is imported into Blender",
         items=[
@@ -132,10 +139,42 @@ def register():
         default="EMPTY",
         update=_on_scene_import_mode_update,
     )
-    bpy.types.Scene.refvault_items = CollectionProperty(type=RefVaultItem)
-    bpy.types.Scene.refvault_incoming_queue = CollectionProperty(type=RefVaultItem)
+    bpy.types.Scene.spool_items = CollectionProperty(type=SpoolItem)
+    bpy.types.Scene.spool_incoming_queue = CollectionProperty(type=SpoolItem)
 
-    # Register Keymap (Shift + Alt + R)
+    # Legacy refvault_* properties for backward compatibility
+    bpy.types.Scene.refvault_status = StringProperty(name="Server Status", default="Disconnected")
+    bpy.types.Scene.refvault_bridge_active = BoolProperty(name="Bridge Active", default=False)
+    bpy.types.Scene.refvault_auto_import = BoolProperty(name="Auto-Import References", default=True)
+    bpy.types.Scene.refvault_search_query = StringProperty(name="Search Query", default="")
+    bpy.types.Scene.refvault_hovered_title = StringProperty(name="Hovered Title", default="")
+    bpy.types.Scene.refvault_selected_item_path = StringProperty(name="Selected Item Path", default="")
+    bpy.types.Scene.refvault_selected_item_title = StringProperty(name="Selected Item Title", default="")
+    bpy.types.Scene.refvault_media_type_filter = EnumProperty(
+        name="Media Type Filter",
+        items=[
+            ("ALL", "All Types", "Show all media files"),
+            ("IMAGE", "Images", "Show images only"),
+            ("GIF", "GIFs", "Show animated GIFs only"),
+            ("VIDEO", "Videos", "Show video files only"),
+        ],
+        default="ALL",
+    )
+    bpy.types.Scene.refvault_active_import_mode = EnumProperty(
+        name="Import Mode",
+        items=[
+            ("EMPTY", "Direct Reference", "Import as direct 3D Reference Image (Empty object, no shader/mesh)"),
+            ("PLANE", "Textured Plane", "Import as 3D Plane object with texture shader material"),
+            ("IMAGE_EDITOR", "Image Editor", "Open in Image Editor section (auto-splits workspace)"),
+            ("CAMERA", "Camera Back", "Attach as active camera background image/video"),
+        ],
+        default="EMPTY",
+        update=_on_scene_import_mode_update,
+    )
+    bpy.types.Scene.refvault_items = CollectionProperty(type=SpoolItem)
+    bpy.types.Scene.refvault_incoming_queue = CollectionProperty(type=SpoolItem)
+
+    # Register Keymap (Shift + Alt + R) -> Spool Quick Pie Menu
     wm = bpy.context.window_manager
     kc = wm.keyconfigs.addon
     if kc:
@@ -147,7 +186,7 @@ def register():
             shift=True,
             alt=True,
         )
-        kmi.properties.name = "VIEW3D_MT_refvault_pie"
+        kmi.properties.name = "VIEW3D_MT_spool_pie"
         addon_keymaps.append((km, kmi))
 
     # Auto-start bridge listener
@@ -170,24 +209,25 @@ def unregister():
     addon_keymaps.clear()
 
     # Delete Scene Properties
-    del bpy.types.Scene.refvault_status
-    del bpy.types.Scene.refvault_bridge_active
-    del bpy.types.Scene.refvault_auto_import
-    del bpy.types.Scene.refvault_search_query
-    del bpy.types.Scene.refvault_hovered_title
-    del bpy.types.Scene.refvault_selected_item_path
-    del bpy.types.Scene.refvault_selected_item_title
-    del bpy.types.Scene.refvault_media_type_filter
-    del bpy.types.Scene.refvault_active_import_mode
-    del bpy.types.Scene.refvault_items
-    del bpy.types.Scene.refvault_incoming_queue
+    for prop in [
+        "spool_status", "spool_bridge_active", "spool_auto_import",
+        "spool_search_query", "spool_hovered_title", "spool_selected_item_path",
+        "spool_selected_item_title", "spool_media_type_filter", "spool_active_import_mode",
+        "spool_items", "spool_incoming_queue",
+        "refvault_status", "refvault_bridge_active", "refvault_auto_import",
+        "refvault_search_query", "refvault_hovered_title", "refvault_selected_item_path",
+        "refvault_selected_item_title", "refvault_media_type_filter", "refvault_active_import_mode",
+        "refvault_items", "refvault_incoming_queue"
+    ]:
+        if hasattr(bpy.types.Scene, prop):
+            delattr(bpy.types.Scene, prop)
 
     # Unregister Operators & UI
     unregister_ui()
     unregister_operators()
     
-    bpy.utils.unregister_class(ReferenceVaultPreferences)
-    bpy.utils.unregister_class(RefVaultItem)
+    bpy.utils.unregister_class(SpoolPreferences)
+    bpy.utils.unregister_class(SpoolItem)
 
     # Clear Preview Collections
     remove_preview_collection()

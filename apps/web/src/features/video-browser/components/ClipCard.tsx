@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Play } from 'lucide-react';
+import React, { useMemo, useEffect, useRef } from 'react';
+import { Play, Sparkles } from 'lucide-react';
 import type { VideoDetail as VideoDetailType, LibraryConfig } from '@reference-vault/shared';
 import { useLazyThumbnail, usePrefetchOnHover } from '../../../hooks/useLazyThumbnail';
 import { apiUrl } from '../../../lib/api';
@@ -52,6 +52,14 @@ export function ClipCard({
 
   const { containerRef, poster } = useLazyThumbnail({ mediaUrl, posterUrl });
   const prefetchHandlers = usePrefetchOnHover(mediaUrl);
+  const cardRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (active && cardRef.current) {
+      // Smoothly bring active running clip into view without jumping the page
+      cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+  }, [active]);
 
   const customTitle = clip.metadata?.title ? String(clip.metadata.title).trim() : '';
   const displayTitle = customTitle || `Clip #${pad(index)}`;
@@ -66,18 +74,23 @@ export function ClipCard({
 
   return (
     <button
+      ref={cardRef}
       type="button"
       onClick={onSelect}
       aria-current={active ? 'true' : undefined}
       {...prefetchHandlers}
-      className="group relative flex flex-col w-full text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+      className={`group relative flex flex-col w-full text-left rounded-2xl p-2.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer ${
+        active
+          ? 'border-2 border-[var(--accent)] bg-[var(--accent-subtle,rgba(217,119,6,0.08))] shadow-[0_0_24px_var(--accent-glow,rgba(217,119,6,0.25))] ring-2 ring-[var(--accent)]/30'
+          : 'border border-[var(--border-subtle)] hover:border-[var(--border-hover)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] shadow-xs'
+      }`}
     >
       {/* 16:9 Aspect Ratio Thumbnail Viewport */}
       <div
         ref={containerRef}
         className={`relative aspect-video w-full overflow-hidden rounded-xl bg-black/90 transition-all duration-200 ${
           active
-            ? 'ring-2 ring-[var(--accent)] shadow-[0_0_12px_var(--accent-glow)]'
+            ? 'ring-2 ring-[var(--accent)] shadow-[0_0_16px_var(--accent-glow)]'
             : 'group-hover:brightness-105'
         }`}
       >
@@ -118,25 +131,33 @@ export function ClipCard({
 
         {/* Active Playing Pill Indicator (Top Right) */}
         {active && (
-          <span className="absolute right-1 top-1 flex items-center gap-1 rounded bg-black/85 border border-[var(--accent)]/60 px-1.5 py-0.5 backdrop-blur-xs">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)] shadow-[0_0_6px_var(--accent)]" />
-            <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--accent)] font-bold">
-              playing
+          <span className="absolute right-1.5 top-1.5 flex items-center gap-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-text)] px-2 py-0.5 shadow-lg border border-white/20">
+            <span className="flex h-2 w-2 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+            </span>
+            <span className="font-mono text-[9px] uppercase tracking-wider font-extrabold">
+              Now Playing
             </span>
           </span>
         )}
       </div>
 
       {/* Minimal Title & Rating Below Thumbnail */}
-      <div className="flex items-center justify-between gap-1.5 px-1 pt-1.5 pb-0.5 w-full min-w-0">
-        <span
-          className={`truncate font-medium text-xs ${
-            active ? 'text-[var(--accent)] font-semibold' : 'text-[var(--text-primary)] group-hover:text-[var(--accent)]'
-          } transition-colors`}
-          title={displayTitle}
-        >
-          {displayTitle}
-        </span>
+      <div className="flex items-center justify-between gap-1.5 px-1 pt-2 pb-0.5 w-full min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {active && (
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />
+          )}
+          <span
+            className={`truncate font-medium text-xs ${
+              active ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-primary)] group-hover:text-[var(--accent)]'
+            } transition-colors`}
+            title={displayTitle}
+          >
+            {displayTitle}
+          </span>
+        </div>
 
         {rating !== undefined && rating > 0 && (
           <span className="shrink-0 font-mono text-[10px] text-[var(--accent)] font-bold">

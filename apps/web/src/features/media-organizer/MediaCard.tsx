@@ -122,15 +122,19 @@ export const MediaCard = memo(function MediaCard({
 
         {/* Top-Left Selection Checkbox */}
         <div
+          role="checkbox"
+          aria-checked={isSelected}
+          tabIndex={0}
           onClick={(e) => {
             e.stopPropagation();
             onToggleSelect(item, e);
           }}
-          className={`absolute top-2 left-2 w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+          className={`absolute top-2 left-2 w-6 h-6 rounded-md flex items-center justify-center transition-all cursor-pointer ${
             isSelected
-              ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30 shadow-md"
+              ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30 shadow-md opacity-100"
               : "border border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
-          }`}
+          } rv-stylus-reveal`}
+          data-stylus-reveal="true"
         >
           <AnimatePresence>
             {isSelected && (
@@ -140,14 +144,17 @@ export const MediaCard = memo(function MediaCard({
                 exit={{ scale: 0.4, opacity: 0 }}
                 transition={motionPhysics.bouncy}
               >
-                <Check size={12} strokeWidth={3} />
+                <Check size={14} strokeWidth={3} />
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
         {/* Top-Right Quick Actions (Preview + Menu) */}
-        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div
+          className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity rv-stylus-reveal"
+          data-stylus-reveal="true"
+        >
           <button
             type="button"
             title="Preview media"

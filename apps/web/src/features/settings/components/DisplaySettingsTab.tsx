@@ -1,14 +1,7 @@
 import React, { useState } from "react";
-import {
-  Eye,
-  Palette,
-  LayoutList,
-  Kanban,
-  EyeOff,
-  Zap,
-} from "lucide-react";
-import { Badge, useToast } from "../../../components/ui";
+import { useToast } from "../../../components/ui";
 import { ThemeSelector } from "../../../components/ui/ThemeSelector";
+import { useTheme } from "../../../lib/themeContext";
 import {
   showTitleInListKey,
   showTitleInBoardKey,
@@ -17,6 +10,7 @@ import {
 
 export function DisplaySettingsTab() {
   const { showToast } = useToast();
+  const { isOledMode, toggleOledMode } = useTheme();
 
   const [showTitleInList, setShowTitleInList] = useState(
     () => localStorage.getItem(showTitleInListKey) !== "false"
@@ -34,8 +28,8 @@ export function DisplaySettingsTab() {
     localStorage.setItem(showTitleInListKey, String(next));
     showToast({
       type: "info",
-      title: "List View Preference Updated",
-      message: next ? "Folder titles enabled in List view." : "Folder titles hidden in List view.",
+      title: "List View Updated",
+      message: next ? "Folder titles enabled in list view." : "Folder titles hidden in list view.",
     });
   };
 
@@ -45,8 +39,8 @@ export function DisplaySettingsTab() {
     localStorage.setItem(showTitleInBoardKey, String(next));
     showToast({
       type: "info",
-      title: "Board View Preference Updated",
-      message: next ? "Hover overlay titles enabled in Board view." : "Overlay titles hidden in Board view.",
+      title: "Board View Updated",
+      message: next ? "Hover titles enabled on cards." : "Hover titles hidden on cards.",
     });
   };
 
@@ -59,177 +53,103 @@ export function DisplaySettingsTab() {
     showToast({
       type: "info",
       title: "Focus Mode Updated",
-      message: next ? "Media thumbnail blur activated." : "Media thumbnail blur disabled.",
+      message: next ? "Thumbnail blur enabled." : "Thumbnail blur disabled.",
     });
   };
 
-  return (
-    <div className="rv-glass p-6 md:p-8 space-y-6 rounded-3xl border border-[var(--border-default)] shadow-2xl backdrop-blur-2xl">
-      <div className="border-b border-[var(--border-subtle)] pb-5">
-        <h3 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2.5">
-          <Eye className="h-5 w-5 text-[var(--accent)]" />
-          Appearance & Display Preferences
-        </h3>
-        <p className="mt-1 text-xs text-[var(--text-tertiary)] max-w-xl">
-          Personalize your studio color theme, card labels, and focus mode for a distraction-free artwork workspace.
-        </p>
-      </div>
+  const handleToggleOled = (): void => {
+    const next = !isOledMode;
+    toggleOledMode();
+    showToast({
+      type: "info",
+      title: next ? "OLED Mode Enabled" : "OLED Mode Disabled",
+      message: next
+        ? "Background set to pitch black (#000000)."
+        : "Standard theme background restored.",
+    });
+  };
 
-      {/* Visual Theme Presets Section */}
-      <div className="space-y-3 pb-6 border-b border-[var(--border-subtle)]">
-        <div className="flex items-center gap-2">
-          <Palette className="h-4 w-4 text-[var(--accent)]" />
-          <h4 className="text-sm font-bold text-[var(--text-primary)]">Studio Color Theme</h4>
+  const toggles = [
+    {
+      id: "oled",
+      title: "OLED Pitch Black",
+      description: "Sets background to pure black (#000000) for OLED screens.",
+      enabled: isOledMode,
+      onToggle: handleToggleOled,
+    },
+    {
+      id: "list-titles",
+      title: "Show Folder Names in List View",
+      description: "Display folder name text beneath thumbnails in list layout.",
+      enabled: showTitleInList,
+      onToggle: handleToggleTitleInList,
+    },
+    {
+      id: "board-titles",
+      title: "Show Titles on Board Hover",
+      description: "Display overlay titles when hovering reference cards on boards.",
+      enabled: showTitleInBoard,
+      onToggle: handleToggleTitleInBoard,
+    },
+    {
+      id: "focus-blur",
+      title: "Focus Mode (Thumbnail Blur)",
+      description: "Blurs thumbnails until hovered for a distraction-free view.",
+      enabled: focusBlurEnabled,
+      onToggle: handleToggleFocusBlur,
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* Studio Color Theme */}
+      <div className="border border-[var(--border-default)] bg-[var(--surface-1)] p-4 space-y-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-[var(--text-primary)]">Color Theme</p>
+          <p className="text-xs text-[var(--text-tertiary)]">
+            Select a color palette and surface contrast.
+          </p>
         </div>
-        <p className="text-xs text-[var(--text-tertiary)]">
-          Choose a theme that fits your studio aesthetic. Themes adjust accent colors, surface contrast, and tag styling.
-        </p>
         <ThemeSelector variant="full" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        {/* Setting Switches Controls */}
-        <div className="lg:col-span-3 space-y-4">
-          {/* Setting 1: List View Titles */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <LayoutList className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Show Folder Names in List View</p>
-              </div>
-              <p className="text-xs text-[var(--text-tertiary)]">
-                Display the folder name below each thumbnail when browsing in List view.
+      {/* Display Options Toggles */}
+      <div className="border border-[var(--border-default)] bg-[var(--surface-1)] divide-y divide-[var(--border-subtle)]">
+        {toggles.map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center justify-between gap-4 p-4 hover:bg-[var(--surface-2)] transition-colors"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {item.title}
+              </span>
+              <p className="text-xs text-[var(--text-tertiary)] max-w-xl">
+                {item.description}
               </p>
             </div>
+
             <button
               type="button"
-              onClick={handleToggleTitleInList}
-              aria-pressed={showTitleInList}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                showTitleInList ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
+              onClick={item.onToggle}
+              aria-pressed={item.enabled}
+              aria-label={`Toggle ${item.title}`}
+              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-none border transition-colors duration-150 items-center ${
+                item.enabled
+                  ? "bg-[var(--accent)] border-[var(--accent)]"
+                  : "bg-[var(--surface-3)] border-[var(--border-default)]"
               }`}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
-                  showTitleInList ? "translate-x-5" : "translate-x-0"
+                className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-none transition duration-150 ${
+                  item.enabled
+                    ? "translate-x-4 bg-[var(--accent-text)]"
+                    : "translate-x-0.5 bg-[var(--text-tertiary)]"
                 }`}
               />
             </button>
           </div>
-
-          {/* Setting 2: Board View Titles */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <Kanban className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Show Titles on Hover in Board View</p>
-              </div>
-              <p className="text-xs text-[var(--text-tertiary)]">
-                Display video and folder titles as hover overlays on Board & Moodboard grids.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleTitleInBoard}
-              aria-pressed={showTitleInBoard}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                showTitleInBoard ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
-                  showTitleInBoard ? "translate-x-5" : "translate-x-0"
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Setting 3: Focus Mode (Blur) */}
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <EyeOff className="h-4 w-4 text-[var(--accent)]" />
-                <p className="text-xs font-bold text-[var(--text-primary)]">Focus Mode (Thumbnail Blur)</p>
-              </div>
-              <p className="text-xs text-[var(--text-tertiary)]">
-                Gently blurs reference thumbnails until you hover over them. Keeps your workspace clean, private, and distraction-free.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleFocusBlur}
-              aria-pressed={focusBlurEnabled}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                focusBlurEnabled ? "bg-[var(--accent)]" : "bg-[var(--surface-4)]"
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[var(--accent-text)] shadow-lg ring-0 transition duration-200 ease-in-out ${
-                  focusBlurEnabled ? "translate-x-5" : "translate-x-0"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Live Interactive Preview Card Mockup */}
-        <div className="lg:col-span-2 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-4 space-y-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] font-bold flex items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5" />
-              Interactive Preview
-            </span>
-            <Badge variant="default" className="text-[9px] font-mono">
-              Real-time
-            </Badge>
-          </div>
-
-          {/* Simulated Card Component */}
-          <div className="group relative overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-3 space-y-2">
-            {/* Media Container with Focus Mode Effect */}
-            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-[var(--surface-3)] flex items-center justify-center">
-              <div
-                className={`absolute inset-0 bg-cover bg-center transition-all duration-300 ${
-                  focusBlurEnabled
-                    ? "blur-md scale-105 opacity-60 group-hover:blur-none group-hover:scale-100 group-hover:opacity-100"
-                    : ""
-                }`}
-                style={{
-                  background: "var(--gradient-accent)",
-                }}
-              />
-              {focusBlurEnabled && (
-                <div className="relative z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-mono text-white backdrop-blur-md group-hover:opacity-0 transition-opacity">
-                  <EyeOff className="h-3 w-3" />
-                  <span>Focus Blur Active</span>
-                </div>
-              )}
-              {showTitleInBoard && (
-                <div className="absolute bottom-2 left-2 right-2 rounded-md bg-black/80 p-1.5 backdrop-blur-md border border-white/10 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <p className="text-[10px] font-bold text-white truncate">Board View Hover Title</p>
-                </div>
-              )}
-            </div>
-
-            {/* Card Title Label (List Mode) */}
-            {showTitleInList ? (
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[var(--text-primary)] truncate">Cyberpunk Street Walk</span>
-                <Badge variant="accent" className="text-[9px] font-mono">
-                  4K
-                </Badge>
-              </div>
-            ) : (
-              <div className="py-1 text-center border border-dashed border-[var(--border-default)] rounded text-[10px] font-mono text-[var(--text-tertiary)] italic">
-                Title hidden in List view
-              </div>
-            )}
-          </div>
-
-          <p className="text-[10px] text-[var(--text-tertiary)] text-center font-mono">
-            Hover over the card above to test how your titles and Focus Blur look in real-time.
-          </p>
-        </div>
+        ))}
       </div>
     </div>
   );

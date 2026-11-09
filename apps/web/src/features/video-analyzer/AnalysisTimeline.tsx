@@ -9,10 +9,17 @@ import {
   ChevronsRight,
   Repeat,
   Bookmark,
-  ZoomIn,
-  ZoomOut,
+  MoreHorizontal,
+  Download,
+  X,
+  Volume2,
+  VolumeX,
+  Loader2,
+  Pencil,
+  Film,
 } from "lucide-react";
 import { HudTooltip } from "../../components/ui/HudTooltip";
+import { BlenderIcon } from "../../components/ui/BlenderIcon";
 import type { VideoFrameAnnotation, LoopRegion } from "./types";
 
 interface AnalysisTimelineProps {
@@ -34,6 +41,13 @@ interface AnalysisTimelineProps {
   onToggleLoop: () => void;
   onClearLoop: () => void;
   onCaptureSnapshot: () => void;
+  onExportCompositePng?: () => void;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
+  zoomLevel?: number;
+  onSetZoomLevel?: (z: number) => void;
+  onSendLoopToBlender?: (options?: { includeAnnotations: boolean; holdKeyframes: boolean }) => void;
+  isSendingToBlender?: boolean;
   className?: string;
 }
 
@@ -56,29 +70,128 @@ export function AnalysisTimeline({
   onToggleLoop,
   onClearLoop,
   onCaptureSnapshot,
+  onExportCompositePng,
+  isMuted = true,
+  onToggleMute,
+  zoomLevel = 1,
+  onSendLoopToBlender,
+  isSendingToBlender = false,
   className = "",
 }: AnalysisTimelineProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const overflowMenuRef = useRef<HTMLDivElement | null>(null);
+  const blenderMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState<number>(0);
-  const [zoomLevel, setZoomLevel] = useState<number>(1); // 1x, 2x, 4x, 8x
+  const [showFrameMode, setShowFrameMode] = useState(false);
+  const [showOverflowMenu, setShowOverflowMenu] = useState(false);
+  const [showBlenderMenu, setShowBlenderMenu] = useState(false);
+  const [holdKeyframes, setHoldKeyframes] = useState(true);
   const wasPlayingRef = useRef(false);
 
   const safeFps = fps > 0 ? fps : 24;
   const currentFrame = Math.floor(currentTime * safeFps);
   const totalFrames = Math.max(1, Math.floor(duration * safeFps));
 
+  // ── Loop Analysis Mode ──
+  // When a loop is active, the timeline automatically shows loop-relative frame numbers
+  // so the loop start = frame 0 for easier frame-by-frame analysis.
+  const hasLoopRange = loopRegion.startTime !== null && loopRegion.endTime !== null;
+  const loopStart = hasLoopRange ? Math.min(loopRegion.startTime!, loopRegion.endTime!) : null;
+  const loopEnd = hasLoopRange ? Math.max(loopRegion.startTime!, loopRegion.endTime!) : null;
+  const isLoopAnalysisMode = loopRegion.enabled && loopStart !== null && loopEnd !== null;
+
+  // Number of annotated frames within the active loop region
+  const annotationsInLoopCount = useMemo(() => {
+    if (!loopRegion.enabled || loopRegion.startTime === null || loopRegion.endTime === null) return 0;
+    const startF = Math.floor(Math.min(loopRegion.startTime, loopRegion.endTime) * safeFps);
+    const endF = Math.floor(Math.max(loopRegion.startTime, loopRegion.endTime) * safeFps);
+    let count = 0;
+    for (let f = startF; f <= endF; f++) {
+      if (annotatedFrames[f]?.strokes && annotatedFrames[f]!.strokes.length > 0) {
+        count++;
+      }
+    }
+    return count;
+  }, [loopRegion, safeFps, annotatedFrames]);
+
+  // Loop-relative frame of the current playhead (clamped to 0)
+  const loopRelativeFrame = isLoopAnalysisMode
+    ? Math.max(0, Math.floor((currentTime - loopStart!) * safeFps))
+    : null;
+
+  // Total frame count in the loop span
+  const loopTotalFrames = isLoopAnalysisMode
+    ? Math.max(1, Math.round((loopEnd! - loopStart!) * safeFps))
+    : null;
+
+  // Close overflow menu on outside click or Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (overflowMenuRef.current && !overflowMenuRef.current.contains(e.target as Node)) {
+        setShowOverflowMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowOverflowMenu(false);
+    };
+
+    if (showOverflowMenu) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showOverflowMenu]);
+
+  // Close blender export menu on outside click or Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (blenderMenuRef.current && !blenderMenuRef.current.contains(e.target as Node)) {
+        setShowBlenderMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowBlenderMenu(false);
+    };
+
+    if (showBlenderMenu) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showBlenderMenu]);
+
+  // Format standard time (MM:SS or HH:MM:SS)
+  const formatTime = (t: number) => {
+    const safeT = Math.max(0, t);
+    const mins = Math.floor(safeT / 60);
+    const secs = Math.floor(safeT % 60);
+    const pad = (n: number) => n.toString().padStart(2, "0");
+    if (mins >= 60) {
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return `${hrs}:${pad(remMins)}:${pad(secs)}`;
+    }
+    return `${pad(mins)}:${pad(secs)}`;
+  };
+
   // Format SMPTE Timecode (HH:MM:SS:FF)
   const formatSMPTE = (t: number) => {
     const totalF = Math.floor(t * safeFps);
     const fpsInt = Math.round(safeFps);
-    const hrs = Math.floor(totalF / (3600 * fpsInt));
-    const mins = Math.floor((totalF % (3600 * fpsInt)) / (60 * fpsInt));
+    const mins = Math.floor(totalF / (60 * fpsInt));
     const secs = Math.floor((totalF % (60 * fpsInt)) / fpsInt);
     const frames = totalF % fpsInt;
     const pad = (n: number) => n.toString().padStart(2, "0");
-    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
+    return `${pad(mins)}:${pad(secs)}:${pad(frames)}`;
   };
 
   // Extract keyframe frame numbers
@@ -143,10 +256,16 @@ export function AnalysisTimeline({
     const handlePointerUp = () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      if (wasPlayingRef.current) {
+        wasPlayingRef.current = false;
+        onTogglePlay();
+      }
     };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
   };
 
   // Draggable Loop Handle handlers
@@ -158,25 +277,68 @@ export function AnalysisTimeline({
       if (!trackRef.current || duration <= 0) return;
       const rect = trackRef.current.getBoundingClientRect();
       const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const targetTime = pct * duration;
+      const rawTargetTime = pct * duration;
+      const targetFrame = Math.round(rawTargetTime * safeFps);
 
       if (handleType === "in") {
         const curEnd = loopRegion.endTime !== null ? loopRegion.endTime : duration;
-        const newStart = Math.min(targetTime, curEnd - 0.05);
+        const curEndFrame = Math.round(curEnd * safeFps);
+        const newStartFrame = Math.min(targetFrame, curEndFrame - 1);
+        const newStart = Math.max(0, newStartFrame / safeFps);
         if (onSetLoopRange) {
-          onSetLoopRange(Math.max(0, newStart), curEnd);
+          onSetLoopRange(newStart, curEnd);
         }
       } else {
         const curStart = loopRegion.startTime !== null ? loopRegion.startTime : 0;
-        const newEnd = Math.max(targetTime, curStart + 0.05);
+        const curStartFrame = Math.round(curStart * safeFps);
+        const newEndFrame = Math.max(targetFrame, curStartFrame + 1);
+        const newEnd = Math.min(duration, newEndFrame / safeFps);
         if (onSetLoopRange) {
-          onSetLoopRange(curStart, Math.min(duration, newEnd));
+          onSetLoopRange(curStart, newEnd);
         }
       }
     };
 
     const handleMove = (mEvt: PointerEvent) => {
       updateLoopFromClientX(mEvt.clientX);
+    };
+
+    const handleUp = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+  };
+
+  // Draggable Middle Loop Span handler (slides entire loop range window across timeline)
+  const handleLoopSpanDrag = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !trackRef.current || duration <= 0) return;
+    const startX = e.clientX;
+    const curStart = Math.min(loopRegion.startTime ?? 0, loopRegion.endTime ?? duration);
+    const curEnd = Math.max(loopRegion.startTime ?? 0, loopRegion.endTime ?? duration);
+    const spanDuration = Math.max(0.05, curEnd - curStart);
+
+    const handleMove = (mEvt: PointerEvent) => {
+      if (!trackRef.current || duration <= 0) return;
+      const rect = trackRef.current.getBoundingClientRect();
+      const deltaX = mEvt.clientX - startX;
+      const deltaTime = (deltaX / rect.width) * duration;
+      const deltaFrames = Math.round(deltaTime * safeFps);
+      const startFrame = Math.round(curStart * safeFps);
+      const spanFrames = Math.max(1, Math.round(spanDuration * safeFps));
+      const totalVideoFrames = Math.round(duration * safeFps);
+
+      let newStartFrame = startFrame + deltaFrames;
+      if (newStartFrame < 0) newStartFrame = 0;
+      if (newStartFrame + spanFrames > totalVideoFrames) newStartFrame = Math.max(0, totalVideoFrames - spanFrames);
+      const newEndFrame = newStartFrame + spanFrames;
+
+      if (onSetLoopRange) {
+        onSetLoopRange(newStartFrame / safeFps, newEndFrame / safeFps);
+      }
     };
 
     const handleUp = () => {
@@ -213,22 +375,26 @@ export function AnalysisTimeline({
       ? (Math.max(loopRegion.startTime ?? 0, loopRegion.endTime) / duration) * 100
       : null;
 
+
+  const loopDuration = hasLoopRange && loopStart !== null && loopEnd !== null ? loopEnd - loopStart : null;
+  const loopFrames = loopDuration !== null ? Math.round(loopDuration * safeFps) : null;
+
   return (
     <div
-      className={`flex flex-col gap-2 rounded-2xl bg-[rgba(18,18,24,0.92)] border border-[rgba(255,255,255,0.12)] p-3 shadow-2xl backdrop-blur-2xl select-none ${className}`}
+      className={`flex flex-col gap-1.5 rounded-2xl bg-[rgba(18,18,24,0.94)] border border-[rgba(255,255,255,0.12)] p-2.5 shadow-2xl backdrop-blur-2xl select-none ${className}`}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* ── 1. Timeline Scrubber Track (With Zoom Scroll Support) ── */}
+      {/* ── 1. Timeline Scrubber Track ── */}
       <div
         ref={scrollContainerRef}
-        className="w-full overflow-x-auto overflow-y-hidden pb-1 cursor-pointer custom-scrollbar"
+        className="w-full overflow-x-auto overflow-y-hidden pb-0.5 cursor-pointer custom-scrollbar"
       >
         <div
           ref={trackRef}
           onPointerDown={handleTrackPointerDown}
           onMouseMove={handleTrackHover}
           onMouseLeave={handleTrackLeave}
-          className="group relative h-9 w-full touch-none flex items-center"
+          className="group relative h-7 w-full touch-none flex items-center"
           style={{ minWidth: zoomLevel > 1 ? `${zoomLevel * 100}%` : "100%" }}
         >
           {/* Frame Ticks (Visible when zoomed) */}
@@ -242,42 +408,49 @@ export function AnalysisTimeline({
             >
               {tick.isMajor && (
                 <span className="text-[9px] font-mono text-white/30 pl-0.5 select-none">
-                  {tick.frame}f
+                  {isLoopAnalysisMode && loopStart !== null
+                    ? `L+${Math.max(0, Math.round((tick.time - loopStart) * safeFps))}f`
+                    : `${tick.frame}f`}
                 </span>
               )}
             </div>
           ))}
 
           {/* Track Background Rail */}
-          <div className="relative h-3 w-full rounded-full bg-white/10 overflow-hidden group-hover:h-4 transition-all">
-            {/* Loop In-Out highlighted region */}
-            {loopStartPct !== null && loopEndPct !== null && (
-              <div
-                className={`absolute top-0 bottom-0 ${
-                  loopRegion.enabled
-                    ? "bg-amber-500/30 border-x-2 border-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-                    : "bg-white/15 border-x border-white/30"
-                }`}
-                style={{
-                  left: `${loopStartPct}%`,
-                  width: `${Math.max(0.5, loopEndPct - loopStartPct)}%`,
-                }}
-              />
-            )}
-
+          <div className="relative h-2.5 w-full rounded-full bg-white/10 overflow-hidden group-hover:h-3.5 transition-all">
             {/* Progress fill */}
             <div
-              className="h-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-hover,var(--accent))] rounded-full"
+              className="h-full bg-[var(--accent)] rounded-full"
               style={{ width: `${progressPct}%` }}
             />
           </div>
+
+          {/* Interactive Draggable Loop Span (Middle bar slides the loop range window) */}
+          {loopStartPct !== null && loopEndPct !== null && (
+            <div
+              onPointerDown={handleLoopSpanDrag}
+              title={`Loop Window: ${Math.abs((loopRegion.endTime ?? duration) - (loopRegion.startTime ?? 0)).toFixed(2)}s (Click & drag to slide loop window)`}
+              className={`absolute top-0 bottom-0 z-20 cursor-grab active:cursor-grabbing rounded overflow-hidden transition-colors ${
+                loopRegion.enabled
+                  ? "bg-[var(--accent)]/30 border-y-2 border-[var(--accent)] shadow-[0_0_12px_var(--accent-glow)]"
+                  : "bg-white/15 border-y border-white/30"
+              }`}
+              style={{
+                left: `${loopStartPct}%`,
+                width: `${Math.max(1, loopEndPct - loopStartPct)}%`,
+              }}
+            >
+              {/* Subtle diagonal movement stripes */}
+              <div className="w-full h-full opacity-30 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,rgba(255,255,255,0.4)_4px,rgba(255,255,255,0.4)_8px)] pointer-events-none" />
+            </div>
+          )}
 
           {/* Draggable Loop In Handle */}
           {loopStartPct !== null && (
             <div
               onPointerDown={(e) => handleLoopHandleDrag(e, "in")}
-              title={`Loop In: Frame ${Math.floor((loopRegion.startTime ?? 0) * safeFps)} (Drag to adjust)`}
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-30 flex items-center justify-center h-6 w-3.5 rounded-l bg-amber-400 text-black font-bold text-[9px] cursor-ew-resize hover:scale-125 transition-transform shadow-md"
+              title={`Loop In: Frame ${Math.floor((loopRegion.startTime ?? 0) * safeFps)} (${formatTime(loopRegion.startTime ?? 0)}) - Drag to adjust`}
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-30 flex items-center justify-center h-6 w-3.5 rounded-l-md bg-white text-black font-extrabold text-[10px] cursor-ew-resize hover:scale-125 transition-transform shadow-xl border border-black/40 touch-none select-none"
               style={{ left: `${loopStartPct}%` }}
             >
               [
@@ -288,8 +461,8 @@ export function AnalysisTimeline({
           {loopEndPct !== null && (
             <div
               onPointerDown={(e) => handleLoopHandleDrag(e, "out")}
-              title={`Loop Out: Frame ${Math.floor((loopRegion.endTime ?? duration) * safeFps)} (Drag to adjust)`}
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-30 flex items-center justify-center h-6 w-3.5 rounded-r bg-amber-400 text-black font-bold text-[9px] cursor-ew-resize hover:scale-125 transition-transform shadow-md"
+              title={`Loop Out: Frame ${Math.floor((loopRegion.endTime ?? duration) * safeFps)} (${formatTime(loopRegion.endTime ?? duration)}) - Drag to adjust`}
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-30 flex items-center justify-center h-6 w-3.5 rounded-r-md bg-white text-black font-extrabold text-[10px] cursor-ew-resize hover:scale-125 transition-transform shadow-xl border border-black/40 touch-none select-none"
               style={{ left: `${loopEndPct}%` }}
             >
               ]
@@ -318,12 +491,10 @@ export function AnalysisTimeline({
                   style={{ left: `${leftPct}%` }}
                 >
                   <div
-                    className={`h-3.5 w-2 rounded-sm transition-all group-hover/pip:scale-150 ${
+                    className={`h-3 w-1.5 rounded-xs transition-all group-hover/pip:scale-150 ${
                       isSelected
-                        ? "bg-white ring-2 ring-[var(--accent)] shadow-[0_0_10px_rgba(255,255,255,0.9)] scale-125"
-                        : hasNote
-                        ? "bg-amber-400 ring-1 ring-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.8)]"
-                        : "bg-cyan-400 ring-1 ring-cyan-200 shadow-[0_0_6px_rgba(6,182,212,0.8)]"
+                        ? "bg-white ring-2 ring-[var(--accent)] shadow-sm scale-125"
+                        : "bg-[var(--accent)]"
                     }`}
                   />
                 </div>
@@ -335,90 +506,43 @@ export function AnalysisTimeline({
             className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-25 pointer-events-none flex flex-col items-center"
             style={{ left: `${progressPct}%` }}
           >
-            <div className="h-5 w-3.5 rounded bg-white shadow-xl border border-black/30 group-hover:scale-125 transition-transform" />
+            <div className="h-4 w-3 rounded bg-white shadow-xl border border-black/30 group-hover:scale-125 transition-transform" />
           </div>
 
           {/* Hover Tooltip Preview */}
           {hoverTime !== null && (
             <div
-              className="absolute -top-9 -translate-x-1/2 rounded-md bg-black/95 border border-white/20 px-2 py-1 text-[11px] font-mono text-white pointer-events-none shadow-2xl backdrop-blur-md z-40 flex items-center gap-1.5"
+              className="absolute -top-8 -translate-x-1/2 rounded-md bg-black/95 border border-white/20 px-2 py-0.5 text-[10px] font-mono text-white pointer-events-none shadow-2xl backdrop-blur-md z-40 flex items-center gap-1.5"
               style={{ left: `${hoverX}px` }}
             >
-              <span>{formatSMPTE(hoverTime)}</span>
+              <span>{formatTime(hoverTime)}</span>
               <span className="text-[var(--accent)] font-bold">
-                ({Math.floor(hoverTime * safeFps)}f)
+                {isLoopAnalysisMode && loopStart !== null
+                  ? `(L+${Math.max(0, Math.floor((hoverTime - loopStart) * safeFps))}f)`
+                  : `(${Math.floor(hoverTime * safeFps)}f)`}
               </span>
             </div>
           )}
         </div>
       </div>
 
-      {/* ── 2. Timecodes & Controls Strip ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        {/* Left: Playhead info & Timeline Zoom */}
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10">
-            <span className="text-white font-bold tracking-wider">{formatSMPTE(currentTime)}</span>
-            <span className="text-white/40">/</span>
-            <span className="text-white/60">{formatSMPTE(duration)}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[11px]">
-            <span className="text-[var(--accent)] font-bold">F {currentFrame}</span>
-            <span className="text-white/40">/</span>
-            <span className="text-white/60">{totalFrames}</span>
-            <span className="text-white/40 text-[10px]">@{safeFps}fps</span>
-          </div>
-
-          {/* Timeline Zoom Controls */}
-          <div className="flex items-center gap-0.5 bg-black/40 border border-white/10 rounded-lg p-0.5">
+      {/* ── 2. Unified Minimal Transport Row: play ‹ › 00:00 / 02:54 1x IN OUT Loop Snap ⋯ ── */}
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        {/* Left cluster: Play/Pause, Step back/forward, Timecode/Frame toggle */}
+        <div className="flex items-center gap-1.5">
+          {/* Play / Pause */}
+          <HudTooltip label={isPlaying ? "Pause (Space / K)" : "Play (Space / K)"} side="top">
             <button
               type="button"
-              disabled={zoomLevel <= 1}
-              onClick={() => setZoomLevel((z) => (z === 8 ? 4 : z === 4 ? 2 : 1))}
-              aria-label="Zoom Out Timeline"
-              className="p-1 rounded text-white/50 hover:text-white disabled:opacity-20 cursor-pointer"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? "Pause" : "Play"}
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--accent-text)] hover:opacity-90 transition cursor-pointer font-bold shadow-xs shrink-0"
             >
-              <ZoomOut className="h-3 w-3" />
-            </button>
-            <span className="text-[10px] font-mono font-bold px-1 text-white/70">
-              {zoomLevel}x
-            </span>
-            <button
-              type="button"
-              disabled={zoomLevel >= 8}
-              onClick={() => setZoomLevel((z) => (z === 1 ? 2 : z === 2 ? 4 : 8))}
-              aria-label="Zoom In Timeline"
-              className="p-1 rounded text-white/50 hover:text-white disabled:opacity-20 cursor-pointer"
-            >
-              <ZoomIn className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
-
-        {/* Center: Main Transport & Stepping Controls */}
-        <div className="flex items-center gap-1">
-          {/* Jump Prev Keyframe */}
-          <HudTooltip label="Jump Previous Keyframe ([)" side="top">
-            <button
-              type="button"
-              onClick={() => onJumpToKeyframe("prev")}
-              aria-label="Previous Keyframe"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              <Bookmark className="h-3.5 w-3.5 rotate-180" />
-            </button>
-          </HudTooltip>
-
-          {/* Step Back 5 Frames */}
-          <HudTooltip label="Step Back 5 Frames (Shift+,)" side="top">
-            <button
-              type="button"
-              onClick={() => onStepFrame(-5)}
-              aria-label="Step Back 5 Frames"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              <ChevronsLeft className="h-4 w-4" />
+              {isPlaying ? (
+                <Pause className="h-3.5 w-3.5 fill-current" />
+              ) : (
+                <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
+              )}
             </button>
           </HudTooltip>
 
@@ -428,29 +552,9 @@ export function AnalysisTimeline({
               type="button"
               onClick={() => onStepFrame(-1)}
               aria-label="Step Back 1 Frame"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex h-8 w-7 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
-            </button>
-          </HudTooltip>
-
-          {/* Play / Pause */}
-          <HudTooltip label={isPlaying ? "Pause (Space / K)" : "Play (Space / K)"} side="top">
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              aria-label={isPlaying ? "Pause" : "Play"}
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition cursor-pointer shadow-md ${
-                isPlaying
-                  ? "bg-amber-500 text-black font-bold shadow-[0_0_12px_rgba(245,158,11,0.4)]"
-                  : "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-[var(--shadow-glow-sm)]"
-              }`}
-            >
-              {isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="h-4 w-4 fill-current ml-0.5" />
-              )}
             </button>
           </HudTooltip>
 
@@ -460,86 +564,61 @@ export function AnalysisTimeline({
               type="button"
               onClick={() => onStepFrame(1)}
               aria-label="Step Forward 1 Frame"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex h-8 w-7 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </HudTooltip>
 
-          {/* Step Forward 5 Frames */}
-          <HudTooltip label="Step Forward 5 Frames (Shift+.)" side="top">
+          {/* Merged Timecode & Frame chip (Click to toggle) */}
+          <HudTooltip
+            label={
+              isLoopAnalysisMode
+                ? `Loop Analysis Mode — Frame ${loopRelativeFrame} of ${loopTotalFrames} in loop (auto when loop active)`
+                : showFrameMode
+                ? "Click to switch to Timecode (MM:SS)"
+                : `Click to switch to Frame count (@${safeFps}fps)`
+            }
+            side="top"
+          >
             <button
               type="button"
-              onClick={() => onStepFrame(5)}
-              aria-label="Step Forward 5 Frames"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              onClick={() => setShowFrameMode((prev) => !prev)}
+              aria-label="Toggle Timecode and Frame view"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-xs font-mono text-white hover:bg-white/10 transition cursor-pointer"
             >
-              <ChevronsRight className="h-4 w-4" />
-            </button>
-          </HudTooltip>
-
-          {/* Jump Next Keyframe */}
-          <HudTooltip label="Jump Next Keyframe (])" side="top">
-            <button
-              type="button"
-              onClick={() => onJumpToKeyframe("next")}
-              aria-label="Next Keyframe"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              <Bookmark className="h-3.5 w-3.5" />
+              {isLoopAnalysisMode ? (
+                <>
+                  <span className="text-emerald-400 font-bold">L+{loopRelativeFrame}</span>
+                  <span className="text-white/40">/</span>
+                  <span className="text-white/60">{loopTotalFrames}f</span>
+                </>
+              ) : showFrameMode ? (
+                <>
+                  <span className="text-[var(--accent)] font-bold">F {currentFrame}</span>
+                  <span className="text-white/40">/</span>
+                  <span className="text-white/60">{totalFrames}</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-bold tracking-tight">{formatTime(currentTime)}</span>
+                  <span className="text-white/40">/</span>
+                  <span className="text-white/60">{formatTime(duration)}</span>
+                </>
+              )}
             </button>
           </HudTooltip>
         </div>
 
-        {/* Right: In/Out Loop, Speed & Frame Snapshot */}
-        <div className="flex items-center gap-1.5">
-          {/* Set In Point */}
-          <HudTooltip label="Set Loop In Point (I)" side="top">
-            <button
-              type="button"
-              onClick={onSetLoopIn}
-              aria-label="Set In Point"
-              className="px-2 py-1 text-[11px] font-mono rounded bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              [ IN
-            </button>
-          </HudTooltip>
-
-          {/* Set Out Point */}
-          <HudTooltip label="Set Loop Out Point (O)" side="top">
-            <button
-              type="button"
-              onClick={onSetLoopOut}
-              aria-label="Set Out Point"
-              className="px-2 py-1 text-[11px] font-mono rounded bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              OUT ]
-            </button>
-          </HudTooltip>
-
-          {/* Loop Region Toggle */}
-          <HudTooltip label={loopRegion.enabled ? "Loop Active (R)" : "Enable Loop Range (R)"} side="top">
-            <button
-              type="button"
-              onClick={onToggleLoop}
-              aria-label="Toggle Loop Region"
-              className={`flex h-8 w-8 items-center justify-center rounded-lg transition cursor-pointer ${
-                loopRegion.enabled
-                  ? "bg-amber-500 text-black font-bold shadow-[0_0_10px_rgba(245,158,11,0.35)]"
-                  : "bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
-              }`}
-            >
-              <Repeat className="h-3.5 w-3.5" />
-            </button>
-          </HudTooltip>
-
+        {/* Right cluster: Speed, IN, OUT, Loop, Snap, ⋯ Overflow */}
+        <div className="flex items-center gap-1.5 text-xs font-mono">
           {/* Speed Selector */}
           <div className="relative flex items-center">
             <select
               value={playRate}
               onChange={(e) => onSetPlayRate(parseFloat(e.target.value))}
               aria-label="Playback Speed"
-              className="h-8 rounded-lg bg-black/50 border border-white/10 px-2 text-[11px] font-mono text-[var(--text-primary)] hover:border-white/30 focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              className="h-7 rounded-lg bg-black/50 border border-white/10 px-1.5 text-[11px] font-mono text-[var(--text-primary)] hover:border-white/30 focus:outline-none focus:border-[var(--accent)] cursor-pointer"
             >
               <option value="0.1" className="bg-[#121218] text-white">0.1x</option>
               <option value="0.25" className="bg-[#121218] text-white">0.25x</option>
@@ -552,7 +631,169 @@ export function AnalysisTimeline({
             </select>
           </div>
 
-          <div className="w-[1px] h-5 bg-white/12 mx-0.5" />
+          {/* Active Loop Range Readout & Clear Button */}
+          {hasLoopRange && (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 text-[var(--accent)] font-mono text-[10px] shadow-xs">
+              <span className={`h-1.5 w-1.5 rounded-full ${loopRegion.enabled ? "bg-[var(--accent)] animate-pulse" : "bg-white/40"}`} />
+              <span className="font-bold">
+                {formatTime(loopStart!)} - {formatTime(loopEnd!)}
+              </span>
+              <span className="text-white/60 hidden sm:inline">
+                ({loopDuration!.toFixed(2)}s · {loopFrames}f)
+              </span>
+              {onSendLoopToBlender && loopRegion.enabled && (
+                <div className="relative" ref={blenderMenuRef}>
+                  <HudTooltip
+                    label={
+                      annotationsInLoopCount > 0
+                        ? `Send loop to Blender (${annotationsInLoopCount} ${annotationsInLoopCount === 1 ? "sketch" : "sketches"})`
+                        : "Send trimmed loop clip to Blender"
+                    }
+                    side="top"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (annotationsInLoopCount > 0) {
+                          setShowBlenderMenu((prev) => !prev);
+                        } else {
+                          onSendLoopToBlender({ includeAnnotations: false, holdKeyframes: false });
+                        }
+                      }}
+                      disabled={isSendingToBlender}
+                      className="p-1 rounded hover:bg-white/20 text-white/80 hover:text-white transition cursor-pointer disabled:opacity-40 flex items-center justify-center ml-0.5"
+                      title="Send loop to Blender"
+                      aria-label="Send loop to Blender"
+                    >
+                      {isSendingToBlender ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-white" />
+                      ) : (
+                        <BlenderIcon size={12} className="text-white" />
+                      )}
+                    </button>
+                  </HudTooltip>
+
+                  {showBlenderMenu && (
+                    <div
+                      className="absolute bottom-8 left-1/2 -translate-x-1/2 w-64 rounded-none bg-[rgba(12,13,18,0.98)] border border-white/20 p-2.5 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-2 text-xs animate-[rv-fade-up_0.15s_ease-out]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-bold text-white text-[11px]">
+                        <span>Send Loop to Blender</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowBlenderMenu(false)}
+                          className="text-white/40 hover:text-white cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      {/* Option 1: Annotated Loop */}
+                      <div className="flex flex-col gap-1 p-1.5 rounded-none bg-[var(--accent)]/15 border border-[var(--accent)]/40 hover:bg-[var(--accent)]/20 transition">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBlenderMenu(false);
+                            onSendLoopToBlender({ includeAnnotations: true, holdKeyframes });
+                          }}
+                          className="flex items-start gap-2 text-left cursor-pointer text-white w-full"
+                        >
+                          <Pencil className="h-4 w-4 text-[var(--accent)] mt-0.5 shrink-0" />
+                          <div className="flex flex-col">
+                            <span className="font-semibold text-xs text-white">Send with Sketches</span>
+                            <span className="text-[10px] text-white/70">
+                              Bakes {annotationsInLoopCount} breakdown {annotationsInLoopCount === 1 ? "sketch" : "sketches"} into loop frames
+                            </span>
+                          </div>
+                        </button>
+
+                        <label className="flex items-center gap-1.5 mt-1 pt-1 border-t border-[var(--accent)]/20 text-[10px] text-white/80 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={holdKeyframes}
+                            onChange={(e) => setHoldKeyframes(e.target.checked)}
+                            className="accent-[var(--accent)] cursor-pointer"
+                          />
+                          <span>Hold sketch until next keyframe</span>
+                        </label>
+                      </div>
+
+                      {/* Option 2: Plain Loop */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBlenderMenu(false);
+                          onSendLoopToBlender({ includeAnnotations: false, holdKeyframes: false });
+                        }}
+                        className="flex items-start gap-2 p-1.5 rounded-none bg-white/5 border border-white/10 hover:bg-white/10 text-left transition cursor-pointer text-white w-full"
+                      >
+                        <Film className="h-4 w-4 text-white/60 mt-0.5 shrink-0" />
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-xs text-white">Send Plain Video</span>
+                          <span className="text-[10px] text-white/50">Clean reference video without sketches</span>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearLoop();
+                }}
+                className="p-0.5 rounded hover:bg-white/20 text-white/70 hover:text-white transition cursor-pointer"
+                title="Clear loop range"
+                aria-label="Clear loop range"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Set In Point */}
+          <HudTooltip label="Set Loop In Point (I)" side="top">
+            <button
+              type="button"
+              onClick={onSetLoopIn}
+              aria-label="Set In Point"
+              className="px-2 py-1 text-[11px] font-mono font-semibold rounded bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 hover:border-white/30 transition cursor-pointer"
+            >
+              [ IN
+            </button>
+          </HudTooltip>
+
+          {/* Set Out Point */}
+          <HudTooltip label="Set Loop Out Point (O)" side="top">
+            <button
+              type="button"
+              onClick={onSetLoopOut}
+              aria-label="Set Out Point"
+              className="px-2 py-1 text-[11px] font-mono font-semibold rounded bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 hover:border-white/30 transition cursor-pointer"
+            >
+              OUT ]
+            </button>
+          </HudTooltip>
+
+          {/* Loop Region Toggle Button */}
+          <HudTooltip label={loopRegion.enabled ? "Disable Movement Loop (R)" : "Enable Movement Loop (R)"} side="top">
+            <button
+              type="button"
+              onClick={onToggleLoop}
+              aria-label="Toggle Movement Loop"
+              className={`flex items-center gap-1.5 h-7 px-2.5 rounded-lg font-mono text-[11px] font-semibold transition-all cursor-pointer ${
+                loopRegion.enabled
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-bold shadow-[0_0_14px_var(--accent-glow)] border border-transparent"
+                  : "bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 hover:border-white/30"
+              }`}
+            >
+              <Repeat className={`h-3.5 w-3.5 ${loopRegion.enabled ? "stroke-[2.5]" : ""}`} />
+              <span>Loop</span>
+            </button>
+          </HudTooltip>
 
           {/* Capture Frame Snapshot */}
           <HudTooltip label="Capture Frame Snapshot (C)" side="top">
@@ -560,15 +801,143 @@ export function AnalysisTimeline({
               type="button"
               onClick={onCaptureSnapshot}
               aria-label="Capture Snapshot"
-              className="flex h-8 px-2.5 items-center gap-1.5 rounded-lg bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-muted)] hover:border-[var(--accent)] transition cursor-pointer text-xs font-medium"
+              className="flex h-7 px-2 items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/10 text-white transition cursor-pointer text-xs font-medium font-sans"
             >
               <Camera className="h-3.5 w-3.5" />
               <span>Snap</span>
             </button>
           </HudTooltip>
+
+          {/* Audio Mute Toggle */}
+          {onToggleMute && (
+            <HudTooltip label={isMuted ? "Unmute Audio (M)" : "Mute Audio (M)"} side="top">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label="Toggle Audio Mute"
+                className={`flex h-7 w-7 items-center justify-center rounded-lg border transition cursor-pointer ${
+                  isMuted
+                    ? "bg-white/5 border-white/10 text-[var(--text-tertiary)] hover:text-white hover:bg-white/10"
+                    : "bg-white/10 border-white/20 text-white hover:bg-white/20"
+                }`}
+              >
+                {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            </HudTooltip>
+          )}
+
+          {/* ⋯ Overflow Menu */}
+          <div className="relative" ref={overflowMenuRef}>
+            <button
+              type="button"
+              title="More playback options"
+              onClick={() => setShowOverflowMenu((prev) => !prev)}
+              aria-label="More options"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+
+            {showOverflowMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowOverflowMenu(false)}
+                />
+                <div className="absolute bottom-9 right-0 w-52 rounded-xl bg-[rgba(18,18,24,0.98)] border border-white/20 p-1.5 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-0.5 text-xs font-sans">
+                  {/* 5-frame stepping */}
+                  <div className="flex items-center gap-1 px-2 py-1 text-white/50 text-[10px] font-mono">
+                    <span>Stepping:</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 px-1 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onStepFrame(-5);
+                        setShowOverflowMenu(false);
+                      }}
+                      className="flex items-center justify-center gap-1 py-1 rounded bg-white/5 hover:bg-white/15 text-white/80 text-[11px] font-mono"
+                    >
+                      <ChevronsLeft className="h-3.5 w-3.5" />
+                      <span>-5f</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onStepFrame(5);
+                        setShowOverflowMenu(false);
+                      }}
+                      className="flex items-center justify-center gap-1 py-1 rounded bg-white/5 hover:bg-white/15 text-white/80 text-[11px] font-mono"
+                    >
+                      <span>+5f</span>
+                      <ChevronsRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Keyframe bookmark jumping */}
+                  <div className="flex items-center gap-1 px-2 py-1 text-white/50 text-[10px] font-mono border-t border-white/10 pt-1">
+                    <span>Keyframes:</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 px-1 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToKeyframe("prev");
+                        setShowOverflowMenu(false);
+                      }}
+                      className="flex items-center justify-center gap-1 py-1 rounded bg-white/5 hover:bg-white/15 text-white/80 text-[11px] font-mono"
+                    >
+                      <Bookmark className="h-3 w-3 rotate-180" />
+                      <span>Prev</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToKeyframe("next");
+                        setShowOverflowMenu(false);
+                      }}
+                      className="flex items-center justify-center gap-1 py-1 rounded bg-white/5 hover:bg-white/15 text-white/80 text-[11px] font-mono"
+                    >
+                      <span>Next</span>
+                      <Bookmark className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  {/* Export frame + drawing */}
+                  {onExportCompositePng && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportCompositePng();
+                        setShowOverflowMenu(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer border-t border-white/10"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <span>Export Frame + Drawing</span>
+                    </button>
+                  )}
+
+                  {/* Clear loop */}
+                  {loopRegion.enabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearLoop();
+                        setShowOverflowMenu(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-rose-400 hover:bg-rose-500/10 transition cursor-pointer border-t border-white/10"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Clear Loop Range</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
 }
-

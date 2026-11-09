@@ -40,7 +40,7 @@ export interface SplitPlanEditorProps {
   currentTime: number;
   duration?: number;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
-  onSaveSuccess(): void;
+  onSaveSuccess(): void | Promise<void>;
   onCancel(): void;
 }
 
@@ -350,9 +350,19 @@ export function SplitPlanEditor({
       } else if (key === 'enter') {
         e.preventDefault();
         handleStageCurrentSelection();
-      } else if (e.key === ' ' || e.code === 'Space') {
+      } else if (e.shiftKey && (e.key === ' ' || e.code === 'Space')) {
         e.preventDefault();
         toggleAuditionSelection();
+      } else if (!e.shiftKey && (e.key === ' ' || e.code === 'Space')) {
+        // Plain Space: Standard Play/Pause playback
+        if (videoRef?.current) {
+          e.preventDefault();
+          if (videoRef.current.paused) {
+            videoRef.current.play().catch(() => {});
+          } else {
+            videoRef.current.pause();
+          }
+        }
       }
     }
 
@@ -379,10 +389,16 @@ export function SplitPlanEditor({
 
   const startDragging = (
     mode: 'in' | 'out' | 'window',
-    e: React.MouseEvent | React.TouchEvent
+    e: React.PointerEvent
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
-    const clientX = 'touches' in e ? e.touches[0]!.clientX : e.clientX;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const clientX = e.clientX;
     const pointerTime = getTimeFromClientX(clientX);
 
     dragStartRef.current = {
@@ -396,8 +412,8 @@ export function SplitPlanEditor({
   useEffect(() => {
     if (!draggingMode) return;
 
-    const handlePointerMove = (e: MouseEvent | TouchEvent) => {
-      const clientX = 'touches' in e ? e.touches[0]!.clientX : e.clientX;
+    const handlePointerMove = (e: PointerEvent) => {
+      const clientX = e.clientX;
       const currentPointerTime = getTimeFromClientX(clientX);
       const { pointerTime: startPointerTime, initialIn, initialOut } = dragStartRef.current;
       const delta = currentPointerTime - startPointerTime;
@@ -427,29 +443,27 @@ export function SplitPlanEditor({
       setDraggingMode(null);
     };
 
-    window.addEventListener('mousemove', handlePointerMove);
-    window.addEventListener('mouseup', handlePointerUp);
-    window.addEventListener('touchmove', handlePointerMove);
-    window.addEventListener('touchend', handlePointerUp);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
 
     return () => {
-      window.removeEventListener('mousemove', handlePointerMove);
-      window.removeEventListener('mouseup', handlePointerUp);
-      window.removeEventListener('touchmove', handlePointerMove);
-      window.removeEventListener('touchend', handlePointerUp);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [draggingMode, effectiveDuration, getTimeFromClientX, videoRef]);
 
-  // Timeline track clicks
-  const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (draggingMode) return;
+  // Timeline track clicks & stylus taps
+  const handleTimelinePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingMode || e.button !== 0) return;
     const seekTime = getTimeFromClientX(e.clientX);
     if (videoRef?.current) {
       videoRef.current.currentTime = seekTime;
     }
   };
 
-  const handleTimelineMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleTimelinePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!timelineTrackRef.current || effectiveDuration <= 0) return;
     const rect = timelineTrackRef.current.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
@@ -458,7 +472,7 @@ export function SplitPlanEditor({
     setHoverPercent(fraction * 100);
   };
 
-  const handleTimelineMouseLeave = () => {
+  const handleTimelinePointerLeave = () => {
     setHoverTime(null);
     setHoverPercent(null);
   };
@@ -477,7 +491,7 @@ export function SplitPlanEditor({
         videoRelativePath: video.relativePath,
         segments,
       });
-      onSaveSuccess();
+      await onSaveSuccess();
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : 'Failed to create video clips.');
     } finally {
@@ -547,8 +561,14 @@ export function SplitPlanEditor({
             </span>
             <span>Snap Out</span>
             <span>·</span>
-            <span className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold">
-              Space
+            <span className="flex items-center gap-1 font-bold">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                Shift
+              </span>
+              <span className="text-[var(--text-tertiary)]">+</span>
+              <span className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                Space
+              </span>
             </span>
             <span>Loop Audition</span>
             <span>·</span>
@@ -603,14 +623,13 @@ export function SplitPlanEditor({
           {/* Interactive Multi-Track Draggable Bar */}
           <div
             ref={timelineTrackRef}
-            onClick={handleTimelineClick}
-            onMouseMove={handleTimelineMouseMove}
-            onMouseLeave={handleTimelineMouseLeave}
+            onPointerDown={handleTimelinePointerDown}
+            onPointerMove={handleTimelinePointerMove}
+            onPointerLeave={handleTimelinePointerLeave}
             className="relative h-12 w-full rounded-xl bg-[var(--surface-4)] border border-[var(--border-default)] cursor-pointer select-none group touch-none"
             title="Click to seek or drag handles"
           >
-            {/* Background Grid Pattern */}
-            <div className="absolute inset-0 bg-[repeating-linear-gradient(90deg,transparent,transparent_19px,rgba(255,255,255,0.03)_20px)]" />
+            {/* Background Track */}
 
             {/* Render Existing Saved Clips as muted slate blocks */}
             {video.clips.map((clip, idx) => {
@@ -652,16 +671,15 @@ export function SplitPlanEditor({
               );
             })}
 
-            {/* ── DRAGGABLE SELECTION WINDOW ─────────────────────────────────── */}
+            {/* ── DRAGGABLE SELECTION WINDOW (Stylus & Touch Friendly) ─────── */}
             {effectiveDuration > 0 && (
               <div
                 style={{ left: `${inPercent}%`, width: `${selectionWidthPercent}%` }}
-                onMouseDown={(e) => startDragging('window', e)}
-                onTouchStart={(e) => startDragging('window', e)}
-                className={`absolute top-0 bottom-0 border-y-2 cursor-grab active:cursor-grabbing transition-colors group/window ${
+                onPointerDown={(e) => startDragging('window', e)}
+                className={`absolute top-0 bottom-0 border-y-2 cursor-grab active:cursor-grabbing transition-colors group/window touch-none select-none ${
                   activeAudition?.type === 'selection'
-                    ? 'bg-cyan-500/30 border-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.6)]'
-                    : 'bg-[var(--accent-muted)] border-[var(--accent)] shadow-[var(--shadow-glow-sm)]'
+                    ? 'bg-cyan-500/30 border-cyan-400'
+                    : 'bg-[var(--accent-muted)] border-[var(--accent)]'
                 }`}
               >
                 {/* Center drag label indicator */}
@@ -674,9 +692,8 @@ export function SplitPlanEditor({
 
                 {/* Left In-Handle (Draggable) */}
                 <div
-                  onMouseDown={(e) => startDragging('in', e)}
-                  onTouchStart={(e) => startDragging('in', e)}
-                  className="absolute -left-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center z-30 group/inhandle"
+                  onPointerDown={(e) => startDragging('in', e)}
+                  className="absolute -left-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center z-30 group/inhandle touch-none select-none"
                   title="Drag to adjust In Point"
                 >
                   <div className="h-full w-2.5 bg-cyan-400 rounded-l-md shadow-md flex items-center justify-center group-hover/inhandle:bg-cyan-300 transition">
@@ -686,9 +703,8 @@ export function SplitPlanEditor({
 
                 {/* Right Out-Handle (Draggable) */}
                 <div
-                  onMouseDown={(e) => startDragging('out', e)}
-                  onTouchStart={(e) => startDragging('out', e)}
-                  className="absolute -right-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center z-30 group/outhandle"
+                  onPointerDown={(e) => startDragging('out', e)}
+                  className="absolute -right-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center z-30 group/outhandle touch-none select-none"
                   title="Drag to adjust Out Point"
                 >
                   <div className="h-full w-2.5 bg-[var(--accent)] rounded-r-md shadow-md flex items-center justify-center group-hover/outhandle:bg-[var(--accent-hover)] transition">
@@ -725,6 +741,7 @@ export function SplitPlanEditor({
             <button
               type="button"
               onClick={toggleAuditionSelection}
+              title="Audition loop playback of current In/Out selection (Shift+Space)"
               className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-xs font-semibold transition-all cursor-pointer ${
                 activeAudition?.type === 'selection'
                   ? 'bg-cyan-500 text-black shadow-[0_0_15px_rgba(6,182,212,0.6)] animate-pulse'
@@ -739,7 +756,7 @@ export function SplitPlanEditor({
               ) : (
                 <>
                   <Repeat className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
-                  <span>Audition Selection Loop (Space)</span>
+                  <span>Audition Selection Loop (Shift+Space)</span>
                 </>
               )}
             </button>
@@ -749,7 +766,7 @@ export function SplitPlanEditor({
               <button
                 type="button"
                 onClick={handleStageCurrentSelection}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-mono font-bold bg-[var(--accent)] text-[var(--accent-text)] hover:opacity-90 shadow-[var(--shadow-glow-sm)] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-mono font-bold bg-[var(--accent)] text-[var(--accent-text)] hover:opacity-90 transition cursor-pointer"
                 title="Add current In/Out selection to staged clips (Key: Enter)"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -993,7 +1010,7 @@ export function SplitPlanEditor({
             type="button"
             onClick={handleSave}
             disabled={isSaving || segments.length === 0}
-            className="rv-btn rv-btn-primary rv-btn-sm shadow-[var(--shadow-glow-sm)] font-mono font-bold text-xs"
+            className="rv-btn rv-btn-primary rv-btn-sm font-mono font-bold text-xs"
           >
             {isSaving ? (
               <>

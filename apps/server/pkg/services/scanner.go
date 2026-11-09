@@ -429,6 +429,107 @@ func SyncVaultCache(libraryRoot string) error {
 	return err
 }
 
+// SyncSingleVideoCache updates SQLite cache for a single specific video directory without scanning the entire library.
+func SyncSingleVideoCache(libraryRoot, videoRelPath string) error {
+	database, err := db.GetVaultDb(libraryRoot)
+	if err != nil {
+		return err
+	}
+
+	normVideoRelPath := toForwardSlash(videoRelPath)
+	videoDirPath := filepath.Join(libraryRoot, filepath.FromSlash(videoRelPath))
+	entries, err := os.ReadDir(videoDirPath)
+	if err != nil {
+		return err
+	}
+
+	var maxMtime int64
+	hasMainMP4 := 0
+	var thumbnailPath, metadataPath, metadataJSON, clipsMetadataPath, clipsMetadataJSON *string
+
+	for _, entry := range entries {
+		name := strings.ToLower(entry.Name())
+		if !entry.IsDir() && name == "main.mp4" {
+			hasMainMP4 = 1
+			if info, err := entry.Info(); err == nil && info.ModTime().UnixMilli() > maxMtime {
+				maxMtime = info.ModTime().UnixMilli()
+			}
+		} else if !entry.IsDir() && name == "thumbnail.jpg" {
+			str := toForwardSlash(filepath.Join(normVideoRelPath, "thumbnail.jpg"))
+			thumbnailPath = &str
+		} else if !entry.IsDir() && name == "metadata.json" {
+			str := toForwardSlash(filepath.Join(normVideoRelPath, "metadata.json"))
+			metadataPath = &str
+			if data, err := os.ReadFile(filepath.Join(videoDirPath, "metadata.json")); err == nil {
+				s := string(data)
+				metadataJSON = &s
+			}
+			if info, err := entry.Info(); err == nil && info.ModTime().UnixMilli() > maxMtime {
+				maxMtime = info.ModTime().UnixMilli()
+			}
+		} else if !entry.IsDir() && name == "clips.json" {
+			str := toForwardSlash(filepath.Join(normVideoRelPath, "clips.json"))
+			clipsMetadataPath = &str
+			if data, err := os.ReadFile(filepath.Join(videoDirPath, "clips.json")); err == nil {
+				s := string(data)
+				clipsMetadataJSON = &s
+			}
+			if info, err := entry.Info(); err == nil && info.ModTime().UnixMilli() > maxMtime {
+				maxMtime = info.ModTime().UnixMilli()
+			}
+		}
+	}
+
+	mainVideoPath := toForwardSlash(filepath.Join(normVideoRelPath, "main.mp4"))
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var existingW, existingH *int
+	var existingFps *string
+	_ = tx.QueryRow("SELECT width, height, framerate FROM videos WHERE relative_path = ?", normVideoRelPath).Scan(&existingW, &existingH, &existingFps)
+
+	var probe ProbeResult
+	if existingW != nil && existingH != nil {
+		probe.Width = existingW
+		probe.Height = existingH
+		probe.Framerate = existingFps
+	} else if hasMainMP4 == 1 {
+		probe, _ = ProbeVideo(filepath.Join(videoDirPath, "main.mp4"))
+	}
+
+	now := time.Now().UnixMilli()
+	_, err = tx.Exec(`
+		INSERT INTO videos (
+			relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json,
+			clips_metadata_path, clips_metadata_json, width, height, framerate, has_main_video, mtime_ms, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(relative_path) DO UPDATE SET
+			main_video_path = excluded.main_video_path,
+			thumbnail_path = excluded.thumbnail_path,
+			metadata_path = excluded.metadata_path,
+			metadata_json = excluded.metadata_json,
+			clips_metadata_path = excluded.clips_metadata_path,
+			clips_metadata_json = excluded.clips_metadata_json,
+			width = excluded.width,
+			height = excluded.height,
+			framerate = excluded.framerate,
+			has_main_video = excluded.has_main_video,
+			mtime_ms = excluded.mtime_ms,
+			updated_at = excluded.updated_at
+	`, normVideoRelPath, mainVideoPath, thumbnailPath, metadataPath, metadataJSON,
+		clipsMetadataPath, clipsMetadataJSON, probe.Width, probe.Height, probe.Framerate, hasMainMP4, maxMtime, now)
+
+	if err != nil {
+		return fmt.Errorf("failed inserting video record: %w", err)
+	}
+
+	scanClipsForVideo(tx, libraryRoot, videoDirPath, normVideoRelPath)
+	return tx.Commit()
+}
+
 func scanClipsForVideo(tx *sql.Tx, libraryRoot, videoDirPath, videoRelPath string) {
 	tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", videoRelPath)
 	clipsDir := filepath.Join(videoDirPath, "clips")
@@ -489,8 +590,8 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 	re := regexp.MustCompile(`(?i)^scene_(\d+)\.mp4$`)
 	match := re.FindStringSubmatch(clipFileName)
 
-	// Remove target clip file
-	_ = os.Remove(clipPath)
+	// Remove target clip file with retry for Windows file locks
+	_ = RobustRemove(clipPath)
 
 	clipsMetadataPath := filepath.Join(videoDirPath, "clips.json")
 	var clipsMetadata map[string]interface{}
@@ -686,18 +787,14 @@ func probeImageDimensions(fullPath string) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
-// SyncMediaCache scans all media items in library and populates media_items SQLite table inside an atomic transaction.
+// SyncMediaCache scans all media items in library and populates media_items SQLite table.
+// Filesystem traversal, sidecar I/O, and image dimension probing are executed outside
+// the database transaction to prevent locking the database during lengthy disk scans.
 func SyncMediaCache(libraryRoot string) error {
 	database, err := db.GetVaultDb(libraryRoot)
 	if err != nil {
 		return err
 	}
-
-	tx, err := database.Begin()
-	if err != nil {
-		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
-	}
-	defer tx.Rollback()
 
 	mediaRootDir := filepath.Join(libraryRoot, "refvault_media")
 	if _, err := os.Stat(mediaRootDir); os.IsNotExist(err) {
@@ -709,8 +806,9 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 	}
 
+	// Phase 1: Query existing modification times non-transactionally (shared read lock)
 	existingMtimes := make(map[string]int64)
-	if rows, err := tx.Query("SELECT relative_path, mtime_ms FROM media_items"); err == nil {
+	if rows, err := database.Query("SELECT relative_path, mtime_ms FROM media_items"); err == nil {
 		for rows.Next() {
 			var rel string
 			var mtime int64
@@ -723,6 +821,19 @@ func SyncMediaCache(libraryRoot string) error {
 
 	foundPaths := make(map[string]bool)
 
+	type pendingMediaItem struct {
+		forwardRel string
+		mType      string
+		size       int64
+		tagsJSON   string
+		width      int
+		height     int
+		mtime      int64
+	}
+
+	var toUpsert []pendingMediaItem
+
+	// Phase 2: Walk filesystem and probe media without holding any DB locks
 	err = filepath.WalkDir(mediaRootDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -776,7 +887,32 @@ func SyncMediaCache(libraryRoot string) error {
 			width, height = probeImageDimensions(path)
 		}
 
-		_, err = tx.Exec(`
+		toUpsert = append(toUpsert, pendingMediaItem{
+			forwardRel: forwardRel,
+			mType:      mType,
+			size:       info.Size(),
+			tagsJSON:   string(tagsBytes),
+			width:      width,
+			height:     height,
+			mtime:      info.ModTime().UnixMilli(),
+		})
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	// Phase 3: Short atomic database transaction committing all prepared items
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if len(toUpsert) > 0 {
+		stmt, err := tx.Prepare(`
 			INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(relative_path) DO UPDATE SET
@@ -786,13 +922,17 @@ func SyncMediaCache(libraryRoot string) error {
 				width = excluded.width,
 				height = excluded.height,
 				mtime_ms = excluded.mtime_ms
-		`, forwardRel, mType, info.Size(), string(tagsBytes), width, height, info.ModTime().UnixMilli())
+		`)
+		if err != nil {
+			return fmt.Errorf("failed to prepare media insert: %w", err)
+		}
+		defer stmt.Close()
 
-		return nil
-	})
-
-	if err != nil {
-		return err
+		for _, item := range toUpsert {
+			if _, err := stmt.Exec(item.forwardRel, item.mType, item.size, item.tagsJSON, item.width, item.height, item.mtime); err != nil {
+				return fmt.Errorf("failed to insert media item %s: %w", item.forwardRel, err)
+			}
+		}
 	}
 
 	// Purge deleted items
@@ -809,15 +949,18 @@ func SyncMediaCache(libraryRoot string) error {
 		}
 		rows.Close()
 		for _, rel := range stale {
-			tx.Exec("DELETE FROM media_items WHERE relative_path = ?", rel)
+			if _, err := tx.Exec("DELETE FROM media_items WHERE relative_path = ?", rel); err != nil {
+				return fmt.Errorf("failed to delete stale media item %s: %w", rel, err)
+			}
 		}
 	}
 
-	err = tx.Commit()
-	if err == nil {
-		lastSyncTimes.Store(libraryRoot, time.Now())
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit media sync transaction: %w", err)
 	}
-	return err
+
+	lastSyncTimes.Store(libraryRoot, time.Now())
+	return nil
 }
 
 // GetCachedMediaItems returns scanned media items shuffled for Tinder-style browser.

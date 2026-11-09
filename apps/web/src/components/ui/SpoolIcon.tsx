@@ -24,21 +24,12 @@ export function SpoolIcon({
         display: "inline-block",
         verticalAlign: "middle",
         flexShrink: 0,
-        filter: glow ? "drop-shadow(0 0 8px var(--accent-glow, rgba(168, 85, 247, 0.4)))" : undefined,
+        filter: undefined,
         ...style,
       }}
       aria-hidden="true"
       {...props}
     >
-      <defs>
-        <linearGradient id="spoolIconGradient" x1="5%" y1="20%" x2="95%" y2="85%">
-          <stop offset="0%" stopColor="#F59E0B" />
-          <stop offset="35%" stopColor="#F97316" />
-          <stop offset="70%" stopColor="#EC4899" />
-          <stop offset="100%" stopColor="#8B5CF6" />
-        </linearGradient>
-      </defs>
-
       <g transform="translate(10, 10)">
         {/* Left Reel & Infinity Ribbon Loop */}
         <path
@@ -60,7 +51,7 @@ export function SpoolIcon({
              C 78 0 94 8 104 21
              C 95 24 85 28 78 35
              C 72 23 66 10 60 10 Z"
-          fill="url(#spoolIconGradient)"
+          fill="currentColor"
         />
 
         {/* Center Axle Hole */}

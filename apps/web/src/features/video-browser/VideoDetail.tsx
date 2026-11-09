@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type {
   VideoDetail as VideoDetailType,
   LibraryConfig,
@@ -42,7 +42,7 @@ interface VideoDetailProps {
   globalTags: string[];
   globalArtists?: string[];
   onUpdateVideoDetail(updatedVideo: VideoDetailType): void;
-  onDeleteVideo(): void;
+  onDeleteVideo(): void | Promise<void>;
   libraryConfig?: LibraryConfig;
   onBack?: () => void;
 }
@@ -116,6 +116,23 @@ export function VideoDetail({
   const navigate = useVaultNavigate();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const handleReleasePlayer = useCallback(() => {
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.removeAttribute('src');
+        videoRef.current.load();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const handleDeleteVideo = useCallback(async () => {
+    handleReleasePlayer();
+    await onDeleteVideo();
+  }, [handleReleasePlayer, onDeleteVideo]);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedRanges, setBufferedRanges] = useState<Array<{ start: number; end: number }>>([]);
@@ -306,7 +323,7 @@ export function VideoDetail({
               <button
                 type="button"
                 onClick={() => setSelectedMediaPath(video.mainVideoPath)}
-                className="rv-btn rv-btn-primary rv-btn-sm shadow-[var(--shadow-glow-sm)]"
+                className="rv-btn rv-btn-primary rv-btn-sm"
               >
                 <PlayCircle className="h-4 w-4" />
                 <span>Play Main Video</span>
@@ -316,11 +333,13 @@ export function VideoDetail({
             <button
               type="button"
               onClick={() => {
+                const parsedFps = video.framerate ? parseFloat(video.framerate) : undefined;
                 navigate({
                   view: 'ANALYZE_VIDEO',
                   mediaPath: selectedMediaPath,
                   initialTime: currentTime,
                   backView: 'VIEW_VIDEO',
+                  framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
                 });
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-subtle)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] transition-all cursor-pointer shadow-sm"
@@ -769,7 +788,8 @@ export function VideoDetail({
             globalTags={globalTags}
             globalArtists={globalArtists}
             onUpdateVideoDetail={onUpdateVideoDetail}
-            onDeleteVideo={onDeleteVideo}
+            onDeleteVideo={handleDeleteVideo}
+            onReleasePlayer={handleReleasePlayer}
             onSelectMainVideo={() => setSelectedMediaPath(video.mainVideoPath)}
             libraryConfig={libraryConfig}
             className="border-0 bg-transparent p-0 shadow-none"

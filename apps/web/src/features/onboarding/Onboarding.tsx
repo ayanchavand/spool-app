@@ -96,7 +96,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
       icon: Tag,
       title: "Tags, notes & details",
       desc: "Rate clips, leave notes, and organize references with custom categories.",
-      accent: "var(--accent-violet)",
+      accent: "var(--accent)",
     },
     {
       icon: Zap,
@@ -117,31 +117,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
         overflow: "hidden",
       }}
     >
-      {/* Subtle ambient glow */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          pointerEvents: "none",
-          background:
-            "radial-gradient(ellipse 60% 50% at 50% 30%, rgba(245,166,35,0.06) 0%, transparent 70%)",
-        }}
-      />
-      {/* Dot grid */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage:
-            "radial-gradient(circle, rgba(245,166,35,0.10) 1px, transparent 1px)",
-          backgroundSize: "28px 28px",
-          maskImage:
-            "radial-gradient(ellipse 70% 70% at 50% 40%, black 10%, transparent 100%)",
-          pointerEvents: "none",
-        }}
-      />
+
 
       <div
         className="rv-view-enter"
@@ -161,19 +137,6 @@ export function Onboarding({ onComplete }: OnboardingProps) {
         >
           <SpoolIcon size={44} glow />
           <div>
-            <p
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "9px",
-                textTransform: "uppercase",
-                letterSpacing: "0.18em",
-                color: "var(--accent)",
-                fontWeight: "600",
-                marginBottom: "4px",
-              }}
-            >
-              Reference Vault
-            </p>
             <h1
               style={{
                 fontSize: "var(--text-display)",
@@ -183,7 +146,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                 lineHeight: "var(--leading-tight)",
               }}
             >
-              Setup your library
+              Set up your library
             </h1>
           </div>
         </div>
@@ -298,7 +261,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                 </p>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] flex items-center justify-between">
+              <div className="p-3.5 rounded-none bg-[var(--surface-2)] border border-[var(--border-subtle)] flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <HardDrive className="h-4 w-4 text-[var(--accent)] shrink-0" />
                   <div className="space-y-0.5">
@@ -310,7 +273,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                     </span>
                   </div>
                 </div>
-                <span className="font-mono text-[9px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-semibold border border-blue-500/20 shrink-0">
+                <span className="font-mono text-[9px] px-2 py-0.5 rounded-none bg-blue-500/10 text-blue-400 font-semibold border border-blue-500/20 shrink-0">
                   Docker Volume
                 </span>
               </div>

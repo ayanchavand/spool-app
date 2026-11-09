@@ -228,11 +228,11 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
         {isVisible && (
           <motion.div
             key="minimap-container"
-            className="rv-canvas-minimap-container"
-            initial={{ opacity: 0, scale: 0.9, y: 12 }}
+            className="rv-canvas-minimap-container rounded-none"
+            initial={{ opacity: 0, scale: 0.95, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 12 }}
-            transition={{ type: "spring", stiffness: 450, damping: 30 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ duration: 0.14 }}
             style={{ width: MAP_WIDTH, height: mapHeight + 28, transformOrigin: "bottom right" }}
           >
             {/* Header */}
@@ -243,7 +243,7 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
               </div>
               <button
                 type="button"
-                className="rv-icon-btn rv-icon-btn-xs text-zinc-400 hover:text-white"
+                className="rv-icon-btn rv-icon-btn-xs text-zinc-400 hover:text-white rounded-none"
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsHovered(false);
@@ -266,11 +266,14 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
               onClick={handleMapClick}
             >
               {/* World Origin Marker */}
-              <circle
-                cx={worldToMapX(0)}
-                cy={worldToMapY(0)}
-                r={2}
+              <rect
+                x={worldToMapX(0) - 2}
+                y={worldToMapY(0) - 2}
+                width={4}
+                height={4}
                 fill="var(--accent-muted)"
+                stroke="var(--accent)"
+                strokeWidth={0.5}
               />
 
               {/* Render Nodes as Miniature Blocks */}
@@ -282,7 +285,7 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
 
                 let fill = "rgba(148, 163, 184, 0.5)"; // slate
                 if (node.type === "text") fill = "rgba(251, 191, 36, 0.6)"; // amber note
-                else if (node.type === "palette") fill = "rgba(192, 132, 252, 0.6)"; // purple
+                else if (node.type === "palette") fill = "rgba(127, 176, 191, 0.6)"; // slate teal
                 else if (node.type === "video") fill = "rgba(56, 189, 248, 0.6)"; // cyan
 
                 return (
@@ -292,7 +295,6 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
                     y={ny}
                     width={nw}
                     height={nh}
-                    rx={1.5}
                     fill={fill}
                   />
                 );
@@ -304,7 +306,6 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
                 y={frustumY}
                 width={frustumW}
                 height={frustumH}
-                rx={3}
                 className="rv-minimap-frustum"
                 onPointerDown={handleFrustumPointerDown}
                 onPointerMove={handleFrustumPointerMove}
@@ -320,15 +321,15 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
         <motion.button
           key="minimap-toggle"
           type="button"
-          className="rv-minimap-toggle-btn"
+          className="rv-minimap-toggle-btn rounded-none"
           onClick={onToggle}
           title="Show Canvas Radar (Hover to view, M to pin)"
-          initial={{ opacity: 0, scale: 0.9 }}
+          initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.9 }}
-          transition={{ duration: 0.15 }}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+          exit={{ opacity: 0, scale: 0.95 }}
+          transition={{ duration: 0.12 }}
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.98 }}
         >
           <MapPin size={12} className="text-[var(--accent)]" />
           <span className="text-[11px] font-mono text-zinc-300">Radar</span>

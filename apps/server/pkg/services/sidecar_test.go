@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"reference-vault/server/pkg/db"
 )
 
 func TestSidecarReadWrite(t *testing.T) {
@@ -111,6 +113,7 @@ func TestSidecarExclusionsAndFolderMetaProtection(t *testing.T) {
 
 	// 2. Test ResetAndRepopulateSidecars preserves .folder_meta.json and its content
 	tempDir := t.TempDir()
+	defer db.CloseVaultDb(tempDir)
 	mediaBase := filepath.Join(tempDir, "refvault_media")
 	subDir := filepath.Join(mediaBase, "concepts")
 	_ = os.MkdirAll(subDir, 0755)

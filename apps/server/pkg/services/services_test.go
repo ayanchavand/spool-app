@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"reference-vault/server/pkg/db"
 	"reference-vault/server/pkg/models"
 )
 
@@ -109,6 +110,7 @@ func TestGetAndSaveLibraryConfig(t *testing.T) {
 
 func TestSyncAndGetCachedVideos(t *testing.T) {
 	tempDir := t.TempDir()
+	defer db.CloseVaultDb(tempDir)
 
 	videoDir := filepath.Join(tempDir, "test-vid")
 	clipsDir := filepath.Join(videoDir, "clips")
@@ -143,6 +145,7 @@ func TestSyncAndGetCachedVideos(t *testing.T) {
 
 func TestSyncAndGetCachedMediaItems(t *testing.T) {
 	tempDir := t.TempDir()
+	defer db.CloseVaultDb(tempDir)
 
 	mediaDir := filepath.Join(tempDir, "nature", "animals")
 	_ = os.MkdirAll(mediaDir, 0755)
@@ -169,7 +172,7 @@ func TestChopVideoSegment(t *testing.T) {
 	outputClip := filepath.Join(tempDir, "clip.mp4")
 
 	// Generate a 5s synthetic test video
-	cmd := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=duration=5:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", mainVideo)
+	cmd := exec.Command(GetFFmpegPath(), "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=duration=5:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", mainVideo)
 	if err := cmd.Run(); err != nil {
 		t.Skipf("Skipping ChopVideoSegment test because ffmpeg test video generation failed: %v", err)
 	}
@@ -182,6 +185,44 @@ func TestChopVideoSegment(t *testing.T) {
 	stat, err := os.Stat(outputClip)
 	if err != nil || stat.Size() == 0 {
 		t.Fatalf("Expected non-empty output clip at %s", outputClip)
+	}
+}
+
+func TestSyncSingleVideoCache(t *testing.T) {
+	tempDir := t.TempDir()
+	defer db.CloseVaultDb(tempDir)
+
+	videoRelPath := "refvault_videos/test_vid"
+	videoDirPath := filepath.Join(tempDir, filepath.FromSlash(videoRelPath))
+	_ = os.MkdirAll(filepath.Join(videoDirPath, "clips"), 0755)
+
+	mainVideo := filepath.Join(videoDirPath, "main.mp4")
+	_ = os.WriteFile(mainVideo, []byte("fake video content"), 0644)
+
+	clipVideo := filepath.Join(videoDirPath, "clips", "scene_01.mp4")
+	_ = os.WriteFile(clipVideo, []byte("fake clip content"), 0644)
+
+	clipsMeta := filepath.Join(videoDirPath, "clips.json")
+	_ = os.WriteFile(clipsMeta, []byte(`{"scene_01":{"tags":["jump","action"]}}`), 0644)
+
+	err := SyncSingleVideoCache(tempDir, videoRelPath)
+	if err != nil {
+		t.Fatalf("SyncSingleVideoCache failed: %v", err)
+	}
+
+	vid, err := GetSingleCachedVideo(tempDir, videoRelPath)
+	if err != nil {
+		t.Fatalf("GetSingleCachedVideo failed: %v", err)
+	}
+	if vid == nil {
+		t.Fatalf("Expected video to be cached, got nil")
+	}
+	if len(vid.Clips) != 1 {
+		t.Fatalf("Expected 1 clip, got %d", len(vid.Clips))
+	}
+	tags, ok := vid.Clips[0].Metadata["tags"].([]interface{})
+	if !ok || len(tags) != 2 {
+		t.Fatalf("Expected 2 tags on clip, got %v", vid.Clips[0].Metadata["tags"])
 	}
 }
 
@@ -311,6 +352,7 @@ func TestUpdateBoardsFolderPrefix(t *testing.T) {
 
 func TestBatchMoveAndRenameUpdatesBoards(t *testing.T) {
 	tempDir := t.TempDir()
+	defer db.CloseVaultDb(tempDir)
 	mBase := filepath.Join(tempDir, "refvault_media")
 	_ = os.MkdirAll(mBase, 0755)
 

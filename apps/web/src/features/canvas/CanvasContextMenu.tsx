@@ -76,7 +76,7 @@ const COLOR_OPTIONS = [
   { name: "Amber Sticky", hex: "#fbbf24" },
   { name: "Emerald Note", hex: "#34d399" },
   { name: "Cyan Spark", hex: "#38bdf8" },
-  { name: "Purple Insight", hex: "#c084fc" },
+  { name: "Slate Teal", hex: "#7fb0bf" },
   { name: "Rose Detail", hex: "#f43f5e" },
   { name: "Slate Dark", hex: "#334155" },
 ];
@@ -142,16 +142,16 @@ export function CanvasContextMenu({
       {position && (
         <motion.div
           ref={menuRef}
-          className="rv-canvas-context-menu"
+          className="rv-canvas-context-menu rounded-none"
           style={{
             position: "fixed",
             left: `${Math.max(10, Math.min(position.x, window.innerWidth - 260))}px`,
             top: `${Math.max(10, Math.min(position.y, window.innerHeight - 520))}px`,
             zIndex: 99999,
           }}
-          initial={{ opacity: 0, scale: 0.94, y: -6 }}
+          initial={{ opacity: 0, scale: 0.96, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: -4 }}
+          exit={{ opacity: 0, scale: 0.96, y: -4 }}
           transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => e.stopPropagation()}
@@ -174,7 +174,7 @@ export function CanvasContextMenu({
               {isMediaNode && onExtractPalette && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onExtractPalette(targetNode);
                     onClose();
@@ -187,7 +187,7 @@ export function CanvasContextMenu({
               {onSendToBlender && isMediaNode && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onSendToBlender(targetNode);
                     onClose();
@@ -199,7 +199,7 @@ export function CanvasContextMenu({
 
               {/* Layout & Alignment Tools */}
               {selectedCount >= 2 && (
-                <div className="rv-context-menu-section">
+                <div className="rv-context-menu-section rounded-none">
                   <div className="rv-context-menu-sublabel">
                     <LayoutGrid size={12} /> Align & Layout
                   </div>
@@ -207,7 +207,7 @@ export function CanvasContextMenu({
                   {onAutoPack && (
                     <button
                       type="button"
-                      className="rv-context-menu-item"
+                      className="rv-context-menu-item rounded-none"
                       onClick={() => {
                         onAutoPack();
                         onClose();
@@ -220,7 +220,7 @@ export function CanvasContextMenu({
                   <div className="rv-context-menu-btn-row">
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Left"
                       onClick={() => {
                         onAlign?.("left");
@@ -231,7 +231,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Center X"
                       onClick={() => {
                         onAlign?.("centerX");
@@ -242,7 +242,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Right"
                       onClick={() => {
                         onAlign?.("right");
@@ -253,7 +253,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Top"
                       onClick={() => {
                         onAlign?.("top");
@@ -264,7 +264,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Center Y"
                       onClick={() => {
                         onAlign?.("centerY");
@@ -275,7 +275,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn"
+                      className="rv-context-mini-btn rounded-none"
                       title="Align Bottom"
                       onClick={() => {
                         onAlign?.("bottom");
@@ -289,7 +289,7 @@ export function CanvasContextMenu({
                   <div className="rv-context-menu-btn-row" style={{ marginTop: 4 }}>
                     <button
                       type="button"
-                      className="rv-context-mini-btn flex-1"
+                      className="rv-context-mini-btn flex-1 rounded-none"
                       title="Distribute Horizontally (Shift+H)"
                       onClick={() => {
                         onDistribute?.("horizontal");
@@ -300,7 +300,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn flex-1"
+                      className="rv-context-mini-btn flex-1 rounded-none"
                       title="Distribute Vertically (Shift+V)"
                       onClick={() => {
                         onDistribute?.("vertical");
@@ -314,7 +314,7 @@ export function CanvasContextMenu({
                   <div className="rv-context-menu-btn-row" style={{ marginTop: 4 }}>
                     <button
                       type="button"
-                      className="rv-context-mini-btn flex-1"
+                      className="rv-context-mini-btn flex-1 rounded-none"
                       title="Match Width"
                       onClick={() => {
                         onNormalize?.("matchWidth");
@@ -325,7 +325,7 @@ export function CanvasContextMenu({
                     </button>
                     <button
                       type="button"
-                      className="rv-context-mini-btn flex-1"
+                      className="rv-context-mini-btn flex-1 rounded-none"
                       title="Match Height"
                       onClick={() => {
                         onNormalize?.("matchHeight");
@@ -340,14 +340,14 @@ export function CanvasContextMenu({
 
               {/* Transform & Crop Tools */}
               {isMediaNode && (
-                <div className="rv-context-menu-section">
+                <div className="rv-context-menu-section rounded-none">
                   <div className="rv-context-menu-sublabel">
                     <Sliders size={12} /> Transform & Crop
                   </div>
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${targetNode.crop ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${targetNode.crop ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onStartCrop?.(targetNode.id);
                       onClose();
@@ -358,7 +358,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className="rv-context-menu-item"
+                    className="rv-context-menu-item rounded-none"
                     onClick={() => {
                       onRotateClockwise?.(targetNode.id);
                       onClose();
@@ -369,7 +369,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className="rv-context-menu-item"
+                    className="rv-context-menu-item rounded-none"
                     onClick={() => {
                       onRotateCounterClockwise?.(targetNode.id);
                       onClose();
@@ -382,14 +382,14 @@ export function CanvasContextMenu({
 
               {/* Artist Inspection & Checks */}
               {isMediaNode && (
-                <div className="rv-context-menu-section">
+                <div className="rv-context-menu-section rounded-none">
                   <div className="rv-context-menu-sublabel">
                     <Sliders size={12} /> Artist Checks
                   </div>
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${targetNode.flipH ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${targetNode.flipH ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onFlipHorizontal?.(targetNode.id);
                       onClose();
@@ -400,7 +400,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${targetNode.flipV ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${targetNode.flipV ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onFlipVertical?.(targetNode.id);
                       onClose();
@@ -411,7 +411,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${targetNode.grayscale ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${targetNode.grayscale ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onToggleGrayscale?.(targetNode.id);
                       onClose();
@@ -422,7 +422,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${(targetNode.contrast || 100) > 120 ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${(targetNode.contrast || 100) > 120 ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onToggleHighContrast?.(targetNode.id);
                       onClose();
@@ -433,7 +433,7 @@ export function CanvasContextMenu({
 
                   <button
                     type="button"
-                    className={`rv-context-menu-item ${targetNode.invert ? "rv-context-item-active" : ""}`}
+                    className={`rv-context-menu-item rounded-none ${targetNode.invert ? "rv-context-item-active" : ""}`}
                     onClick={() => {
                       onToggleInvert?.(targetNode.id);
                       onClose();
@@ -445,7 +445,7 @@ export function CanvasContextMenu({
                   {hasAdjustments && (
                     <button
                       type="button"
-                      className="rv-context-menu-item"
+                      className="rv-context-menu-item rounded-none"
                       onClick={() => {
                         onResetAdjustments?.(targetNode.id);
                         onClose();
@@ -458,7 +458,7 @@ export function CanvasContextMenu({
               )}
 
               {targetNode.type === "text" && (
-                <div className="rv-context-menu-section">
+                <div className="rv-context-menu-section rounded-none">
                   <div className="rv-context-menu-sublabel">
                     <Palette size={12} /> Color Style
                   </div>
@@ -467,7 +467,7 @@ export function CanvasContextMenu({
                       <button
                         key={c.hex}
                         type="button"
-                        className="rv-context-color-dot"
+                        className="rv-context-color-dot rounded-none"
                         style={{ backgroundColor: c.hex }}
                         title={c.name}
                         onClick={() => {
@@ -482,7 +482,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item"
+                className="rv-context-menu-item rounded-none"
                 onClick={() => {
                   onBringToFront(targetNode.id);
                   onClose();
@@ -493,7 +493,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item"
+                className="rv-context-menu-item rounded-none"
                 onClick={() => {
                   onSendToBack(targetNode.id);
                   onClose();
@@ -504,7 +504,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item"
+                className="rv-context-menu-item rounded-none"
                 onClick={() => {
                   onToggleLockNode(targetNode.id);
                   onClose();
@@ -517,7 +517,7 @@ export function CanvasContextMenu({
               {onGroupSelection && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onGroupSelection();
                     onClose();
@@ -530,7 +530,7 @@ export function CanvasContextMenu({
               {onUngroupSelection && targetNode.groupId && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onUngroupSelection();
                     onClose();
@@ -544,7 +544,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item rv-context-menu-danger"
+                className="rv-context-menu-item rv-context-menu-danger rounded-none"
                 onClick={() => {
                   onDeleteNode(targetNode.id);
                   onClose();
@@ -560,7 +560,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item"
+                className="rv-context-menu-item rounded-none"
                 onClick={() => {
                   onAddTextNode(position.canvasX, position.canvasY);
                   onClose();
@@ -572,7 +572,7 @@ export function CanvasContextMenu({
               {onAutoPack && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onAutoPack();
                     onClose();
@@ -585,7 +585,7 @@ export function CanvasContextMenu({
               {onToggleEyedropper && (
                 <button
                   type="button"
-                  className="rv-context-menu-item"
+                  className="rv-context-menu-item rounded-none"
                   onClick={() => {
                     onToggleEyedropper();
                     onClose();
@@ -597,7 +597,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item"
+                className="rv-context-menu-item rounded-none"
                 onClick={() => {
                   onResetView();
                   onClose();
@@ -610,7 +610,7 @@ export function CanvasContextMenu({
 
               <button
                 type="button"
-                className="rv-context-menu-item rv-context-menu-danger"
+                className="rv-context-menu-item rv-context-menu-danger rounded-none"
                 onClick={() => {
                   onClearBoard();
                   onClose();
@@ -622,7 +622,7 @@ export function CanvasContextMenu({
               {onDeleteBoard && (
                 <button
                   type="button"
-                  className="rv-context-menu-item rv-context-menu-danger"
+                  className="rv-context-menu-item rv-context-menu-danger rounded-none"
                   onClick={() => {
                     onDeleteBoard();
                     onClose();

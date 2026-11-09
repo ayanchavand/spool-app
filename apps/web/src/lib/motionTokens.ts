@@ -29,12 +29,12 @@ export const motionPhysics = {
     mass: 1,
   } as Transition,
 
-  // Bouncy / Tactile: Favorite star pop, checkmarks, badge notifications
+  // Tactile / Pop: Favorite star pop, checkmarks, badge notifications
   bouncy: {
     type: "spring",
-    stiffness: 500,
-    damping: 20,
-    mass: 0.9,
+    stiffness: 440,
+    damping: 32,
+    mass: 0.8,
   } as Transition,
 
   // Gentle / Ambient: Background glows, imagery crossfades

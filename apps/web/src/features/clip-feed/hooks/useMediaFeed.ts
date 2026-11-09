@@ -103,6 +103,66 @@ function getItemAttributes(
   return foundAny ? merged : undefined;
 }
 
+export function extractCustomAttributesFromMetadata(
+  meta?: Record<string, any>,
+  config?: LibraryConfig | null
+): Record<string, string | string[]> {
+  if (!meta || typeof meta !== "object") return {};
+  const result: Record<string, string | string[]> = {};
+
+  // 1. If meta.attributes is an object, copy those in first
+  if (meta.attributes && typeof meta.attributes === "object") {
+    for (const [k, v] of Object.entries(meta.attributes)) {
+      if (v !== undefined && v !== null && v !== "") {
+        if (Array.isArray(v)) {
+          if (v.length > 0) result[k] = v.map(String);
+        } else {
+          result[k] = String(v);
+        }
+      }
+    }
+  }
+
+  // 2. Extract configured library fields stored directly on meta (as saved in MetadataPanel)
+  if (config?.fields) {
+    for (const field of config.fields) {
+      const val = meta[field.name];
+      if (val !== undefined && val !== null && val !== "") {
+        if (field.isMulti) {
+          const arr = Array.isArray(val) ? val : [val];
+          const cleanArr = arr.map(String).filter((s) => s.trim().length > 0);
+          if (cleanArr.length > 0) {
+            result[field.name] = cleanArr;
+          }
+        } else {
+          const str = String(val).trim();
+          if (str) {
+            result[field.name] = str;
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Fallback: Any custom keys that are not standard built-in keys
+  const reservedKeys = new Set([
+    "title", "notes", "rating", "tags", "duration", "start", "end",
+    "framerate", "width", "height", "artist", "source", "attributes", "favorite",
+    "mediapath", "thumbnailpath", "hasmainvideo", "relativepath"
+  ]);
+  for (const [k, v] of Object.entries(meta)) {
+    if (!reservedKeys.has(k.toLowerCase()) && result[k] === undefined && v !== undefined && v !== null && v !== "") {
+      if (Array.isArray(v) && v.length > 0) {
+        result[k] = v.map(String);
+      } else if (typeof v === "string" && v.trim()) {
+        result[k] = v.trim();
+      }
+    }
+  }
+
+  return result;
+}
+
 export function findAttributeValue(
   attrs: Record<string, string | string[]> | undefined,
   targetKey: string
@@ -318,8 +378,10 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       console.log('scanMedia items:', mediaRes?.items?.length ?? 'null (failed)');
       console.log('scanLibrary videos:', libraryRes?.videos?.length ?? 'null (failed)');
 
+      let activeConfig = libraryConfig;
       if (configRes?.config) {
         setLibraryConfig(configRes.config);
+        activeConfig = configRes.config;
       }
 
       // Process persistent favorites
@@ -400,10 +462,11 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
       if (libraryRes?.videos) {
         libraryRes.videos.forEach((vid, vIdx) => {
           const { folderPath: vidFolderPath } = splitFolderAndCustomTags(vid.relativePath);
+          const vidCustomAttrs = extractCustomAttributesFromMetadata(vid.metadata, activeConfig);
           const vidFolderAttrs = getItemAttributes(
             vid.relativePath,
             folderAttrMap,
-            (vid.metadata?.attributes as Record<string, string | string[]>) || undefined
+            vidCustomAttrs
           );
 
           vid.clips.forEach((clip, cIdx) => {
@@ -415,10 +478,21 @@ export function useMediaFeed({ rootPath }: UseMediaFeedOptions) {
             if (vid.metadata?.tags && Array.isArray(vid.metadata.tags)) {
               clipTags.push(...(vid.metadata.tags as string[]));
             }
+            if (clip.metadata?.tags && Array.isArray(clip.metadata.tags)) {
+              for (const t of clip.metadata.tags) {
+                if (typeof t === "string" && !clipTags.includes(t)) {
+                  clipTags.push(t);
+                }
+              }
+            }
 
             const { folderPath: clipFolderPath, customTags: clipCustomTags } = splitFolderAndCustomTags(clip.mediaPath, clipTags);
             const initialClipAspect = getInitialAspectRatio({ mediaPath: clip.mediaPath, mediaType: "clip" });
-            const clipAttrs = getItemAttributes(clip.mediaPath, folderAttrMap, vidFolderAttrs);
+
+            // Clip-level custom properties override and extend video and folder attributes
+            const clipCustomAttrs = extractCustomAttributesFromMetadata(clip.metadata, activeConfig);
+            const mergedClipDirectAttrs = { ...(vidFolderAttrs || {}), ...clipCustomAttrs };
+            const clipAttrs = getItemAttributes(clip.mediaPath, folderAttrMap, mergedClipDirectAttrs);
 
             mediaItems.push({
               id: `clip-${clip.mediaPath}`,

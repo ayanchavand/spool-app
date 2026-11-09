@@ -191,12 +191,18 @@ export function ClipTimeline({
                     e.stopPropagation();
                     onSelectClip(clip.mediaPath);
                   }}
-                  className={`relative flex-1 h-full transition-all pointer-events-auto hover:bg-[var(--accent-muted)] flex items-center justify-center cursor-pointer ${
-                    isSelected ? 'bg-[var(--accent-muted)] border-b-2 border-[var(--accent)]' : 'bg-transparent'
+                  className={`relative flex-1 h-full transition-all pointer-events-auto flex items-center justify-center cursor-pointer ${
+                    isSelected
+                      ? 'bg-[var(--accent)]/25 border-2 border-[var(--accent)] shadow-[0_0_12px_var(--accent-glow)] z-10'
+                      : 'bg-transparent hover:bg-white/10'
                   }`}
                   title={`Play Clip ${pad(idx)}`}
                 >
-                  <span className="font-mono text-[10px] text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)]">
+                  <span
+                    className={`font-mono text-[10px] ${
+                      isSelected ? 'text-[var(--accent)] font-extrabold' : 'text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)]'
+                    }`}
+                  >
                     #{pad(idx)}
                   </span>
                 </div>
@@ -210,7 +216,7 @@ export function ClipTimeline({
           className="absolute top-0 bottom-0 left-0 bg-[var(--accent)]/20 border-r-2 border-[var(--accent)] pointer-events-none transition-[width] duration-75"
           style={{ width: `${progressPercent}%` }}
         >
-          <div className="absolute right-0 top-0 bottom-0 w-1 bg-[var(--accent)] shadow-[var(--shadow-glow-sm)]" />
+          <div className="absolute right-0 top-0 bottom-0 w-1 bg-[var(--accent)]" />
         </div>
 
         {/* Hover Timecode Tooltip */}

@@ -593,7 +593,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
           </div>
           <div className="w-[1px] h-3 bg-[var(--accent-border)]" />
           {isRotating && (
-            <div className="absolute -top-7 px-2 py-0.5 rounded-md bg-black/90 border border-[var(--accent-border)] text-[var(--accent)] font-mono text-[10px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
+            <div className="absolute -top-7 px-2 py-0.5 rounded-none bg-black/95 border border-[var(--accent-border)] text-[var(--accent)] font-mono text-[10px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
               {localRotation}°
             </div>
           )}
@@ -615,20 +615,13 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
 
       {/* Node Content */}
       {node.loading || (!node.relativePath && node.type !== "text" && node.type !== "palette") ? (
-        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/90 border border-[var(--accent-border)] rounded-2xl overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
-          {/* Shimmer sweep */}
-          <motion.div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: "linear-gradient(105deg, transparent 40%, var(--accent-subtle) 50%, transparent 60%)",
-              backgroundSize: "200% 100%",
-            }}
-            animate={{ backgroundPosition: ["200% 0", "-200% 0"] }}
-            transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }}
+        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/95 border border-[var(--accent-border)] rounded-none overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
+          {/* Loading backdrop pulse */}
+          <div
+            className="absolute inset-0 bg-[var(--accent-subtle)]/30 animate-pulse"
           />
           <div className="flex flex-col items-center gap-2 z-10 p-6">
-            <div className="w-8 h-8 rounded-full border-2 border-[var(--accent-border)] border-t-[var(--accent)] animate-spin" />
+            <div className="w-8 h-8 rounded-none border-2 border-[var(--accent-border)] border-t-[var(--accent)] animate-spin" />
             <span className="text-xs font-mono font-bold text-[var(--accent)]">Downloading...</span>
             <span className="text-[10px] font-mono text-white/40">Importing from web</span>
           </div>
@@ -734,8 +727,9 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
         <div
           className="rv-canvas-text-note"
           style={{
-            borderLeft: `3px solid ${noteColor}`,
-            background: "rgba(18, 18, 24, 0.82)",
+            border: `1px solid color-mix(in srgb, ${noteColor} 30%, var(--border-default))`,
+            borderTop: `2px solid ${noteColor}`,
+            background: "color-mix(in srgb, var(--surface-1) 90%, transparent)",
             backdropFilter: "blur(12px)",
           }}
         >

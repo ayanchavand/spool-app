@@ -31,7 +31,9 @@ import {
   FileText,
   Upload,
   ChevronDown,
+  MoreHorizontal,
 } from "lucide-react";
+import { menuDropdownVariants } from "../../lib/motionTokens";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -84,6 +86,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState(false);
   const [mediaImportModalOpen, setMediaImportModalOpen] = useState(false);
+  const [showImportDropdown, setShowImportDropdown] = useState(false);
+  const [showOverflowMenu, setShowOverflowMenu] = useState(false);
 
   // ─── Filter & Navigation State ─────────────────────────────────────────────
   const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>("all");
@@ -438,25 +442,33 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     setLastSelectedIdx(null);
   }, []);
 
-  // Global Escape key listener to clear active selection
+  // Global Escape key listener to clear active selection or close menus
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "Escape" &&
-        selectedIds.size > 0 &&
-        !showMoveModal &&
-        !showMoveToProjectModal &&
-        !showDeleteFolderDialog &&
-        !showCreateFolderModal &&
-        !showRenameModal
-      ) {
-        e.preventDefault();
-        handleDeselectAll();
+      if (e.key === "Escape") {
+        if (showImportDropdown || showOverflowMenu) {
+          setShowImportDropdown(false);
+          setShowOverflowMenu(false);
+          return;
+        }
+        if (
+          selectedIds.size > 0 &&
+          !showMoveModal &&
+          !showMoveToProjectModal &&
+          !showDeleteFolderDialog &&
+          !showCreateFolderModal &&
+          !showRenameModal
+        ) {
+          e.preventDefault();
+          handleDeselectAll();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    showImportDropdown,
+    showOverflowMenu,
     selectedIds.size,
     showMoveModal,
     showMoveToProjectModal,
@@ -994,26 +1006,71 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
 
         {/* Global Toolbar Actions */}
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => setMediaImportModalOpen(true)}
-            className="flex items-center gap-1.5 text-xs font-bold"
-          >
-            <Upload size={14} />
-            <span>Import Media</span>
-          </Button>
+          {/* Import Dropdown Button */}
+          <div className="relative">
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setShowImportDropdown((prev) => !prev);
+                setShowOverflowMenu(false);
+              }}
+              className="flex items-center gap-1.5 text-xs font-bold"
+              aria-expanded={showImportDropdown}
+              aria-haspopup="true"
+            >
+              <Upload size={14} />
+              <span>Import</span>
+              <ChevronDown
+                size={12}
+                className={`transition-transform duration-150 ${showImportDropdown ? "rotate-180" : ""}`}
+              />
+            </Button>
 
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setPinterestModalOpen(true)}
-            className="flex items-center gap-1.5 text-xs bg-[var(--surface-2)] hover:bg-[var(--surface-3)]"
-          >
-            <span style={{ color: "#E60023", fontWeight: 800, fontSize: "12px" }}>P</span>
-            <span>Import Pinterest</span>
-          </Button>
+            <AnimatePresence>
+              {showImportDropdown && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowImportDropdown(false)}
+                  />
+                  <motion.div
+                    variants={menuDropdownVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    className="absolute right-0 top-full mt-1.5 w-48 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-50 font-sans text-xs space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportDropdown(false);
+                        setMediaImportModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                    >
+                      <Upload size={13} className="text-[var(--accent)] shrink-0" />
+                      <span>Import Media</span>
+                    </button>
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportDropdown(false);
+                        setPinterestModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                    >
+                      <span className="w-3.5 text-center font-extrabold text-[#E60023] text-xs shrink-0">P</span>
+                      <span>Import Pinterest</span>
+                    </button>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* New Folder Button */}
           <Button
             size="sm"
             variant="secondary"
@@ -1024,25 +1081,68 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
             <span>New Folder</span>
           </Button>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Remove empty folders and clean up unused tags"
-            onClick={handleCleanOrphans}
-            className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-          >
-            <Brush size={13} />
-            <span>Clean Folders</span>
-          </Button>
+          {/* More Actions Overflow Menu ("⋯") */}
+          <div className="relative">
+            <button
+              type="button"
+              title="More actions"
+              onClick={() => {
+                setShowOverflowMenu((prev) => !prev);
+                setShowImportDropdown(false);
+              }}
+              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center justify-center"
+              aria-expanded={showOverflowMenu}
+              aria-haspopup="true"
+            >
+              {isRefreshing ? (
+                <RefreshCw size={13} className="animate-spin text-[var(--accent)]" />
+              ) : (
+                <MoreHorizontal size={13} />
+              )}
+            </button>
 
-          <button
-            type="button"
-            title="Refresh from disk"
-            onClick={() => loadData(true)}
-            className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            <RefreshCw size={13} className={isRefreshing ? "animate-spin" : ""} />
-          </button>
+            <AnimatePresence>
+              {showOverflowMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowOverflowMenu(false)}
+                  />
+                  <motion.div
+                    variants={menuDropdownVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    className="absolute right-0 top-full mt-1.5 w-44 rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xl p-1 z-50 font-sans text-xs space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOverflowMenu(false);
+                        loadData(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                    >
+                      <RefreshCw size={13} className={`text-[var(--text-secondary)] shrink-0 ${isRefreshing ? "animate-spin text-[var(--accent)]" : ""}`} />
+                      <span>Refresh</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOverflowMenu(false);
+                        handleCleanOrphans();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                    >
+                      <Brush size={13} className="text-[var(--text-secondary)] shrink-0" />
+                      <span>Clean Folders</span>
+                    </button>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </div>
 

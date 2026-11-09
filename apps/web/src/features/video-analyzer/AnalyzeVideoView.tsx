@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft,
   Maximize2,
@@ -10,14 +11,21 @@ import {
   X,
   AlertCircle,
   Tv,
+  MoreHorizontal,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  Pencil,
 } from "lucide-react";
 import { apiUrl, captureFrame, fetchVideoAnnotations, saveVideoAnnotations } from "../../lib/api";
+import { useSendLoopToBlender } from "../../hooks/useSendLoopToBlender";
 import { useToast } from "../../components/ui/ToastProvider";
 import { HudTooltip } from "../../components/ui/HudTooltip";
 import { VideoDrawingCanvas, type VideoDrawingCanvasRef } from "./VideoDrawingCanvas";
 import { AnalysisTimeline } from "./AnalysisTimeline";
-import { AnalyzerDrawingToolbar } from "./AnalyzerDrawingToolbar";
+import { DrawingToolbar } from "../../components/drawing/DrawingToolbar";
 import { KeyframesDrawer } from "./KeyframesDrawer";
+import { generateLoopAnnotationOverlays } from "./renderAnnotatedOverlays";
 import {
   COMMON_FPS_PRESETS,
   type VideoDrawingStroke,
@@ -32,6 +40,7 @@ interface AnalyzeVideoViewProps {
   rootPath: string;
   mediaPath: string;
   initialTime?: number;
+  initialFps?: number;
   backView?: string;
   onBack: () => void;
 }
@@ -40,21 +49,38 @@ export function AnalyzeVideoView({
   rootPath,
   mediaPath,
   initialTime = 0,
+  initialFps,
   backView: _backView,
   onBack,
 }: AnalyzeVideoViewProps) {
   const { showToast } = useToast();
+  const video1Ref = useRef<HTMLVideoElement | null>(null);
+  const video2Ref = useRef<HTMLVideoElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [activeSlot, setActiveSlot] = useState<1 | 2>(1);
+  const activeSlotRef = useRef<1 | 2>(1);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const drawingCanvasRef = useRef<VideoDrawingCanvasRef | null>(null);
+  const topOverflowMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const getActiveVid = useCallback(() => {
+    return activeSlotRef.current === 1 ? video1Ref.current : video2Ref.current;
+  }, []);
+
+  const getStandbyVid = useCallback(() => {
+    return activeSlotRef.current === 1 ? video2Ref.current : video1Ref.current;
+  }, []);
+
+  // Keep videoRef in sync with whichever slot is active
+  videoRef.current = getActiveVid();
 
   // ── Video State ──
   const [currentTime, setCurrentTime] = useState(initialTime);
   const [duration, setDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playRate, setPlayRate] = useState(1);
-  const [fps, setFps] = useState<number>(24);
+  const [fps, setFps] = useState<number>(initialFps && initialFps > 0 ? initialFps : 24);
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number }>({
     width: 1920,
     height: 1080,
@@ -68,9 +94,18 @@ export function AnalyzeVideoView({
   const [videoError, setVideoError] = useState<string | null>(null);
   const [showShortcutModal, setShowShortcutModal] = useState(false);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
+  const [showTopOverflowMenu, setShowTopOverflowMenu] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [isMuted, setIsMuted] = useState(true);
+
+  // High-performance loop & frame presentation synchronization refs
+  const isPlayingRef = useRef(false);
+  const loopRegionRef = useRef<LoopRegion>({ enabled: false, startTime: null, endTime: null });
+  const fpsRef = useRef(24);
 
   // ── Drawing & Onion Skinning State ──
-  const [isDrawMode, setIsDrawMode] = useState(true);
+  // Starts collapsed/hidden unless activated by pressing D or clicking Draw button
+  const [isDrawMode, setIsDrawMode] = useState(false);
   const [tool, setTool] = useState<VideoDrawingTool>("pen");
   const [drawColor, setDrawColor] = useState<string>("#ef4444");
   const [strokeSize, setStrokeSize] = useState<number>(4);
@@ -103,6 +138,14 @@ export function AnalyzeVideoView({
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [isKeyframesDrawerOpen, setIsKeyframesDrawerOpen] = useState(false);
 
+  // ── Blender Loop Send Bridge ──
+  const { sendLoopClip, isSendingLoop } = useSendLoopToBlender();
+
+  // Keep refs synchronized for the zero-latency frame callback loop
+  isPlayingRef.current = isPlaying;
+  loopRegionRef.current = loopRegion;
+  fpsRef.current = fps;
+
   const currentFrameIndex = useMemo(() => {
     return Math.floor(currentTime * fps);
   }, [currentTime, fps]);
@@ -120,20 +163,75 @@ export function AnalyzeVideoView({
     return apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(mediaPath)}`);
   }, [rootPath, mediaPath]);
 
+  // Keep DOM properties strictly synced across both dual-video elements
+  useEffect(() => {
+    if (video1Ref.current) video1Ref.current.muted = isMuted;
+    if (video2Ref.current) video2Ref.current.muted = isMuted;
+  }, [isMuted]);
+
+  useEffect(() => {
+    if (video1Ref.current) video1Ref.current.playbackRate = playRate;
+    if (video2Ref.current) video2Ref.current.playbackRate = playRate;
+  }, [playRate]);
+
+  // Pre-prime standby video element at loop start whenever loop region changes
+  useEffect(() => {
+    if (loopRegion.enabled && loopRegion.startTime !== null) {
+      const start = Math.min(loopRegion.startTime, loopRegion.endTime ?? loopRegion.startTime);
+      const standby = getStandbyVid();
+      if (standby) {
+        standby.currentTime = start;
+      }
+    }
+  }, [loopRegion, getStandbyVid]);
+
   const videoDisplayTitle = useMemo(() => {
     return mediaPath.split("/").pop() || mediaPath;
   }, [mediaPath]);
 
-  // ── Load saved annotations on mount ──
+  // Close top overflow menu on outside click or Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (topOverflowMenuRef.current && !topOverflowMenuRef.current.contains(e.target as Node)) {
+        setShowTopOverflowMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowTopOverflowMenu(false);
+    };
+
+    if (showTopOverflowMenu) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showTopOverflowMenu]);
+
+  // ── Load saved annotations and native video framerate on mount ──
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
       setIsLoadingAnnotations(true);
       try {
-        const data = await fetchVideoAnnotations(rootPath, mediaPath);
-        if (isMounted && data) {
+        const [annotResult, detailResult] = await Promise.allSettled([
+          fetchVideoAnnotations(rootPath, mediaPath),
+          fetch("/api/videos/detail", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rootPath, videoRelativePath: mediaPath }),
+          }).then((r) => (r.ok ? r.json() : null)),
+        ]);
+
+        if (!isMounted) return;
+
+        let detectedFps: number | null = null;
+        if (annotResult.status === "fulfilled" && annotResult.value) {
+          const data = annotResult.value;
           if (data.framerate && data.framerate > 0) {
-            setFps(data.framerate);
+            detectedFps = data.framerate;
           }
           if (data.frames) {
             setAllFramesMap(data.frames);
@@ -141,6 +239,20 @@ export function AnalyzeVideoView({
           if (data.updatedAt) {
             setLastSavedTime(data.updatedAt);
           }
+        }
+
+        // If no custom framerate in annotations, check the video's probed native framerate from database
+        if (!detectedFps && detailResult.status === "fulfilled" && detailResult.value?.video?.framerate) {
+          const parsed = parseFloat(detailResult.value.video.framerate);
+          if (!isNaN(parsed) && parsed > 0) {
+            detectedFps = parsed;
+          }
+        }
+
+        if (detectedFps && detectedFps > 0) {
+          setFps(detectedFps);
+        } else if (initialFps && initialFps > 0) {
+          setFps(initialFps);
         }
       } catch {
         // First time opening file with no annotations is expected
@@ -152,7 +264,7 @@ export function AnalyzeVideoView({
     return () => {
       isMounted = false;
     };
-  }, [rootPath, mediaPath]);
+  }, [rootPath, mediaPath, initialFps]);
 
   // ── Manual & Auto Save ──
   const handleManualSave = useCallback(
@@ -213,26 +325,124 @@ export function AnalyzeVideoView({
     return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
-  // ── Sync Video Time & Loop Handling ──
-  const handleTimeUpdate = () => {
-    if (!videoRef.current) return;
-    const t = videoRef.current.currentTime;
-    setCurrentTime(t);
+  // ── High-Performance Dual-Video Zero-Latency Loop Engine ──
+  useEffect(() => {
+    const v1 = video1Ref.current;
+    const v2 = video2Ref.current;
+    if (!v1) return;
 
-    // Loop region constraint with safe min/max handling
-    if (loopRegion.enabled && loopRegion.startTime !== null && loopRegion.endTime !== null) {
-      const start = Math.min(loopRegion.startTime, loopRegion.endTime);
-      const end = Math.max(loopRegion.startTime, loopRegion.endTime);
-      if (t >= end || t < start) {
-        videoRef.current.currentTime = start;
-        setCurrentTime(start);
+    let rVFCId1: number | null = null;
+    let rVFCId2: number | null = null;
+    let rAFId: number | null = null;
+    let isActive = true;
+
+    const checkLoopAndSyncTime = (mediaTime: number, fromSlot: 1 | 2) => {
+      // Only process presentation callbacks from the currently active video element
+      if (activeSlotRef.current !== fromSlot) return;
+
+      const activeVid = fromSlot === 1 ? v1 : v2;
+      const standbyVid = fromSlot === 1 ? v2 : v1;
+      const region = loopRegionRef.current;
+      const currentFps = fpsRef.current || 24;
+      const playbackRate = activeVid?.playbackRate || 1;
+      const frameDuration = 1 / currentFps;
+
+      if (region.enabled && region.startTime !== null && region.endTime !== null && isPlayingRef.current) {
+        const start = Math.min(region.startTime, region.endTime);
+        const end = Math.max(region.startTime, region.endTime);
+
+        if (end > start + 0.02) {
+          // Half-frame threshold triggers seamless flip before compositor draws past boundary
+          const endThreshold = end - frameDuration * 0.45 * Math.abs(playbackRate);
+
+          if (mediaTime >= endThreshold) {
+            if (standbyVid && activeVid) {
+              // 1. Prime and play the standby video (which was already seeked & decoded to start!)
+              standbyVid.currentTime = start;
+              standbyVid.playbackRate = playbackRate;
+              standbyVid.muted = isMuted;
+              standbyVid.play().catch(() => {});
+
+              // 2. Flip active slot instantly
+              const nextSlot = fromSlot === 1 ? 2 : 1;
+              activeSlotRef.current = nextSlot;
+              setActiveSlot(nextSlot);
+              videoRef.current = standbyVid;
+              setCurrentTime(start);
+
+              // 3. Retire old active video: pause and pre-seek to start in background for next iteration
+              activeVid.pause();
+              activeVid.currentTime = start;
+              return;
+            } else if (activeVid) {
+              // Single-video fallback
+              activeVid.currentTime = start;
+              setCurrentTime(start);
+              if (isPlayingRef.current) {
+                activeVid.play().catch(() => {});
+              }
+              return;
+            }
+          }
+        }
       }
+
+      setCurrentTime(mediaTime);
+    };
+
+    if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+      const onFrame1 = (_now: DOMHighResTimeStamp, metadata: { mediaTime: number }) => {
+        if (!isActive) return;
+        checkLoopAndSyncTime(metadata.mediaTime, 1);
+        rVFCId1 = (v1 as any).requestVideoFrameCallback(onFrame1);
+      };
+      rVFCId1 = (v1 as any).requestVideoFrameCallback(onFrame1);
+
+      if (v2) {
+        const onFrame2 = (_now: DOMHighResTimeStamp, metadata: { mediaTime: number }) => {
+          if (!isActive) return;
+          checkLoopAndSyncTime(metadata.mediaTime, 2);
+          rVFCId2 = (v2 as any).requestVideoFrameCallback(onFrame2);
+        };
+        rVFCId2 = (v2 as any).requestVideoFrameCallback(onFrame2);
+      }
+    } else {
+      const onRaf = () => {
+        if (!isActive) return;
+        const curSlot = activeSlotRef.current;
+        const active = curSlot === 1 ? v1 : v2;
+        if (active && !active.paused) {
+          checkLoopAndSyncTime(active.currentTime, curSlot);
+        }
+        rAFId = requestAnimationFrame(onRaf);
+      };
+      rAFId = requestAnimationFrame(onRaf);
+    }
+
+    return () => {
+      isActive = false;
+      if (rVFCId1 !== null && "cancelVideoFrameCallback" in HTMLVideoElement.prototype) {
+        (v1 as any).cancelVideoFrameCallback(rVFCId1);
+      }
+      if (v2 && rVFCId2 !== null && "cancelVideoFrameCallback" in HTMLVideoElement.prototype) {
+        (v2 as any).cancelVideoFrameCallback(rVFCId2);
+      }
+      if (rAFId !== null) {
+        cancelAnimationFrame(rAFId);
+      }
+    };
+  }, [mediaUrl, isMuted]);
+
+  // Auxiliary sync for scrubbing or state changes
+  const handleTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (e.currentTarget === getActiveVid()) {
+      setCurrentTime(e.currentTarget.currentTime);
     }
   };
 
   const handleLoadedMetadata = () => {
-    if (!videoRef.current) return;
-    const vid = videoRef.current;
+    const vid = video1Ref.current;
+    if (!vid) return;
     setDuration(vid.duration || 0);
     setVideoDimensions({
       width: vid.videoWidth || 1920,
@@ -242,6 +452,9 @@ export function AnalyzeVideoView({
     if (initialTime > 0 && initialTime < vid.duration) {
       vid.currentTime = initialTime;
       setCurrentTime(initialTime);
+      if (video2Ref.current) {
+        video2Ref.current.currentTime = initialTime;
+      }
     }
   };
 
@@ -288,29 +501,84 @@ export function AnalyzeVideoView({
 
   // ── Navigation & Stepping ──
   const seekToTime = (t: number) => {
-    if (!videoRef.current) return;
+    const active = getActiveVid();
+    if (!active) return;
     const clamped = Math.max(0, Math.min(duration || 0, t));
-    videoRef.current.currentTime = clamped;
+    active.currentTime = clamped;
     setCurrentTime(clamped);
+
+    // If loop is active, keep standby video ready at loop start
+    const standby = getStandbyVid();
+    if (standby && loopRegion.enabled && loopRegion.startTime !== null) {
+      const start = Math.min(loopRegion.startTime, loopRegion.endTime ?? loopRegion.startTime);
+      standby.currentTime = start;
+    }
   };
 
   const stepFrame = (delta: number) => {
-    if (!videoRef.current) return;
-    if (!videoRef.current.paused) {
-      videoRef.current.pause();
+    const active = getActiveVid();
+    if (!active) return;
+    if (!active.paused) {
+      active.pause();
+      const standby = getStandbyVid();
+      if (standby) standby.pause();
       setIsPlaying(false);
     }
     const frameDelta = (1 / fps) * delta;
-    seekToTime(videoRef.current.currentTime + frameDelta);
+    seekToTime(active.currentTime + frameDelta);
   };
 
   const togglePlay = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play().catch(() => {});
+    const active = getActiveVid();
+    if (!active) return;
+    if (active.paused) {
+      if (loopRegion.enabled && loopRegion.startTime !== null && loopRegion.endTime !== null) {
+        const start = Math.min(loopRegion.startTime, loopRegion.endTime);
+        const end = Math.max(loopRegion.startTime, loopRegion.endTime);
+        if (currentTime < start || currentTime >= end) {
+          active.currentTime = start;
+          setCurrentTime(start);
+        }
+        const standby = getStandbyVid();
+        if (standby) {
+          standby.currentTime = start;
+          standby.pause();
+        }
+      }
+      active.play().catch(() => {});
       setIsPlaying(true);
     } else {
-      videoRef.current.pause();
+      active.pause();
+      const standby = getStandbyVid();
+      if (standby) standby.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const handleEnded = () => {
+    if (loopRegion.enabled && loopRegion.startTime !== null) {
+      const start = Math.min(loopRegion.startTime, loopRegion.endTime ?? loopRegion.startTime);
+      const standby = getStandbyVid();
+      const active = getActiveVid();
+      if (standby && active && isPlayingRef.current) {
+        standby.currentTime = start;
+        standby.playbackRate = playRate;
+        standby.muted = isMuted;
+        standby.play().catch(() => {});
+        const nextSlot = activeSlotRef.current === 1 ? 2 : 1;
+        activeSlotRef.current = nextSlot;
+        setActiveSlot(nextSlot);
+        videoRef.current = standby;
+        setCurrentTime(start);
+        active.pause();
+        active.currentTime = start;
+      } else {
+        seekToTime(start);
+        if (active && isPlayingRef.current) {
+          active.play().catch(() => {});
+        }
+      }
+    } else {
       setIsPlaying(false);
     }
   };
@@ -395,11 +663,16 @@ export function AnalyzeVideoView({
 
   // ── Loop Region Handlers ──
   const handleSetLoopIn = () => {
+    const safeFps = fps && fps > 0 ? fps : 24;
+    const startFrame = Math.floor(currentTime * safeFps);
+    const inTime = Math.max(0, startFrame / safeFps);
+
     setLoopRegion((prev) => {
-      const nextEnd = prev.endTime !== null ? Math.max(currentTime + 0.1, prev.endTime) : duration;
+      const minEnd = inTime + 1 / safeFps;
+      const nextEnd = prev.endTime !== null ? Math.max(minEnd, prev.endTime) : duration;
       return {
         ...prev,
-        startTime: currentTime,
+        startTime: inTime,
         endTime: nextEnd,
         enabled: true,
       };
@@ -407,45 +680,85 @@ export function AnalyzeVideoView({
     showToast({
       type: "info",
       title: "In Point Set",
-      message: `Loop start: ${currentTime.toFixed(2)}s (Frame ${currentFrameIndex})`,
+      message: `Loop start: ${inTime.toFixed(2)}s (Frame ${startFrame})`,
     });
   };
 
   const handleSetLoopOut = () => {
+    const safeFps = fps && fps > 0 ? fps : 24;
+    // Inclusive end: includes the current frame being viewed through its end boundary
+    const endFrame = currentFrameIndex + 1;
+    const outTime = Math.min(duration, endFrame / safeFps);
+
     setLoopRegion((prev) => {
-      const nextStart = prev.startTime !== null ? Math.min(currentTime - 0.1, prev.startTime) : 0;
+      const maxStart = Math.max(0, outTime - 1 / safeFps);
+      const nextStart = prev.startTime !== null ? Math.min(maxStart, prev.startTime) : 0;
       return {
         ...prev,
         startTime: nextStart,
-        endTime: currentTime,
+        endTime: outTime,
         enabled: true,
       };
     });
     showToast({
       type: "info",
       title: "Out Point Set",
-      message: `Loop end: ${currentTime.toFixed(2)}s (Frame ${currentFrameIndex})`,
+      message: `Loop end: ${outTime.toFixed(2)}s (Frame ${currentFrameIndex} inclusive)`,
     });
   };
 
   const handleSetLoopRange = (start: number, end: number) => {
+    const safeFps = fps && fps > 0 ? fps : 24;
+    const startFrame = Math.floor(Math.min(start, end) * safeFps);
+    const endFrame = Math.max(startFrame + 1, Math.round(Math.max(start, end) * safeFps));
     setLoopRegion({
       enabled: true,
-      startTime: Math.min(start, end),
-      endTime: Math.max(start, end),
+      startTime: Math.max(0, startFrame / safeFps),
+      endTime: Math.min(duration, endFrame / safeFps),
     });
   };
 
   const handleToggleLoop = () => {
     if (loopRegion.startTime === null || loopRegion.endTime === null) {
-      setLoopRegion({
-        enabled: true,
-        startTime: 0,
-        endTime: duration,
-      });
-      showToast({ type: "info", title: "Loop Active", message: "Looping entire video duration." });
+      // Create a focused movement loop centered around current playhead for motion analysis
+      if (duration > 0) {
+        const span = Math.min(2.0, duration);
+        const half = span / 2;
+        let start = Math.max(0, currentTime - half);
+        let end = Math.min(duration, currentTime + half);
+        if (end - start < span) {
+          if (start === 0) end = Math.min(duration, span);
+          else if (end === duration) start = Math.max(0, duration - span);
+        }
+        setLoopRegion({
+          enabled: true,
+          startTime: start,
+          endTime: end,
+        });
+        showToast({
+          type: "info",
+          title: "Movement Loop Active",
+          message: `Looping ${start.toFixed(2)}s → ${end.toFixed(2)}s (${(end - start).toFixed(2)}s)`,
+        });
+      } else {
+        setLoopRegion({
+          enabled: true,
+          startTime: 0,
+          endTime: duration,
+        });
+      }
     } else {
-      setLoopRegion((prev) => ({ ...prev, enabled: !prev.enabled }));
+      setLoopRegion((prev) => {
+        const nextEnabled = !prev.enabled;
+        if (nextEnabled && prev.startTime !== null && prev.endTime !== null) {
+          const s = Math.min(prev.startTime, prev.endTime);
+          const e = Math.max(prev.startTime, prev.endTime);
+          if (currentTime < s || currentTime >= e) {
+            seekToTime(s);
+          }
+        }
+        return { ...prev, enabled: nextEnabled };
+      });
     }
   };
 
@@ -494,6 +807,53 @@ export function AnalyzeVideoView({
       message: `Downloaded frame ${currentFrameIndex} with drawing overlay.`,
     });
   };
+
+  const handleSendLoopToBlender = useCallback(
+    async (options?: { includeAnnotations: boolean; holdKeyframes: boolean }) => {
+      if (!loopRegion.enabled || loopRegion.startTime === null || loopRegion.endTime === null) return;
+      const safeFps = fps && fps > 0 ? fps : 24;
+      const rawStart = Math.min(loopRegion.startTime, loopRegion.endTime);
+      const rawEnd = Math.max(loopRegion.startTime, loopRegion.endTime);
+      const startFrame = Math.floor(rawStart * safeFps);
+      const endFrame = Math.max(startFrame + 1, Math.round(rawEnd * safeFps));
+      const start = Math.max(0, startFrame / safeFps);
+      const end = Math.min(duration > 0 ? duration : rawEnd, endFrame / safeFps);
+      if (end <= start) return;
+
+      let overlays: Record<number, string> | undefined = undefined;
+      let shouldIncludeAnnotations = options?.includeAnnotations ?? false;
+
+      if (shouldIncludeAnnotations) {
+        const vid = videoRef.current;
+        const vWidth = vid?.videoWidth || 1920;
+        const vHeight = vid?.videoHeight || 1080;
+        const res = generateLoopAnnotationOverlays(
+          allFramesMap,
+          startFrame,
+          endFrame,
+          vWidth,
+          vHeight
+        );
+        if (res.annotatedCount > 0) {
+          overlays = res.overlays;
+        } else {
+          shouldIncludeAnnotations = false;
+        }
+      }
+
+      await sendLoopClip({
+        rootPath,
+        mediaPath,
+        startTime: start,
+        endTime: end,
+        fps: safeFps,
+        includeAnnotations: shouldIncludeAnnotations,
+        holdKeyframes: options?.holdKeyframes ?? true,
+        overlays,
+      });
+    },
+    [loopRegion, fps, duration, allFramesMap, rootPath, mediaPath, sendLoopClip]
+  );
 
   // ── Fullscreen Toggle ──
   const handleToggleFullscreen = () => {
@@ -619,8 +979,11 @@ export function AnalyzeVideoView({
         }
         if (keyLower === "k") {
           e.preventDefault();
-          if (videoRef.current) {
-            videoRef.current.pause();
+          const active = getActiveVid();
+          if (active) {
+            active.pause();
+            const standby = getStandbyVid();
+            if (standby) standby.pause();
             setIsPlaying(false);
             setPlayRate(1);
           }
@@ -648,6 +1011,11 @@ export function AnalyzeVideoView({
         if (keyLower === "r") {
           e.preventDefault();
           handleToggleLoop();
+          return;
+        }
+        if (keyLower === "m") {
+          e.preventDefault();
+          setIsMuted((prev) => !prev);
           return;
         }
         if (keyLower === "d") {
@@ -692,113 +1060,83 @@ export function AnalyzeVideoView({
     handleManualSave,
   ]);
 
+  const activeFpsPreset = COMMON_FPS_PRESETS.find((p) => p.value === fps);
+
   return (
     <div
       ref={containerRef}
-      className={`flex flex-col gap-2 h-full w-full select-none p-1.5 sm:p-2.5 transition-all duration-300 ${
+      className={`flex flex-col gap-2 h-full w-full select-none p-1.5 sm:p-2 transition-all duration-300 ${
         isTheaterMode ? "max-w-[100vw]" : "max-w-[1920px] mx-auto"
       }`}
     >
-      {/* ── 1. Top Header Bar ── */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-[rgba(18,18,24,0.94)] border border-[rgba(255,255,255,0.12)] shadow-xl backdrop-blur-2xl">
+      {/* ── 1. Top Header Bar: ← Back main.mp4 on the left, 12 fps • Saved ⛶ ⋯ on the right ── */}
+      <div className="shrink-0 relative z-40 flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-[rgba(18,18,24,0.94)] border border-[rgba(255,255,255,0.12)] shadow-xl backdrop-blur-2xl text-xs">
         {/* Left: Back button & Title */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-[var(--text-secondary)] hover:text-white hover:bg-white/10 hover:border-white/20 transition cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-xs font-medium text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back</span>
           </button>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <Film className="h-4 w-4 text-[var(--accent)] shrink-0" />
-            <h1 className="text-sm sm:text-base font-bold text-white truncate">
+          <div className="flex items-center gap-1.5 min-w-0 font-sans">
+            <Film className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+            <h1 className="text-xs sm:text-sm font-semibold text-white truncate max-w-[280px] sm:max-w-md" title={videoDisplayTitle}>
               {videoDisplayTitle}
             </h1>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[10px] font-mono text-[var(--accent)] font-semibold shrink-0">
-              Animation Studio
-            </span>
           </div>
         </div>
 
-        {/* Right: FPS selector, Status Pill, Shortcut Help, Fullscreen */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* FPS preset dropdown */}
-          <div className="flex items-center gap-1 bg-black/40 border border-white/10 rounded-xl px-2.5 py-1">
-            <span className="text-[11px] font-mono text-white/50">FPS:</span>
-            <select
-              value={fps}
-              onChange={(e) => setFps(parseFloat(e.target.value))}
-              aria-label="Frame Rate"
-              className="bg-transparent text-xs font-mono text-white font-bold focus:outline-none cursor-pointer"
-            >
-              {COMMON_FPS_PRESETS.map((p) => (
-                <option key={p.value} value={p.value} className="bg-[#121218] text-white">
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Right: 12 fps • Saved ⛶ ⋯ */}
+        <div className="flex items-center gap-2.5 shrink-0 font-mono text-xs">
+          {/* FPS selector */}
+          <HudTooltip label={activeFpsPreset?.label || `${fps} fps`} side="bottom">
+            <div className="flex items-center bg-black/40 border border-white/10 rounded-lg px-2 py-0.5">
+              <select
+                value={fps}
+                onChange={(e) => setFps(parseFloat(e.target.value))}
+                aria-label="Frame Rate"
+                className="bg-transparent text-[11px] font-mono text-white/90 font-medium focus:outline-none cursor-pointer"
+              >
+                {!COMMON_FPS_PRESETS.some((p) => Math.abs(p.value - fps) < 0.05) && (
+                  <option value={fps} className="bg-[#121218] text-white">
+                    {Number.isInteger(fps) ? fps : fps.toFixed(2)} fps (Native)
+                  </option>
+                )}
+                {COMMON_FPS_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value} className="bg-[#121218] text-white">
+                    {p.value} fps
+                  </option>
+                ))}
+              </select>
+            </div>
+          </HudTooltip>
 
-          {/* Save Status & Button */}
-          <button
-            type="button"
-            onClick={() => handleManualSave()}
-            disabled={isSaving}
-            title="Save annotations (Ctrl+S)"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              isDirty
-                ? "bg-amber-500/20 border border-amber-500/50 text-amber-300 hover:bg-amber-500/30"
-                : "bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
-            }`}
-          >
+          {/* Save Status indicator */}
+          <div className="flex items-center text-[11px]">
             {isSaving ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span className="flex items-center gap-1 text-white/50">
+                <Loader2 className="h-3 w-3 animate-spin" />
                 <span>Saving…</span>
-              </>
+              </span>
             ) : isDirty ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+              <button
+                type="button"
+                onClick={() => handleManualSave()}
+                className="flex items-center gap-1.5 text-amber-300 hover:text-amber-200 cursor-pointer font-sans"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
                 <span>Save</span>
-              </>
+              </button>
             ) : (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Saved</span>
-              </>
+              <span className="text-white/40 flex items-center gap-1 font-sans">
+                • Saved
+              </span>
             )}
-          </button>
-
-          {/* Theater Mode Button */}
-          <HudTooltip label={isTheaterMode ? "Standard View (T)" : "Theater Mode (T)"} side="bottom">
-            <button
-              type="button"
-              onClick={() => setIsTheaterMode((prev) => !prev)}
-              aria-label="Toggle Theater Mode"
-              className={`flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${
-                isTheaterMode
-                  ? "bg-[var(--accent)] text-black border-[var(--accent)] font-bold shadow-lg shadow-[var(--accent)]/20"
-                  : "bg-white/5 border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
-              }`}
-            >
-              <Tv className="h-3.5 w-3.5" />
-            </button>
-          </HudTooltip>
-
-          {/* Keyboard Shortcuts Button */}
-          <HudTooltip label="Keyboard Shortcuts (?)" side="bottom">
-            <button
-              type="button"
-              onClick={() => setShowShortcutModal(true)}
-              aria-label="Keyboard Shortcuts"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
-            >
-              <Keyboard className="h-3.5 w-3.5" />
-            </button>
-          </HudTooltip>
+          </div>
 
           {/* Fullscreen Button */}
           <HudTooltip label={isFullscreen ? "Exit Fullscreen (F)" : "Fullscreen (F)"} side="bottom">
@@ -806,18 +1144,84 @@ export function AnalyzeVideoView({
               type="button"
               onClick={handleToggleFullscreen}
               aria-label="Toggle Fullscreen"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/5 border border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
           </HudTooltip>
+
+          {/* ⋯ Top Overflow Menu */}
+          <div className="relative" ref={topOverflowMenuRef}>
+            <button
+              type="button"
+              title="More options"
+              onClick={() => setShowTopOverflowMenu((prev) => !prev)}
+              aria-label="More options"
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border transition cursor-pointer ${
+                showTopOverflowMenu
+                  ? "bg-white/15 border-white/30 text-white"
+                  : "bg-white/5 border-white/10 text-[var(--text-secondary)] hover:text-white hover:bg-white/10"
+              }`}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+
+            {showTopOverflowMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowTopOverflowMenu(false)}
+                />
+                <div className="absolute top-9 right-0 w-48 rounded-xl bg-[rgba(18,18,24,0.98)] border border-white/20 p-1.5 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-0.5 text-xs font-sans">
+                  {/* Theater Mode */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsTheaterMode((prev) => !prev);
+                      setShowTopOverflowMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  >
+                    <Tv className="h-3.5 w-3.5" />
+                    <span>{isTheaterMode ? "Standard View" : "Theater Mode"}</span>
+                  </button>
+
+                  {/* Keyboard Shortcuts */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowShortcutModal(true);
+                      setShowTopOverflowMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  >
+                    <Keyboard className="h-3.5 w-3.5" />
+                    <span>Keyboard Shortcuts (?)</span>
+                  </button>
+
+                  {/* Save Annotations */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleManualSave();
+                      setShowTopOverflowMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Save Annotations</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
       {/* ── 2. Viewport & Aspect-Ratio-Locked Overlay Canvas ── */}
       <div
         ref={viewportRef}
-        className="relative flex-1 min-h-[360px] w-full flex items-center justify-center rounded-2xl bg-black overflow-hidden border border-white/10 shadow-2xl transition-all duration-300"
+        className="relative z-10 flex-1 min-h-[320px] w-full flex items-center justify-center rounded-2xl bg-black overflow-hidden border border-white/10 shadow-2xl transition-all duration-300"
       >
         {/* Shutter flash animation */}
         <div
@@ -844,17 +1248,34 @@ export function AnalyzeVideoView({
               maxHeight: "100%",
             }}
           >
-            {/* Video Player */}
+            {/* Dual Video Elements: Seamless Ping-Pong Looping */}
             <video
-              ref={videoRef}
+              ref={video1Ref}
               src={mediaUrl}
               crossOrigin="anonymous"
+              preload="auto"
+              muted={isMuted}
+              playsInline
               onTimeUpdate={handleTimeUpdate}
               onLoadedMetadata={handleLoadedMetadata}
-              onEnded={() => setIsPlaying(false)}
+              onEnded={handleEnded}
               onError={() => setVideoError("Failed to load or decode video format.")}
-              className="w-full h-full block"
+              className={`w-full h-full block absolute inset-0 ${
+                activeSlot === 1 ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
+              }`}
+            />
+            <video
+              ref={video2Ref}
+              src={mediaUrl}
+              crossOrigin="anonymous"
+              preload="auto"
+              muted={isMuted}
               playsInline
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={handleEnded}
+              className={`w-full h-full block absolute inset-0 ${
+                activeSlot === 2 ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
+              }`}
             />
 
             {/* High Performance Vector Drawing & Onion Skinning Canvas Overlay */}
@@ -880,32 +1301,75 @@ export function AnalyzeVideoView({
           </div>
         )}
 
-        {/* Floating Drawing Toolbar (Pinned at bottom center of viewport) */}
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40">
-          <AnalyzerDrawingToolbar
-            tool={tool}
-            onSelectTool={setTool}
-            color={drawColor}
-            onSelectColor={setDrawColor}
-            size={strokeSize}
-            onSelectSize={setStrokeSize}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onUndo={() => drawingCanvasRef.current?.undo()}
-            onRedo={() => drawingCanvasRef.current?.redo()}
-            onClear={() => drawingCanvasRef.current?.clear()}
-            isVisible={isSketchVisible}
-            onToggleVisibility={() => setIsSketchVisible((prev) => !prev)}
-            onionSkin={onionSkin}
-            onUpdateOnionSkin={setOnionSkin}
-            isDrawMode={isDrawMode}
-            onToggleDrawMode={() => setIsDrawMode((prev) => !prev)}
-          />
+        {/* ── Draw Mode Activation Button (When toolbar is hidden) ── */}
+        {!isDrawMode && (
+          <div className="absolute top-3 left-3 z-30">
+            <HudTooltip label="Enter Drawing Mode (D)" side="bottom">
+              <button
+                type="button"
+                onClick={() => setIsDrawMode(true)}
+                aria-label="Enter Drawing Mode"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-[rgba(12,13,18,0.9)] border border-white/15 text-white/80 hover:text-white hover:bg-[rgba(12,13,18,0.98)] shadow-lg backdrop-blur-md transition cursor-pointer text-xs font-medium"
+              >
+                <Pencil className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>Draw (D)</span>
+              </button>
+            </HudTooltip>
+          </div>
+        )}
+
+        {/* ── Floating Breakdown Drawing Toolbar HUD (Active when isDrawMode is ON) ── */}
+        {isDrawMode && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
+            <DrawingToolbar
+              tool={tool}
+              onSelectTool={setTool}
+              color={drawColor}
+              onSelectColor={setDrawColor}
+              size={strokeSize}
+              onSelectSize={setStrokeSize}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onUndo={() => drawingCanvasRef.current?.undo()}
+              onRedo={() => drawingCanvasRef.current?.redo()}
+              onClear={() => drawingCanvasRef.current?.clear()}
+              isVisible={isSketchVisible}
+              onToggleVisibility={() => setIsSketchVisible((prev) => !prev)}
+              onClose={() => setIsDrawMode(false)}
+              onionSkin={onionSkin}
+              onUpdateOnionSkin={setOnionSkin}
+            />
+          </div>
+        )}
+
+        {/* ── Floating Timeline Zoom Chip in Corner of Video ── */}
+        <div className="absolute bottom-3 right-3 z-30 flex items-center gap-0.5 bg-black/60 border border-white/10 rounded-lg p-0.5 backdrop-blur-md">
+          <button
+            type="button"
+            disabled={zoomLevel <= 1}
+            onClick={() => setZoomLevel((z) => (z === 8 ? 4 : z === 4 ? 2 : 1))}
+            aria-label="Zoom Out Timeline"
+            className="p-1 rounded text-white/50 hover:text-white disabled:opacity-20 cursor-pointer"
+          >
+            <ZoomOut className="h-3 w-3" />
+          </button>
+          <span className="text-[10px] font-mono font-bold px-1 text-white/70">
+            {zoomLevel}x
+          </span>
+          <button
+            type="button"
+            disabled={zoomLevel >= 8}
+            onClick={() => setZoomLevel((z) => (z === 1 ? 2 : z === 2 ? 4 : 8))}
+            aria-label="Zoom In Timeline"
+            className="p-1 rounded text-white/50 hover:text-white disabled:opacity-20 cursor-pointer"
+          >
+            <ZoomIn className="h-3 w-3" />
+          </button>
         </div>
       </div>
 
       {/* ── 3. Pro Animation Reference Timeline Bar ── */}
-      <div className="shrink-0">
+      <div className="shrink-0 relative z-30">
         <AnalysisTimeline
           currentTime={currentTime}
           duration={duration}
@@ -928,12 +1392,19 @@ export function AnalyzeVideoView({
           onToggleLoop={handleToggleLoop}
           onClearLoop={() => setLoopRegion({ enabled: false, startTime: null, endTime: null })}
           onCaptureSnapshot={handleCaptureSnapshot}
+          onExportCompositePng={handleExportCompositePng}
+          isMuted={isMuted}
+          onToggleMute={() => setIsMuted((m) => !m)}
+          zoomLevel={zoomLevel}
+          onSetZoomLevel={setZoomLevel}
+          onSendLoopToBlender={handleSendLoopToBlender}
+          isSendingToBlender={isSendingLoop}
         />
       </div>
 
       {/* ── 4. Keyframe Remarks & Breakdown Notes Drawer ── */}
       {!isTheaterMode && (
-        <div className="shrink-0">
+        <div className="shrink-0 relative z-20">
           <KeyframesDrawer
             isOpen={isKeyframesDrawerOpen}
             onToggleOpen={() => setIsKeyframesDrawerOpen((prev) => !prev)}
@@ -974,7 +1445,7 @@ export function AnalyzeVideoView({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto pr-1 font-sans">
               {/* Drawing Mode */}
               <div className="flex flex-col gap-2">
                 <span className="font-bold text-[var(--accent)] uppercase tracking-wider text-[10px]">
@@ -987,7 +1458,7 @@ export function AnalyzeVideoView({
                   <div className="flex justify-between"><span>Rectangle</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">R</kbd></div>
                   <div className="flex justify-between"><span>Ellipse / Arc</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">O</kbd></div>
                   <div className="flex justify-between"><span>Eraser</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">E</kbd></div>
-                  <div className="flex justify-between"><span>Toggle Onion Skin</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">S</kbd></div>
+                  <div className="flex justify-between"><span>Toggle Ghosting</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">S</kbd></div>
                   <div className="flex justify-between"><span>Toggle Sketches</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">V</kbd></div>
                   <div className="flex justify-between"><span>Exit Draw Mode</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">D / Esc</kbd></div>
                 </div>
@@ -1005,6 +1476,7 @@ export function AnalyzeVideoView({
                   <div className="flex justify-between"><span>Prev / Next Keyframe</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">[ / ]</kbd></div>
                   <div className="flex justify-between"><span>Set Loop In / Out</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">I / O</kbd></div>
                   <div className="flex justify-between"><span>Toggle Loop Range</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">R</kbd></div>
+                  <div className="flex justify-between"><span>Mute / Unmute Audio</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">M</kbd></div>
                   <div className="flex justify-between"><span>Enter Draw Mode</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">D</kbd></div>
                   <div className="flex justify-between"><span>Capture Snapshot</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">C</kbd></div>
                   <div className="flex justify-between"><span>Theater Mode</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">T</kbd></div>
@@ -1028,4 +1500,3 @@ export function AnalyzeVideoView({
     </div>
   );
 }
-

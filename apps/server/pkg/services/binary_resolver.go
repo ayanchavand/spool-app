@@ -67,19 +67,28 @@ func FindExecutable(name string) (string, error) {
 		}
 	}
 
-	// 3. Check paths relative to current working directory
+	// 3. Check paths relative to current working directory and walk up parent directories
 	if cwd, err := os.Getwd(); err == nil {
-		cwdCandidates := []string{
-			filepath.Join(cwd, binaryName),
-			filepath.Join(cwd, "bin", binaryName),
-			filepath.Join(cwd, "resources", "bin", binaryName),
-			filepath.Join(cwd, "resources", binaryName),
-		}
-		for _, candidate := range cwdCandidates {
-			cleanCandidate := filepath.Clean(candidate)
-			if fi, err := os.Stat(cleanCandidate); err == nil && !fi.IsDir() {
-				return cleanCandidate, nil
+		curr := cwd
+		for i := 0; i < 6; i++ {
+			candidates := []string{
+				filepath.Join(curr, binaryName),
+				filepath.Join(curr, "bin", binaryName),
+				filepath.Join(curr, "resources", "bin", binaryName),
+				filepath.Join(curr, "resources", binaryName),
+				filepath.Join(curr, "apps", "desktop", "src-tauri", "resources", "bin", binaryName),
 			}
+			for _, candidate := range candidates {
+				cleanCandidate := filepath.Clean(candidate)
+				if fi, err := os.Stat(cleanCandidate); err == nil && !fi.IsDir() {
+					return cleanCandidate, nil
+				}
+			}
+			parent := filepath.Dir(curr)
+			if parent == curr {
+				break
+			}
+			curr = parent
 		}
 	}
 

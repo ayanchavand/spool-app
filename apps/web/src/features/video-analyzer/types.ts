@@ -36,7 +36,7 @@ export const ANALYZER_DRAWING_COLORS = [
   { hex: "#fbbf24", name: "Centerline Amber" },
   { hex: "#22c55e", name: "Gesture Green" },
   { hex: "#ec4899", name: "Silhouette Magenta" },
-  { hex: "#a855f7", name: "Arc Purple" },
+  { hex: "#7fb0bf", name: "Arc Slate Teal" },
   { hex: "#ffffff", name: "Pure White" },
   { hex: "#18181b", name: "Dark Charcoal" },
 ];

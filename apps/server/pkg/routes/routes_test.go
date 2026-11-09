@@ -10,17 +10,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"reference-vault/server/pkg/db"
 	"reference-vault/server/pkg/models"
 	"reference-vault/server/pkg/services"
 )
 
 func setupTestServer(t *testing.T) (*chi.Mux, string) {
 	tempDir := t.TempDir()
+	t.Cleanup(func() {
+		db.CloseVaultDb(tempDir)
+	})
 	r := chi.NewRouter()
 	RegisterRoutes(r, tempDir)
 	return r, tempDir
@@ -723,6 +730,7 @@ func TestImportMediaFromURLRoute(t *testing.T) {
 func TestMoveMediaToProjectRoute(t *testing.T) {
 	r, srcDir := setupTestServer(t)
 	tgtDir := t.TempDir()
+	defer db.CloseVaultDb(tgtDir)
 
 	// Setup source media
 	srcImgDir := filepath.Join(srcDir, "refvault_media")
@@ -1299,6 +1307,215 @@ func TestProjectsRouteEndpoints(t *testing.T) {
 	if !createResp.Success || createResp.Project.Name != "Cyberpunk Study" {
 		t.Fatalf("Unexpected create project response: %+v", createResp)
 	}
+}
+
+func TestSaveSplitPlan(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	videoRelPath := "refvault_videos/anim_test"
+	videoDir := filepath.Join(tempDir, filepath.FromSlash(videoRelPath))
+	_ = os.MkdirAll(videoDir, 0755)
+
+	mainVideoPath := filepath.Join(videoDir, "main.mp4")
+	cmd := exec.Command(services.GetFFmpegPath(), "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=duration=4:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", mainVideoPath)
+	if err := cmd.Run(); err != nil {
+		t.Skipf("Skipping TestSaveSplitPlan because ffmpeg test video generation failed: %v", err)
+	}
+
+	notes := "Excellent keyframe"
+	rating := 5.0
+	reqBody, _ := json.Marshal(models.SaveSplitPlanRequest{
+		RootPath:          tempDir,
+		VideoRelativePath: videoRelPath,
+		Segments: []models.SplitSegment{
+			{
+				Start: 0.5,
+				End:   1.5,
+				Tags:  []string{"pose", "action"},
+				Notes: &notes,
+			},
+			{
+				Start:  2.0,
+				End:    3.0,
+				Tags:   []string{"followthrough"},
+				Rating: &rating,
+			},
+		},
+	})
+
+	req := httptest.NewRequest("POST", "/api/videos/split-plan", bytes.NewBuffer(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for POST /api/videos/split-plan, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var splitResp models.SaveSplitPlanResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &splitResp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+	if !splitResp.Success {
+		t.Fatalf("Expected success true, got false")
+	}
+
+	// Verify clips created on disk
+	clip1 := filepath.Join(videoDir, "clips", "scene_01.mp4")
+	clip2 := filepath.Join(videoDir, "clips", "scene_02.mp4")
+	if fi, err := os.Stat(clip1); err != nil || fi.Size() == 0 {
+		t.Fatalf("Expected clip 1 to exist and be non-empty at %s", clip1)
+	}
+	if fi, err := os.Stat(clip2); err != nil || fi.Size() == 0 {
+		t.Fatalf("Expected clip 2 to exist and be non-empty at %s", clip2)
+	}
+
+	// Verify /api/videos/detail returns both clips
+	detailBody, _ := json.Marshal(models.GetVideoDetailRequest{
+		RootPath:          tempDir,
+		VideoRelativePath: videoRelPath,
+	})
+	detailReq := httptest.NewRequest("POST", "/api/videos/detail", bytes.NewBuffer(detailBody))
+	detailReq.Header.Set("Content-Type", "application/json")
+	wDetail := httptest.NewRecorder()
+	r.ServeHTTP(wDetail, detailReq)
+
+	if wDetail.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for detail, got %d: %s", wDetail.Code, wDetail.Body.String())
+	}
+	var detailResp models.GetVideoDetailResponse
+	if err := json.Unmarshal(wDetail.Body.Bytes(), &detailResp); err != nil {
+		t.Fatalf("Failed to parse detail response: %v", err)
+	}
+	if len(detailResp.Video.Clips) != 2 {
+		t.Fatalf("Expected 2 clips in video detail, got %d", len(detailResp.Video.Clips))
+	}
+}
+
+func TestConcurrentScanAndRouteWrites(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+
+	// Create media directory and seed initial media files
+	mediaDir := filepath.Join(tempDir, "refvault_media")
+	_ = os.MkdirAll(mediaDir, 0755)
+
+	img1 := filepath.Join(mediaDir, "photo_01.png")
+	img2 := filepath.Join(mediaDir, "photo_02.png")
+	img3 := filepath.Join(mediaDir, "photo_03.png")
+
+	f1, _ := os.Create(img1)
+	_ = png.Encode(f1, image.NewRGBA(image.Rect(0, 0, 100, 100)))
+	f1.Close()
+
+	f2, _ := os.Create(img2)
+	_ = png.Encode(f2, image.NewRGBA(image.Rect(0, 0, 100, 100)))
+	f2.Close()
+
+	f3, _ := os.Create(img3)
+	_ = png.Encode(f3, image.NewRGBA(image.Rect(0, 0, 100, 100)))
+	f3.Close()
+
+	// Initial sync to populate DB
+	if err := services.SyncMediaCache(tempDir); err != nil {
+		t.Fatalf("Initial sync failed: %v", err)
+	}
+
+	// Add 50 more mock images to simulate a long walk
+	for i := 4; i <= 50; i++ {
+		fiPath := filepath.Join(mediaDir, fmt.Sprintf("bulk_%03d.png", i))
+		f, _ := os.Create(fiPath)
+		_ = png.Encode(f, image.NewRGBA(image.Rect(0, 0, 60, 60)))
+		f.Close()
+	}
+
+	var wg sync.WaitGroup
+	startBarrier := make(chan struct{})
+	scanErrChan := make(chan error, 1)
+
+	// Background scan execution
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-startBarrier
+		tScanStart := time.Now()
+		err := services.SyncMediaCache(tempDir)
+		t.Logf("SyncMediaCache duration: %v", time.Since(tScanStart))
+		scanErrChan <- err
+	}()
+
+	// Concurrent route write 1: POST /api/media/tags
+	tagErrChan := make(chan error, 1)
+	tagDurationChan := make(chan time.Duration, 1)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-startBarrier
+		// Slight stagger to ensure scan has entered WalkDir
+		time.Sleep(5 * time.Millisecond)
+
+		tWriteStart := time.Now()
+		reqBody, _ := json.Marshal(models.UpdateMediaTagsRequest{
+			RootPath:          tempDir,
+			MediaRelativePath: "refvault_media/photo_01.png",
+			Tags:              []string{"concurrent-tag-1", "concurrent-tag-2"},
+		})
+		req := httptest.NewRequest("POST", "/api/media/tags", bytes.NewBuffer(reqBody))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		dur := time.Since(tWriteStart)
+		tagDurationChan <- dur
+
+		if w.Code != http.StatusOK {
+			tagErrChan <- fmt.Errorf("tags route returned status %d: %s", w.Code, w.Body.String())
+			return
+		}
+		tagErrChan <- nil
+	}()
+
+	// Concurrent route write 2: POST /api/media/delete
+	deleteErrChan := make(chan error, 1)
+	deleteDurationChan := make(chan time.Duration, 1)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-startBarrier
+		time.Sleep(10 * time.Millisecond)
+
+		tWriteStart := time.Now()
+		reqBody, _ := json.Marshal(models.DeleteMediaRequest{
+			RootPath:          tempDir,
+			MediaRelativePath: "refvault_media/photo_02.png",
+		})
+		req := httptest.NewRequest("POST", "/api/media/delete", bytes.NewBuffer(reqBody))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		dur := time.Since(tWriteStart)
+		deleteDurationChan <- dur
+
+		if w.Code != http.StatusOK {
+			deleteErrChan <- fmt.Errorf("delete route returned status %d: %s", w.Code, w.Body.String())
+			return
+		}
+		deleteErrChan <- nil
+	}()
+
+	close(startBarrier)
+	wg.Wait()
+
+	if err := <-scanErrChan; err != nil {
+		t.Fatalf("SyncMediaCache failed: %v", err)
+	}
+	if err := <-tagErrChan; err != nil {
+		t.Fatalf("Concurrent tag update failed: %v", err)
+	}
+	if err := <-deleteErrChan; err != nil {
+		t.Fatalf("Concurrent media delete failed: %v", err)
+	}
+
+	t.Logf("Concurrent /api/media/tags finished in: %v", <-tagDurationChan)
+	t.Logf("Concurrent /api/media/delete finished in: %v", <-deleteDurationChan)
 }
 
 

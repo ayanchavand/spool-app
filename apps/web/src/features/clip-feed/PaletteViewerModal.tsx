@@ -365,7 +365,7 @@ export function PaletteViewerModal({
                       onClick={() => setActiveVariation(tab.id)}
                       className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 border transition-all cursor-pointer ${
                         activeVariation === tab.id
-                          ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold shadow-[var(--shadow-glow-sm)] scale-[1.02]"
+                          ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold scale-[1.02]"
                           : "bg-white/[0.04] text-white/70 border-white/10 hover:bg-white/[0.08] hover:text-white"
                       }`}
                     >

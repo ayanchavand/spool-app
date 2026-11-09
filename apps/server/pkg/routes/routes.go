@@ -254,7 +254,7 @@ func scanProjects() (string, []models.ProjectInfo, error) {
 			continue
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, ".") || name == "node_modules" {
+		if strings.HasPrefix(name, ".") || name == "node_modules" || strings.EqualFold(name, "refvault_videos") || strings.EqualFold(name, "refvault_media") {
 			continue
 		}
 
@@ -282,16 +282,40 @@ func scanProjects() (string, []models.ProjectInfo, error) {
 		})
 	}
 
+	if len(projects) == 0 {
+		_ = os.MkdirAll(filepath.Join(baseDir, "refvault_videos"), 0755)
+		_ = os.MkdirAll(filepath.Join(baseDir, "refvault_media"), 0755)
+		projName := filepath.Base(baseDir)
+		if projName == "" || projName == "/" || projName == "\\" || strings.HasSuffix(projName, ":") {
+			projName = "Main Vault"
+		}
+		projects = append(projects, models.ProjectInfo{
+			Name: projName,
+			Path: filepath.ToSlash(baseDir),
+		})
+	}
+
 	return filepath.ToSlash(baseDir), projects, nil
 }
 
 func createProjectByName(name string) (models.ProjectInfo, error) {
+	return createProjectInBaseDir(name, "")
+}
+
+func createProjectInBaseDir(name string, baseDirOverride string) (models.ProjectInfo, error) {
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" {
 		cleanName = "Project-" + randomShortUUID()
 	}
 
-	baseDir := getProjectsBaseDir()
+	baseDir := strings.TrimSpace(baseDirOverride)
+	if baseDir == "" {
+		baseDir = getProjectsBaseDir()
+	} else {
+		baseDir = filepath.ToSlash(filepath.Clean(baseDir))
+		_ = os.MkdirAll(baseDir, 0755)
+	}
+
 	dirName := sanitizeDirectoryName(cleanName)
 	if dirName == "" {
 		dirName = "project-" + randomShortUUID()
@@ -373,6 +397,10 @@ func corsMiddleware(next http.Handler) http.Handler {
 
 // RegisterRoutes sets up all middleware, API route groups, and static/SPA handlers.
 func RegisterRoutes(r chi.Router, webDistPath string) {
+	// Start native OS drive event detection and background polling
+	services.StartNativeDriveListener()
+	services.GetDriveService().StartDrivePolling()
+
 	r.Use(corsMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
@@ -387,6 +415,7 @@ func RegisterRoutes(r chi.Router, webDistPath string) {
 		api.Use(middleware.Compress(5, "application/json"))
 
 		registerConfigRoutes(api)
+		registerDriveRoutes(api)
 		registerProjectsRoutes(api)
 		registerCanvasRoutes(api)
 		registerVideoRoutes(api)

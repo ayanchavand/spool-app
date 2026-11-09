@@ -220,10 +220,6 @@ export function ImmersiveFeedView({
             />
           )}
         </div>
-
-        {/* Subtle gradient vignette */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10" />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/30 via-transparent to-black/50 pointer-events-none z-10" />
       </div>
 
       {/* ── Play/Pause splash with ripple shockwave ── */}
@@ -378,7 +374,7 @@ export function ImmersiveFeedView({
               aria-label="Video progress"
             >
               <div
-                className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear rounded-full shadow-[var(--shadow-glow-sm)]"
+                className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear rounded-full"
                 style={{ width: `${videoProgress}%` }}
               />
             </div>

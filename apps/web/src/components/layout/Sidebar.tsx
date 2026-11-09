@@ -1,18 +1,21 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
-  Film,
-  Sparkles,
-  FolderTree,
-  Tag,
-  Upload,
-  Settings,
-  PieChart,
-  LayoutGrid,
-  Search,
-  Flame,
-  Maximize,
-} from "lucide-react";
+  ClapperboardIcon,
+  SparklesIcon,
+  LayoutGridIcon,
+  FlameIcon,
+  FolderTreeIcon,
+  TagsIcon,
+  UploadIcon,
+  ChartPieIcon,
+  SettingsIcon,
+  SearchIcon,
+  ExpandIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+} from "@animateicons/react/lucide";
+import { useIconHover } from "@animateicons/react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
@@ -21,6 +24,8 @@ import { SpoolIcon } from "../ui/SpoolIcon";
 import { motionPhysics } from "../../lib/motionTokens";
 import { formatShortcut, getModKey } from "../../lib/utils";
 import { toggleFullscreen } from "../../lib/desktop";
+import { PenTool } from "lucide-react";
+import { useStylusMode } from "../../lib/stylusMode";
 
 export interface SidebarProps {
   activeRoute: Route;
@@ -36,84 +41,114 @@ export interface SidebarProps {
 interface NavItem {
   label: string;
   view: Route["view"];
-  icon: typeof Film;
+  icon: React.ComponentType<any>;
   shortcut?: string;
   requiresProject: boolean;
-  group: "workspace" | "system";
+  group: "views" | "studio" | "ingest" | "system";
 }
 
-const navItems: NavItem[] = [
+interface NavGroup {
+  id: "views" | "studio" | "ingest" | "system";
+  label: string;
+  items: NavItem[];
+}
+
+const navGroups: NavGroup[] = [
   {
-    label: "Videos",
-    view: "BROWSE_LIBRARY",
-    icon: Film,
-    shortcut: "⌘1",
-    requiresProject: true,
-    group: "workspace",
+    id: "views",
+    label: "Views",
+    items: [
+      {
+        label: "Videos",
+        view: "BROWSE_LIBRARY",
+        icon: ClapperboardIcon,
+        shortcut: "⌘1",
+        requiresProject: true,
+        group: "views",
+      },
+      {
+        label: "Media Wall",
+        view: "CLIP_FEED",
+        icon: SparklesIcon,
+        shortcut: "⌘2",
+        requiresProject: true,
+        group: "views",
+      },
+      {
+        label: "Canvas",
+        view: "CANVAS",
+        icon: LayoutGridIcon,
+        shortcut: "⌘3",
+        requiresProject: true,
+        group: "views",
+      },
+    ],
   },
   {
-    label: "Media Wall",
-    view: "CLIP_FEED",
-    icon: Sparkles,
-    shortcut: "⌘2",
-    requiresProject: true,
-    group: "workspace",
+    id: "studio",
+    label: "Studio",
+    items: [
+      {
+        label: "Practice",
+        view: "GESTURE_DRAWING",
+        icon: FlameIcon,
+        shortcut: "⌘4",
+        requiresProject: true,
+        group: "studio",
+      },
+      {
+        label: "Organize",
+        view: "ORGANIZE_MEDIA",
+        icon: FolderTreeIcon,
+        shortcut: "⌘5",
+        requiresProject: true,
+        group: "studio",
+      },
+      {
+        label: "Tags",
+        view: "BROWSE_TAGS",
+        icon: TagsIcon,
+        shortcut: "⌘6",
+        requiresProject: true,
+        group: "studio",
+      },
+    ],
   },
   {
-    label: "Canvas",
-    view: "CANVAS",
-    icon: LayoutGrid,
-    shortcut: "⌘3",
-    requiresProject: true,
-    group: "workspace",
+    id: "ingest",
+    label: "Ingest",
+    items: [
+      {
+        label: "Import",
+        view: "IMPORT_VIDEO",
+        icon: UploadIcon,
+        shortcut: "⌘7",
+        requiresProject: true,
+        group: "ingest",
+      },
+    ],
   },
   {
-    label: "Practice",
-    view: "GESTURE_DRAWING",
-    icon: Flame,
-    shortcut: "⌘4",
-    requiresProject: true,
-    group: "workspace",
-  },
-  {
-    label: "Organize",
-    view: "ORGANIZE_MEDIA",
-    icon: FolderTree,
-    shortcut: "⌘5",
-    requiresProject: true,
-    group: "workspace",
-  },
-  {
-    label: "Tags",
-    view: "BROWSE_TAGS",
-    icon: Tag,
-    shortcut: "⌘6",
-    requiresProject: true,
-    group: "workspace",
-  },
-  {
-    label: "Import",
-    view: "IMPORT_VIDEO",
-    icon: Upload,
-    shortcut: "⌘7",
-    requiresProject: true,
-    group: "workspace",
-  },
-  {
-    label: "Stats",
-    view: "STATS",
-    icon: PieChart,
-    shortcut: "⌘8",
-    requiresProject: true,
-    group: "system",
-  },
-  {
-    label: "Settings",
-    view: "SETTINGS",
-    icon: Settings,
-    shortcut: "⌘,",
-    requiresProject: false,
-    group: "system",
+    id: "system",
+    label: "System",
+    items: [
+      {
+        label: "Stats",
+        view: "STATS",
+        icon: ChartPieIcon,
+        shortcut: "⌘8",
+        requiresProject: true,
+        group: "system",
+      },
+      {
+        label: "Settings",
+        view: "SETTINGS",
+        icon: SettingsIcon,
+        shortcut: "⌘,",
+        requiresProject: false,
+        group: "system",
+      },
+    ],
   },
 ];
 
@@ -137,6 +172,9 @@ function NavButton({
   isExpanded: boolean;
   onClick: () => void;
 }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+  const IconComp = item.icon;
+
   return (
     <motion.button
       type="button"
@@ -144,12 +182,12 @@ function NavButton({
       transition={motionPhysics.snappy}
       disabled={disabled}
       onClick={onClick}
+      {...triggerProps}
       className={`rv-sidebar-item ${active ? "rv-sidebar-item-active" : ""}`}
-      title={!isExpanded ? `${item.label} (${item.shortcut})` : undefined}
       aria-current={active ? "page" : undefined}
       aria-label={item.label}
     >
-      {/* Active Indicator Accent Pill with shared layout animation */}
+      {/* Active Indicator Accent Pill */}
       {active && (
         <motion.span
           layoutId="sidebarActivePill"
@@ -159,27 +197,215 @@ function NavButton({
         />
       )}
 
-      <item.icon
+      <div
         className="rv-sidebar-item-icon"
         style={{ color: active ? "var(--accent)" : undefined }}
-        aria-hidden="true"
-      />
-      <span className="rv-sidebar-item-label">{item.label}</span>
-      {item.shortcut && (
-        <span
-          className="rv-sidebar-item-shortcut font-mono text-[9px] px-1.5 py-0.5 rounded opacity-40 group-hover:opacity-70 transition-opacity"
-          style={{
-            background: "rgba(255, 255, 255, 0.06)",
-            border: "1px solid var(--border-subtle)",
-            color: "var(--text-tertiary)",
-          }}
-        >
-          {formatShortcut(item.shortcut)}
+      >
+        <IconComp
+          ref={iconRef}
+          size={16}
+          color="currentColor"
+          aria-hidden="true"
+        />
+      </div>
+
+      {isExpanded ? (
+        <span className="rv-sidebar-item-label">{item.label}</span>
+      ) : (
+        <span className="rv-sidebar-tooltip" role="tooltip">
+          <span>{item.label}</span>
+          {item.shortcut && (
+            <kbd className="rv-sidebar-tooltip-kbd">
+              {formatShortcut(item.shortcut)}
+            </kbd>
+          )}
+          {disabled && (
+            <span className="text-[9px] text-[var(--accent-warm)] opacity-80">(Requires project)</span>
+          )}
         </span>
       )}
     </motion.button>
   );
 }
+
+function SearchExpandedButton({ onClick }: { onClick: () => void }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-sidebar-search-btn"
+      onClick={onClick}
+      {...triggerProps}
+      title={`Search vault (${getModKey()}K)`}
+      aria-label="Search vault"
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+        <SearchIcon ref={iconRef} size={13} style={{ color: "var(--accent)" }} />
+        <span>Search vault…</span>
+      </div>
+      <kbd className="rv-sidebar-kbd">{getModKey()}K</kbd>
+    </button>
+  );
+}
+
+function SearchRailButton({ onClick }: { onClick: () => void }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-sidebar-rail-btn"
+      onClick={onClick}
+      {...triggerProps}
+      aria-label="Search vault"
+    >
+      <SearchIcon ref={iconRef} size={15} style={{ color: "var(--accent)" }} />
+      <span className="rv-sidebar-tooltip" role="tooltip">
+        <span>Search vault</span>
+        <kbd className="rv-sidebar-tooltip-kbd">{getModKey()}K</kbd>
+      </span>
+    </button>
+  );
+}
+
+function HeaderTogglePinButton({ onClick }: { onClick: () => void }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      {...triggerProps}
+      className="rv-sidebar-toggle-btn"
+      title={`Collapse sidebar (${getModKey()}B)`}
+      aria-label="Collapse sidebar"
+    >
+      <PanelLeftCloseIcon ref={iconRef} size={15} />
+    </button>
+  );
+}
+
+function FooterCollapseButton({ onClick }: { onClick: () => void }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-icon-btn"
+      onClick={onClick}
+      {...triggerProps}
+      title={`Collapse sidebar (${getModKey()}B)`}
+      aria-label="Collapse sidebar"
+    >
+      <PanelLeftCloseIcon ref={iconRef} size={14} />
+    </button>
+  );
+}
+
+function FooterExpandButton({ onClick }: { onClick: () => void }) {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-sidebar-rail-btn"
+      onClick={onClick}
+      {...triggerProps}
+      aria-label="Expand sidebar"
+    >
+      <PanelLeftOpenIcon ref={iconRef} size={14} />
+      <span className="rv-sidebar-tooltip" role="tooltip">
+        <span>Expand sidebar</span>
+        <kbd className="rv-sidebar-tooltip-kbd">{getModKey()}B</kbd>
+      </span>
+    </button>
+  );
+}
+
+function FullscreenExpandedButton() {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-icon-btn"
+      onClick={() => toggleFullscreen()}
+      {...triggerProps}
+      title={`Toggle Fullscreen (${getModKey()}F)`}
+      aria-label="Toggle Fullscreen"
+    >
+      <ExpandIcon ref={iconRef} size={14} />
+    </button>
+  );
+}
+
+function FullscreenRailButton() {
+  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
+
+  return (
+    <button
+      type="button"
+      className="rv-sidebar-rail-btn"
+      onClick={() => toggleFullscreen()}
+      {...triggerProps}
+      aria-label="Toggle Fullscreen"
+    >
+      <ExpandIcon ref={iconRef} size={14} />
+      <span className="rv-sidebar-tooltip" role="tooltip">
+        <span>Fullscreen</span>
+        <kbd className="rv-sidebar-tooltip-kbd">{getModKey()}F</kbd>
+      </span>
+    </button>
+  );
+}
+
+function StylusExpandedButton({
+  isStylusMode,
+  onToggle,
+}: {
+  isStylusMode: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rv-icon-btn ${isStylusMode ? "rv-icon-btn-active rv-stylus-toggle-btn active" : ""}`}
+      onClick={onToggle}
+      title={isStylusMode ? "Stylus Mode Active (Enlarged targets & gestures)" : "Enable Stylus Mode"}
+      aria-label="Toggle Stylus Mode"
+      aria-pressed={isStylusMode}
+    >
+      <PenTool size={14} />
+    </button>
+  );
+}
+
+function StylusRailButton({
+  isStylusMode,
+  onToggle,
+}: {
+  isStylusMode: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rv-sidebar-rail-btn ${isStylusMode ? "rv-icon-btn-active rv-stylus-toggle-btn active" : ""}`}
+      onClick={onToggle}
+      aria-label="Toggle Stylus Mode"
+      aria-pressed={isStylusMode}
+    >
+      <PenTool size={14} />
+      <span className="rv-sidebar-tooltip" role="tooltip">
+        <span>Stylus Mode</span>
+        <kbd className="rv-sidebar-tooltip-kbd">{isStylusMode ? "ON" : "OFF"}</kbd>
+      </span>
+    </button>
+  );
+}
+
+const SIDEBAR_PINNED_KEY = "reference-vault.sidebar-pinned";
 
 export function Sidebar({
   activeRoute,
@@ -189,214 +415,202 @@ export function Sidebar({
   onSelectProject,
   onProjectCreated,
   onOpenCommandPalette,
-  isBusy,
+  isBusy: _isBusy,
 }: SidebarProps) {
+  const { isStylusMode, toggleStylusMode } = useStylusMode();
+  const [isPinned, setIsPinned] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SIDEBAR_PINNED_KEY);
+      return saved !== null ? saved === "true" : true;
+    } catch {
+      return true;
+    }
+  });
+
   const [isHovered, setIsHovered] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const navigate = useVaultNavigate();
-  const isExpanded = isHovered;
 
-  const workspaceItems = navItems.filter((i) => i.group === "workspace");
-  const systemItems = navItems.filter((i) => i.group === "system");
+  const togglePin = useCallback(() => {
+    setIsPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_PINNED_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcut: Mod+B to toggle sidebar pin/collapse
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
+        const activeEl = document.activeElement;
+        const isInput =
+          activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement ||
+          (activeEl as HTMLElement)?.isContentEditable;
+        if (!isInput) {
+          e.preventDefault();
+          togglePin();
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [togglePin]);
+
+  const isExpanded = isPinned || isHovered;
+  const isFloating = !isPinned && isHovered;
 
   return (
     <aside
       ref={asideRef}
-      className="rv-sidebar-rail hidden sm:flex"
+      className={`rv-sidebar-rail hidden sm:flex ${
+        isPinned ? "rv-sidebar-rail-pinned" : "rv-sidebar-rail-collapsed"
+      }`}
       aria-label="Sidebar Navigation"
-      onMouseEnter={() => setIsHovered(true)}
+      onMouseEnter={() => {
+        if (!isPinned) setIsHovered(true);
+      }}
       onMouseLeave={() => {
-        setIsHovered(false);
-        if (asideRef.current?.contains(document.activeElement)) {
-          (document.activeElement as HTMLElement)?.blur();
+        if (!isPinned) {
+          setIsHovered(false);
+          if (asideRef.current?.contains(document.activeElement)) {
+            (document.activeElement as HTMLElement)?.blur();
+          }
         }
       }}
     >
       <div
         className={`rv-sidebar ${
           isExpanded ? "rv-sidebar-expanded" : "rv-sidebar-collapsed"
+        } ${isPinned ? "rv-sidebar-pinned" : ""} ${
+          isFloating ? "rv-sidebar-floating" : ""
         }`}
-        style={{
-          userSelect: "none",
-        }}
+        style={{ userSelect: "none" }}
       >
+        {/* Header Region */}
         <div className="rv-sidebar-header">
-        <div className="rv-sidebar-brand">
-          <SpoolIcon size={26} glow />
-          <div className="rv-sidebar-brand-text rv-sidebar-expanded-only">
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "11px",
-                fontWeight: "var(--weight-bold)",
-                color: "var(--text-primary)",
-                letterSpacing: "0.02em",
-                whiteSpace: "nowrap",
-              }}
-            >
-              Spool
-            </span>
-          </div>
-        </div>
-
-        {projects.length > 0 && onSelectProject && onProjectCreated && (
-          <div
-            className="rv-sidebar-expanded-only"
-            style={{ width: "100%" }}
-          >
-            <ProjectSelector
-              projects={projects}
-              activeProject={activeProject}
-              onSelectProject={onSelectProject}
-              onProjectCreated={onProjectCreated}
-            />
-          </div>
-        )}
-
-        {onOpenCommandPalette && (
-          <button
-            type="button"
-            className="rv-sidebar-expanded-only"
-            onClick={onOpenCommandPalette}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              width: "100%",
-              padding: "6px 10px",
-              marginTop: "2px",
-              borderRadius: "var(--radius-md)",
-              border: "1px solid var(--border-default)",
-              background: "var(--surface-2)",
-              color: "var(--text-tertiary)",
-              fontSize: "11px",
-              cursor: "pointer",
-              transition: "all var(--duration-fast) var(--ease-smooth)",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.borderColor = "var(--border-hover)";
-              e.currentTarget.style.background = "var(--surface-3)";
-              e.currentTarget.style.color = "var(--text-primary)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.borderColor = "var(--border-default)";
-              e.currentTarget.style.background = "var(--surface-2)";
-              e.currentTarget.style.color = "var(--text-tertiary)";
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <Search size={12} style={{ color: "var(--accent)" }} />
-              <span>Search vault…</span>
+          {/* Top Brand + Pin Toggle Row */}
+          <div className="rv-sidebar-brand-row">
+            <div className="rv-sidebar-brand">
+              <SpoolIcon size={24} glow />
+              {isExpanded && (
+                <div className="rv-sidebar-brand-text">
+                  <span className="rv-sidebar-brand-name">Spool</span>
+                  <span className="rv-sidebar-brand-badge">STUDIO</span>
+                </div>
+              )}
             </div>
-            <kbd
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "9px",
-                padding: "1px 5px",
-                borderRadius: "var(--radius-xs)",
-                background: "var(--surface-4)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-ghost)",
-              }}
-            >
-              {getModKey()}K
-            </kbd>
-          </button>
-        )}
-      </div>
 
-      <nav
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          overflowY: "auto",
-          overflowX: "hidden",
-          padding: "10px 8px 8px",
-          gap: "2px",
-        }}
-        aria-label="Main navigation"
-      >
-        <div
-          className="rv-sidebar-section"
-          style={{ marginBottom: "4px", paddingLeft: "4px" }}
-        >
-          Workspace
+            {isExpanded && (
+              <HeaderTogglePinButton onClick={togglePin} />
+            )}
+          </div>
+
+          {/* Project Workspace Selector Row */}
+          {projects.length > 0 && onSelectProject && onProjectCreated && (
+            <div className="rv-sidebar-project-container">
+              <ProjectSelector
+                projects={projects}
+                activeProject={activeProject}
+                onSelectProject={onSelectProject}
+                onProjectCreated={onProjectCreated}
+                compact={!isExpanded}
+              />
+            </div>
+          )}
+
+          {/* Search Trigger Row */}
+          {onOpenCommandPalette && (
+            isExpanded ? (
+              <SearchExpandedButton onClick={onOpenCommandPalette} />
+            ) : (
+              <SearchRailButton onClick={onOpenCommandPalette} />
+            )
+          )}
         </div>
 
-        {workspaceItems.map((item) => (
-          <NavButton
-            key={item.label}
-            item={item}
-            active={isActive(activeRoute, item.view)}
-            disabled={item.requiresProject && !hasActiveProject}
-            isExpanded={isExpanded}
-            onClick={() => navigate({ view: item.view } as Route)}
-          />
-        ))}
-
-        <div
-          style={{
-            height: "1px",
-            background: "var(--border-subtle)",
-            margin: "8px 4px",
-          }}
-          role="separator"
-        />
-
-        <div
-          className="rv-sidebar-section"
-          style={{ marginBottom: "4px", paddingLeft: "4px" }}
+        {/* Navigation Region */}
+        <nav
+          className="rv-sidebar-nav"
+          aria-label="Main navigation"
         >
-          System
+          {navGroups.map((group, groupIdx) => {
+            const isLastGroup = groupIdx === navGroups.length - 1;
+            const isSystemGroup = group.id === "system";
+
+            return (
+              <div
+                key={group.id}
+                className={`rv-sidebar-group rv-sidebar-group-${group.id} ${
+                  isSystemGroup ? "mt-auto" : ""
+                }`}
+              >
+                {/* Separator before System in expanded mode */}
+                {isSystemGroup && (
+                  <div className="rv-sidebar-divider" role="separator" />
+                )}
+
+                {/* Nav Buttons in group */}
+                <div className="rv-sidebar-group-items">
+                  {group.items.map((item) => (
+                    <NavButton
+                      key={item.label}
+                      item={item}
+                      active={isActive(activeRoute, item.view)}
+                      disabled={item.requiresProject && !hasActiveProject}
+                      isExpanded={isExpanded}
+                      onClick={() => navigate({ view: item.view } as Route)}
+                    />
+                  ))}
+                </div>
+
+                {/* Subtle micro-divider between groups in collapsed rail mode */}
+                {!isExpanded && !isLastGroup && group.id !== "ingest" && (
+                  <div className="rv-sidebar-rail-divider" role="separator" />
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Footer Region */}
+        <div className="rv-sidebar-footer">
+          {isExpanded ? (
+            <>
+              <div className="flex items-center gap-1.5">
+                <FooterCollapseButton onClick={togglePin} />
+                <FullscreenExpandedButton />
+                <StylusExpandedButton isStylusMode={isStylusMode} onToggle={toggleStylusMode} />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <ThemeSelector variant="toolbar" showLabel={false} />
+                <span
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "9px",
+                    color: "var(--text-ghost)",
+                    letterSpacing: "0.08em",
+                  }}
+                >
+                  v0.1.0
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="relative">
+                <ThemeSelector variant="toolbar" showLabel={false} />
+              </div>
+              <StylusRailButton isStylusMode={isStylusMode} onToggle={toggleStylusMode} />
+              <FullscreenRailButton />
+              <FooterExpandButton onClick={togglePin} />
+            </>
+          )}
         </div>
-
-        {systemItems.map((item) => (
-          <NavButton
-            key={item.label}
-            item={item}
-            active={isActive(activeRoute, item.view)}
-            disabled={item.requiresProject && !hasActiveProject}
-            isExpanded={isExpanded}
-            onClick={() => navigate({ view: item.view } as Route)}
-          />
-        ))}
-      </nav>
-
-      <div className="rv-sidebar-footer">
-        {onOpenCommandPalette && (
-          <button
-            type="button"
-            className="rv-icon-btn rv-sidebar-collapsed-only"
-            onClick={onOpenCommandPalette}
-            title={`Command palette (${getModKey()}K)`}
-            aria-label="Command palette"
-          >
-            <Search size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="rv-icon-btn"
-          onClick={() => toggleFullscreen()}
-          title={`Toggle Fullscreen (${getModKey()}F)`}
-          aria-label="Toggle Fullscreen"
-        >
-          <Maximize size={14} />
-        </button>
-        <ThemeSelector variant="toolbar" showLabel={isExpanded} />
-        <span
-          className="rv-sidebar-expanded-only"
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "9px",
-            color: "var(--text-ghost)",
-            letterSpacing: "0.08em",
-          }}
-        >
-          v0.1.0
-        </span>
-      </div>
       </div>
     </aside>
   );

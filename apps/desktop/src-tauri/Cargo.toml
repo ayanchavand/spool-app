@@ -1,11 +1,16 @@
 [package]
-name = "reference-vault-desktop"
-version = "0.2.0"
+name = "SPOOL"
+version = "1.8.1"
 description = "A local-first visual media and video reference vault for artists"
 authors = ["Reference Vault Team"]
 edition = "2021"
+default-run = "SPOOL"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[[bin]]
+name = "SPOOL"
+path = "src/main.rs"
 
 [lib]
 name = "reference_vault_lib"
@@ -22,3 +27,9 @@ tauri-plugin-process = "2"
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+

@@ -124,6 +124,9 @@ func SetLastLibraryRoot(libraryRoot string) error {
 		return nil
 	}
 
+	// Ensure target directory exists on disk
+	_ = os.MkdirAll(cleanPath, 0755)
+
 	cfg, err := LoadConfig()
 	if err != nil {
 		cfg = &AppConfig{Port: 4320}
@@ -139,6 +142,9 @@ func SetLastLibraryRoot(libraryRoot string) error {
 		}
 	}
 	cfg.RecentLibraries = newRecents
+
+	// Automatically write .refvault.txt marker if path is on an external / secondary drive
+	go GetDriveService().WriteMarkerIfExternal(cleanPath)
 
 	return SaveConfig(cfg)
 }
@@ -158,6 +164,11 @@ func GetDefaultLibraryRoot() string {
 		clean := filepath.ToSlash(filepath.Clean(cfg.LastLibraryRoot))
 		if fi, err := os.Stat(clean); err == nil && fi.IsDir() {
 			return clean
+		}
+		// If the configured path is currently offline, check if its external drive was remounted under a different letter
+		if remounted, ok := GetDriveService().ResolveRemountedVault(clean); ok {
+			_ = SetLastLibraryRoot(remounted)
+			return remounted
 		}
 	}
 

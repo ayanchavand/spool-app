@@ -10,7 +10,7 @@ def get_image_aspect_ratio(image: bpy.types.Image) -> float:
     return 1.0
 
 
-def import_as_empty_image(filepath: str, name: str = "RefVault_RefImage", scale: float = 2.0) -> bpy.types.Object:
+def import_as_empty_image(filepath: str, name: str = "Spool_RefImage", scale: float = 2.0) -> bpy.types.Object:
     """
     Imports image as a direct Blender Reference Image (Empty Image object).
     This is a direct, unshaded reference overlay in 3D Viewport without geometry/material shader nodes.
@@ -68,7 +68,7 @@ def import_as_empty_image(filepath: str, name: str = "RefVault_RefImage", scale:
     return empty_obj
 
 
-def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 2.0) -> bpy.types.Object:
+def import_as_plane(filepath: str, name: str = "Spool_Plane", scale: float = 2.0) -> bpy.types.Object:
     """Imports image or video file as a textured 3D Plane object matching aspect ratio."""
     img = bpy.data.images.load(filepath, check_existing=True)
     
@@ -167,7 +167,7 @@ def import_as_plane(filepath: str, name: str = "RefVault_Plane", scale: float = 
     return obj
 
 
-def open_in_image_editor(filepath: str, name: str = "RefVault_Image") -> bool:
+def open_in_image_editor(filepath: str, name: str = "Spool_Image") -> bool:
     """
     Loads image into Blender and displays it in an Image Editor section.
     If an Image Editor area already exists in the current workspace, updates it.
@@ -223,6 +223,7 @@ def open_in_image_editor(filepath: str, name: str = "RefVault_Image") -> bool:
                     area.tag_redraw()
                     return True
         except Exception as e:
-            print(f"[RefVault] Workspace area split error: {e}")
+            print(f"[Spool] Workspace area split error: {e}")
 
     return True
+

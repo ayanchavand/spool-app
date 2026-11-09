@@ -26,6 +26,8 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     items: [
       { keys: ["RMB", "Drag"], description: "Pan canvas camera" },
       { keys: ["Space", "LMB Drag"], description: "Pan canvas camera" },
+      { keys: ["H"], description: "Toggle Hand / Pan tool (stylus friendly)" },
+      { keys: ["2-Finger Drag"], description: "Pan and pinch-to-zoom canvas" },
       { keys: ["Wheel"], description: "Zoom centered at cursor" },
       { keys: ["F"], description: "Frame selected (or fit all)" },
       { keys: ["Shift", "F"], description: "Fit all nodes to screen" },
@@ -105,17 +107,17 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
         >
           <motion.div
             ref={modalRef}
-            className="rv-canvas-shortcuts-modal"
+            className="rv-canvas-shortcuts-modal rounded-none"
             onClick={(e) => e.stopPropagation()}
-            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ type: "spring", stiffness: 450, damping: 32 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: 0.14 }}
           >
             {/* Header */}
             <div className="rv-shortcuts-header">
               <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
+                <div className="p-1.5 rounded-none bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]">
                   <Keyboard size={18} />
                 </div>
                 <div>
@@ -125,7 +127,7 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
               </div>
               <button
                 type="button"
-                className="rv-icon-btn rv-icon-btn-sm"
+                className="rv-icon-btn rv-icon-btn-sm rounded-none"
                 onClick={onClose}
                 title="Close (Esc)"
               >
@@ -138,7 +140,7 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
               {SHORTCUT_SECTIONS.map((sec) => {
                 const Icon = sec.icon;
                 return (
-                  <div key={sec.title} className="rv-shortcuts-section">
+                  <div key={sec.title} className="rv-shortcuts-section rounded-none">
                     <div className="rv-shortcuts-section-title">
                       <Icon size={14} className="text-[var(--accent)]" />
                       <span>{sec.title}</span>
@@ -149,7 +151,7 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
                           <span className="rv-shortcut-desc">{item.description}</span>
                           <div className="rv-shortcut-keys">
                             {item.keys.map((k, kIdx) => (
-                              <kbd key={kIdx} className="rv-shortcut-kbd">
+                              <kbd key={kIdx} className="rv-shortcut-kbd rounded-none font-mono">
                                 {k}
                               </kbd>
                             ))}
@@ -164,12 +166,12 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
 
             {/* Footer */}
             <div className="rv-shortcuts-footer">
-              <span className="text-[11px] text-zinc-400">
-                Tip: Press <kbd className="rv-shortcut-kbd text-[10px] py-0.5 px-1.5">?</kbd> at any time to display this cheatsheet.
+              <span className="text-[11px] text-zinc-400 font-mono">
+                Tip: Press <kbd className="rv-shortcut-kbd rounded-none text-[10px] py-0.5 px-1.5">?</kbd> at any time to display this cheatsheet.
               </span>
               <button
                 type="button"
-                className="rv-btn rv-btn-sm rv-btn-secondary text-xs"
+                className="rv-btn rv-btn-sm rv-btn-secondary text-xs rounded-none"
                 onClick={onClose}
               >
                 Got it

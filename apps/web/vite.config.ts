@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
+      "@": path.resolve(__dirname, "./src"),
       "@reference-vault/shared": path.resolve(__dirname, "../../packages/shared/src/index.ts"),
     },
   },

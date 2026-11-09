@@ -407,7 +407,8 @@ func registerVideoRoutes(r chi.Router) {
 			}
 
 			_ = services.WriteJSONFile(clipsMetadataPath, clipsMetadata)
-			_ = services.SyncVaultCache(canonicalRoot)
+			_ = services.SyncSingleVideoCache(canonicalRoot, req.VideoRelativePath)
+			services.TriggerBackgroundVaultSync(canonicalRoot)
 
 			relPlan, _ := filepath.Rel(canonicalRoot, splitPlanPath)
 			sendJSON(w, http.StatusOK, models.SaveSplitPlanResponse{
@@ -561,7 +562,8 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			targetDir := filepath.Join(canonicalRoot, videoRel)
+			normRel := filepath.ToSlash(filepath.Clean(videoRel))
+			targetDir := filepath.Join(canonicalRoot, filepath.FromSlash(normRel))
 			if targetDir == canonicalRoot || !isContained(canonicalRoot, targetDir) {
 				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Path outside library root", req.VideoRelativePath)
 				return
@@ -570,7 +572,7 @@ func registerVideoRoutes(r chi.Router) {
 			if req.DeleteMainVideoOnly {
 				mainVideoPath := filepath.Join(targetDir, "main.mp4")
 				if _, err := os.Stat(mainVideoPath); err == nil {
-					if err := os.Remove(mainVideoPath); err != nil {
+					if err := services.RobustRemove(mainVideoPath); err != nil {
 						sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.VideoRelativePath)
 						return
 					}
@@ -583,15 +585,17 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			if err := os.RemoveAll(targetDir); err != nil {
+			if err := services.RobustRemoveAll(targetDir); err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.VideoRelativePath)
 				return
 			}
 
 			if database, err := db.GetVaultDb(canonicalRoot); err == nil {
-				database.Exec("DELETE FROM clips WHERE video_relative_path = ?", filepath.ToSlash(videoRel))
-				database.Exec("DELETE FROM videos WHERE relative_path = ?", filepath.ToSlash(videoRel))
+				database.Exec("DELETE FROM clips WHERE video_relative_path = ?", normRel)
+				database.Exec("DELETE FROM videos WHERE relative_path = ?", normRel)
+				database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path LIKE ?", normRel, normRel+"/%")
 			}
+			_ = services.SyncVaultCache(canonicalRoot)
 
 			sendJSON(w, http.StatusOK, models.DeleteVideoResponse{Success: true})
 		})

@@ -10,7 +10,6 @@ import { Film, Loader2, ArrowUp } from "lucide-react";
 import { motionPhysics, mediaCardVariants } from "../../lib/motionTokens";
 
 // ── Decomposed components ──────────────────────────────────────────────
-import { FeedToolbar } from "./FeedToolbar";
 import { FeedFilterBar } from "./FeedFilterBar";
 import { FeedSearchBar } from "./FeedSearchBar";
 import { FeedCard } from "./FeedCard";
@@ -332,25 +331,8 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
 
   // ── Render ──
   return (
-    <div className="flex flex-col flex-1 min-h-0 w-full space-y-6 animate-[rv-fade-up_0.35s_ease-out_both]">
-
-      {/* Toolbar */}
-      <FeedToolbar
-        totalVisible={feed.visibleItems.length}
-        totalFiltered={feed.filteredItems.length}
-        gridDensity={feed.gridDensity}
-        setGridDensity={feed.setGridDensity}
-        sortOption={feed.sortOption}
-        setSortOption={feed.setSortOption}
-        feedViewMode={feed.feedViewMode}
-        onChangeFeedViewMode={feed.handleFeedViewModeChange}
-        onShuffle={feed.handleShuffle}
-        onRefresh={feed.handleRefresh}
-        isLoading={feed.isLoading}
-        libraryConfig={feed.libraryConfig}
-      />
-
-      {/* Filter bar */}
+    <div className="flex flex-col flex-1 min-h-0 w-full space-y-4 animate-[rv-fade-up_0.35s_ease-out_both]">
+      {/* Filter bar with 3-dots actions menu */}
       <FeedFilterBar
         filterType={feed.filterType}
         setFilterType={feed.setFilterType}
@@ -368,6 +350,15 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         hasActiveFilters={feed.hasActiveFilters}
         onClearAll={feed.handleClearAllFilters}
         onResetVisibleLimit={() => feed.setVisibleLimit(INITIAL_BATCH_SIZE)}
+        gridDensity={feed.gridDensity}
+        setGridDensity={feed.setGridDensity}
+        sortOption={feed.sortOption}
+        setSortOption={feed.setSortOption}
+        feedViewMode={feed.feedViewMode}
+        onChangeFeedViewMode={feed.handleFeedViewModeChange}
+        onShuffle={feed.handleShuffle}
+        onRefresh={feed.handleRefresh}
+        isLoading={feed.isLoading}
       />
 
       {/* Search */}
@@ -481,7 +472,7 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           title="Back to Top"
           aria-label="Scroll back to top"
-          className="fixed bottom-6 right-6 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-glow-md)] transition-all hover:scale-110 active:scale-95 cursor-pointer"
+          className="fixed bottom-6 right-6 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)] border border-[var(--accent-border)] transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-md"
         >
           <ArrowUp className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
         </button>

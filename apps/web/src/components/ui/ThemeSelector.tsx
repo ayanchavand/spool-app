@@ -41,9 +41,9 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
             <button
               key={preset.id}
               onClick={() => setTheme(preset.id as ThemeId)}
-              className={`group relative flex flex-col p-4 rounded-xl text-left border transition-all duration-200 cursor-pointer overflow-hidden ${
+              className={`group relative flex flex-col p-4 rounded-none text-left border transition-all duration-200 cursor-pointer overflow-hidden ${
                 isActive
-                  ? "bg-[var(--surface-3)] border-[var(--accent)] shadow-[var(--shadow-glow-sm)] ring-1 ring-[var(--accent)]"
+                  ? "bg-[var(--surface-3)] border-[var(--accent)] ring-1 ring-[var(--accent)]"
                   : "bg-[var(--surface-2)] border-[var(--border-default)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-3)]"
               }`}
             >
@@ -51,7 +51,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
               <div className="flex items-center justify-between w-full mb-3">
                 <div className="flex items-center gap-2.5">
                   <div
-                    className="w-4 h-4 rounded-full shadow-sm flex items-center justify-center transition-transform group-hover:scale-110"
+                    className="w-4 h-4 rounded-none border border-[var(--border-default)] shadow-xs flex items-center justify-center transition-transform group-hover:scale-105"
                     style={{ background: preset.accentGradient }}
                   />
                   <span className="font-semibold text-sm text-[var(--text-primary)]">
@@ -59,7 +59,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
                   </span>
                 </div>
                 {isActive && (
-                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[var(--accent)] text-[var(--accent-text)]">
+                  <span className="flex items-center justify-center w-5 h-5 rounded-none bg-[var(--accent)] text-[var(--accent-text)]">
                     <Check size={12} strokeWidth={3} />
                   </span>
                 )}
@@ -68,15 +68,15 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
               {/* Color Swatches */}
               <div className="flex items-center gap-1.5 mb-2.5">
                 <div
-                  className="h-2 rounded-full flex-1 border border-[var(--border-default)]"
+                  className="h-2 rounded-none flex-1 border border-[var(--border-default)]"
                   style={{ background: preset.bgPreview }}
                 />
                 <div
-                  className="h-2 rounded-full flex-2 border border-[var(--border-default)]"
+                  className="h-2 rounded-none flex-2 border border-[var(--border-default)]"
                   style={{ background: preset.accentGradient }}
                 />
                 <div
-                  className="h-2 rounded-full flex-1 border border-[var(--border-default)]"
+                  className="h-2 rounded-none flex-1 border border-[var(--border-default)]"
                   style={{ background: preset.primaryColor }}
                 />
               </div>
@@ -95,14 +95,14 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
     <div className="relative inline-block text-left" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] h-8 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center justify-center gap-1.5 ${
+        className={`rv-btn rv-btn-ghost hover:bg-[var(--surface-3)] h-8 rounded-none border border-[var(--border-subtle)] hover:border-[var(--border-hover)] transition-all flex items-center justify-center gap-1.5 ${
           showLabel ? "px-2" : "w-8 p-0"
         }`}
         title="Switch Visual Theme"
         aria-label="Switch Visual Theme"
       >
         <div
-          className="w-3 h-3 rounded-full shadow-xs ring-1 ring-[var(--border-strong)] transition-transform group-hover:scale-110 flex-shrink-0"
+          className="w-3 h-3 rounded-none shadow-xs border border-[var(--border-strong)] transition-transform group-hover:scale-105 flex-shrink-0"
           style={{ background: themeMeta.accentGradient }}
         />
         {showLabel && (
@@ -117,7 +117,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
 
       {isOpen && (
         <div
-          className="absolute left-0 bottom-full mb-2 w-56 rounded-xl bg-[var(--surface-4)] border border-[var(--border-strong)] shadow-[var(--shadow-xl)] z-[var(--z-dropdown)] p-1.5 backdrop-blur-[var(--glass-blur-lg)]"
+          className="absolute left-0 bottom-full mb-2 w-56 rounded-none bg-[var(--surface-4)] border border-[var(--border-strong)] shadow-[var(--shadow-xl)] z-[var(--z-dropdown)] p-1.5"
           style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
         >
           <div className="px-3 py-2 border-b border-[var(--border-subtle)] mb-1 flex items-center justify-between">
@@ -136,7 +136,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
                     setTheme(preset.id as ThemeId);
                     setIsOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-none text-left text-xs transition-colors cursor-pointer ${
                     isActive
                       ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
@@ -144,7 +144,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
                 >
                   <div className="flex items-center gap-2.5">
                     <div
-                      className="w-3.5 h-3.5 rounded-full border border-[var(--border-strong)] shadow-xs flex-shrink-0"
+                      className="w-3.5 h-3.5 rounded-none border border-[var(--border-strong)] shadow-xs flex-shrink-0"
                       style={{ background: preset.accentGradient }}
                     />
                     <span>{preset.name}</span>

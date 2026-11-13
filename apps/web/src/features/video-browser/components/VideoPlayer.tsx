@@ -2,16 +2,18 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import {
   Play,
   Pause,
-  PlayCircle,
-  Gauge,
   Repeat,
   Camera,
   Keyboard,
   PictureInPicture2,
-  FastForward,
+  StepBack,
+  StepForward,
+  ChevronsLeft,
+  ChevronsRight,
   Rewind,
-  Sparkles,
-  Zap,
+  FastForward,
+  MoreHorizontal,
+  Loader2,
 } from 'lucide-react';
 import {
   AnimatedPlayPause,
@@ -21,6 +23,80 @@ import {
 import { captureFrame, ApiError } from '../../../lib/api';
 import { KeyboardHelp } from './KeyboardHelp';
 import { useToast } from '../../../components/ui/ToastProvider';
+
+const TIME_DISPLAY_STORAGE_KEY = 'rv.player.timeDisplay';
+const SPEED_OPTIONS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4];
+
+type TimeDisplayMode = 'timecode' | 'frames';
+
+function readTimeDisplayMode(): TimeDisplayMode {
+  try {
+    return localStorage.getItem(TIME_DISPLAY_STORAGE_KEY) === 'frames' ? 'frames' : 'timecode';
+  } catch {
+    return 'timecode';
+  }
+}
+
+/** Borderless 36px icon button used across the control row (large enough for a pen). */
+function ControlButton({
+  label,
+  onClick,
+  active,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        active
+          ? 'bg-[var(--accent-muted)] text-[var(--accent)]'
+          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Row inside the ⋯ menu: icon + label on the left, shortcut hint on the right. */
+function MenuItem({
+  icon,
+  label,
+  shortcut,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  shortcut?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus-visible:outline-none focus-visible:bg-[var(--surface-3)] cursor-pointer"
+    >
+      <span className="text-[var(--text-secondary)]">{icon}</span>
+      <span className="flex-1">{label}</span>
+      {shortcut && (
+        <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">{shortcut}</kbd>
+      )}
+    </button>
+  );
+}
 
 interface VideoPlayerProps {
   rootPath: string;
@@ -62,15 +138,27 @@ export function VideoPlayer({
   const [isLooping, setIsLooping] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [resolutionText, setResolutionText] = useState('1080p · 24fps');
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
 
   const [isCapturing, setIsCapturing] = useState(false);
   const [shutterFlash, setShutterFlash] = useState(false);
-  const [captureResult, setCaptureResult] = useState<string | null>(null);
-  const [captureError, setCaptureError] = useState<string | null>(null);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
+
+  // One time readout that toggles between timecode and frame count (remembered).
+  const [timeDisplay, setTimeDisplay] = useState<TimeDisplayMode>(readTimeDisplayMode);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  // Brief on-video message for state changes (speed, frame step, loop) instead of
+  // permanent overlay badges.
+  const [osd, setOsd] = useState<{ text: string; key: number } | null>(null);
+  const osdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashOsd = useCallback((text: string) => {
+    if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
+    setOsd((prev) => ({ text, key: (prev?.key ?? 0) + 1 }));
+    osdTimerRef.current = setTimeout(() => setOsd(null), 900);
+  }, []);
 
   const [isPiPActive, setIsPiPActive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -112,50 +200,71 @@ export function VideoPlayer({
     return isNaN(num) || num <= 0 ? 24 : num;
   }, [framerate]);
 
-  // Format SMPTE Timecode (HH:MM:SS:FF)
-  const smpteTimecode = useMemo(() => {
-    const totalFrames = Math.floor(currentTime * parsedFps);
-    const fpsInt = Math.round(parsedFps);
-    const hrs = Math.floor(totalFrames / (3600 * fpsInt));
-    const mins = Math.floor((totalFrames % (3600 * fpsInt)) / (60 * fpsInt));
-    const secs = Math.floor((totalFrames % (60 * fpsInt)) / fpsInt);
-    const frames = totalFrames % fpsInt;
-
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
-  }, [currentTime, parsedFps]);
-
   // Total & Current Frame Numbers
-  const currentFrameNumber = useMemo(() => {
-    return Math.floor(currentTime * parsedFps);
-  }, [currentTime, parsedFps]);
+  // Small epsilon: video timestamps like 0.0333… * 30 land just under the integer.
+  const timeToFrame = useCallback(
+    (sec: number) => Math.floor(Math.max(0, sec) * parsedFps + 1e-3),
+    [parsedFps]
+  );
 
-  const totalFramesCount = useMemo(() => {
-    return Math.floor(duration * parsedFps);
-  }, [duration, parsedFps]);
+  const currentFrameNumber = useMemo(() => timeToFrame(currentTime), [currentTime, timeToFrame]);
 
   const effectiveDuration = duration > 0 ? duration : (videoRef.current?.duration || 0);
 
-  // Sync resolution label
-  useEffect(() => {
-    if (videoWidth && videoHeight) {
-      let label = '';
-      if (videoWidth === 3840 && videoHeight === 2160) label = '4K';
-      else if (videoHeight === 2160) label = '2160p';
-      else if (videoHeight === 1440) label = '1440p';
-      else if (videoHeight === 1080) label = '1080p';
-      else if (videoHeight === 720) label = '720p';
-      else if (videoHeight === 480) label = '480p';
-      else label = `${videoWidth}x${videoHeight}`;
+  const totalFramesCount = useMemo(() => {
+    return Math.floor((effectiveDuration || 0) * parsedFps);
+  }, [effectiveDuration, parsedFps]);
 
-      if (framerate) {
-        label += ` · ${framerate}`;
+  // Compact timecode: drops the hours field for videos shorter than an hour.
+  const formatCompactTimecode = useCallback(
+    (sec: number) => {
+      const fpsInt = Math.max(1, Math.round(parsedFps));
+      const totalFrames = Math.floor(Math.max(0, sec) * parsedFps + 1e-3);
+      const hrs = Math.floor(totalFrames / (3600 * fpsInt));
+      const mins = Math.floor((totalFrames % (3600 * fpsInt)) / (60 * fpsInt));
+      const secs = Math.floor((totalFrames % (60 * fpsInt)) / fpsInt);
+      const frames = totalFrames % fpsInt;
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      const base = `${pad(mins)}:${pad(secs)}:${pad(frames)}`;
+      return duration >= 3600 ? `${pad(hrs)}:${base}` : base;
+    },
+    [parsedFps, duration]
+  );
+
+  function toggleTimeDisplay() {
+    setTimeDisplay((prev) => {
+      const next: TimeDisplayMode = prev === 'timecode' ? 'frames' : 'timecode';
+      try {
+        localStorage.setItem(TIME_DISPLAY_STORAGE_KEY, next);
+      } catch {}
+      return next;
+    });
+  }
+
+  // Close the ⋯ menu on outside click or Escape
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
       }
-      setResolutionText(label);
-    } else {
-      setResolutionText('1080p · 24fps');
-    }
-  }, [videoWidth, videoHeight, framerate]);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMoreMenu(false);
+    };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showMoreMenu]);
+
+  useEffect(() => {
+    return () => {
+      if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
+    };
+  }, []);
 
   // Playback rate, volume, looping setup
   useEffect(() => {
@@ -266,23 +375,6 @@ export function VideoPlayer({
     }
   }
 
-  function formatTime(sec: number): string {
-    if (isNaN(sec) || sec < 0) return '00:00';
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  }
-
-  function formatTimecodeForSeconds(sec: number, fpsVal: number): string {
-    const totalFrames = Math.floor(sec * fpsVal);
-    const fpsInt = Math.max(1, Math.round(fpsVal));
-    const hrs = Math.floor(totalFrames / (3600 * fpsInt));
-    const mins = Math.floor((totalFrames % (3600 * fpsInt)) / (60 * fpsInt));
-    const secs = Math.floor((totalFrames % (60 * fpsInt)) / fpsInt);
-    const frames = totalFrames % fpsInt;
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
-  }
 
   const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !scrubberTrackRef.current) return;
@@ -402,18 +494,22 @@ export function VideoPlayer({
     }
   }
 
+  function stepFrames(frames: number) {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const target = vid.currentTime + (1 / parsedFps) * frames;
+    seekToTime(target);
+    const maxDuration = vid.duration || duration || 0;
+    const clamped = Math.max(0, Math.min(maxDuration, target));
+    flashOsd(`Frame ${timeToFrame(clamped).toLocaleString()}`);
+  }
+
   function stepFrameForward(frames = 1) {
-    if (videoRef.current) {
-      const frameDelta = (1 / parsedFps) * frames;
-      seekToTime(videoRef.current.currentTime + frameDelta);
-    }
+    stepFrames(frames);
   }
 
   function stepFrameBackward(frames = 1) {
-    if (videoRef.current) {
-      const frameDelta = (1 / parsedFps) * frames;
-      seekToTime(videoRef.current.currentTime - frameDelta);
-    }
+    stepFrames(-frames);
   }
 
   function changePlayRate(rate: number) {
@@ -421,6 +517,13 @@ export function VideoPlayer({
     if (videoRef.current) {
       videoRef.current.playbackRate = rate;
     }
+    flashOsd(`${rate}x`);
+  }
+
+  function toggleLoop() {
+    const next = !isLooping;
+    setIsLooping(next);
+    flashOsd(next ? 'Loop on' : 'Loop off');
   }
 
   // ─── NLE Shuttle Control (J/K/L) ──────────────────────────────────────────
@@ -524,32 +627,25 @@ export function VideoPlayer({
     setShutterFlash(true);
     setTimeout(() => setShutterFlash(false), 150);
 
-    setCaptureError(null);
-    setCaptureResult(null);
-
     try {
       const response = await captureFrame({
         rootPath,
         mediaPath: selectedMediaPath,
         timestamp: videoRef.current.currentTime,
       });
-      setCaptureResult(response.savedPath);
       const filename = response.savedPath.split('/').pop() || 'captured_frame.png';
       showToast({
         type: 'success',
         title: 'Frame Captured',
         message: `Saved snapshot as "${filename}".`,
       });
-      setTimeout(() => setCaptureResult(null), 5000);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to capture frame.';
-      setCaptureError(msg);
       showToast({
         type: 'error',
         title: 'Capture Failed',
         message: msg,
       });
-      setTimeout(() => setCaptureError(null), 5000);
     } finally {
       setIsCapturing(false);
     }
@@ -619,20 +715,32 @@ export function VideoPlayer({
       } else if (keyLower === 'm') {
         e.preventDefault();
         handleToggleMute();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowKeyboardHelp((prev) => !prev);
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [playRate, isMuted, parsedFps]);
+  }, [playRate, isMuted, parsedFps, duration, flashOsd]);
 
-  const speedOptions = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  const progressPct =
+    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+
+  function runMenuAction(action: () => void) {
+    setShowMoreMenu(false);
+    action();
+  }
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-3 group/player w-full">
-      {/* Video Viewport with HUD overlays */}
+    <div ref={containerRef} className="flex flex-col w-full">
+      {/* One player block: video, scrubber and controls joined together */}
+      {/* No overflow-hidden here so the ⋯ menu can extend past the block; the video rounds its own corners. */}
+      <div className="@container flex flex-col w-full rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] shadow-xl">
+      {/* Video Viewport */}
       <div
-        className="relative w-full overflow-hidden rounded-xl bg-black shadow-2xl group mx-auto flex items-center justify-center"
+        className="relative w-full overflow-hidden rounded-t-[15px] bg-black group mx-auto flex items-center justify-center"
         style={{
           aspectRatio: dynamicAspectRatio,
           maxHeight: 'calc(100vh - 12rem)',
@@ -645,36 +753,16 @@ export function VideoPlayer({
           }`}
         />
 
-        {/* Top Viewfinder HUD Overlays: Status Pill, Timecode, Resolution */}
-        <div className="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-center justify-between gap-2">
-          {/* Status Indicator Pill */}
-          <div className="flex items-center gap-2 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[11px] font-mono tracking-wider">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isPaused ? 'bg-[var(--accent)]' : 'bg-emerald-400 animate-pulse'
-              }`}
-            />
-            <span className="font-bold text-white uppercase">
-              {isPaused ? 'PAUSED' : `PLAYING ${playRate !== 1 ? `(${playRate}x)` : ''}`}
-            </span>
+        {/* Momentary on-screen message (speed / frame step / loop) */}
+        {osd && (
+          <div
+            key={osd.key}
+            role="status"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-black/70 px-2.5 py-1 font-mono text-xs text-white backdrop-blur-md animate-[rv-fade-in_0.12s_ease-out]"
+          >
+            {osd.text}
           </div>
-
-          {/* Timecode & Resolution HUD */}
-          <div className="flex items-center gap-2 font-mono text-[11px] tracking-wider text-white/80">
-            <div className="hidden sm:flex items-center gap-2 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-[var(--accent)] font-bold">
-              <span>TC {smpteTimecode}</span>
-              <span className="text-white/30">|</span>
-              <span className="text-white/60 font-medium">
-                F#{currentFrameNumber.toLocaleString()} / {totalFramesCount.toLocaleString()}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 rounded-xl bg-black/75 px-3 py-1.5 backdrop-blur-md border border-white/10 text-white/80">
-              <span>{resolutionText}</span>
-            </div>
-          </div>
-        </div>
-
-
+        )}
 
         {/* HTML5 Video Element & Stylus Tap Viewport */}
         <div
@@ -739,15 +827,6 @@ export function VideoPlayer({
               if (w && h) {
                 setIntrinsicWidth(w);
                 setIntrinsicHeight(h);
-                let label = '';
-                if (w === 3840 && h === 2160) label = '4K';
-                else if (h === 2160) label = '2160p';
-                else if (h === 1440) label = '1440p';
-                else if (h === 1080) label = '1080p';
-                else if (h === 720) label = '720p';
-                else if (h === 480) label = '480p';
-                else label = `${w}x${h}`;
-                setResolutionText(label);
               }
             }}
           >
@@ -772,8 +851,8 @@ export function VideoPlayer({
         </div>
       </div>
 
-      {/* ── Dedicated Stylus Pen Precision Scrubber Deck ────────────────────────── */}
-      <div className="flex flex-col gap-1.5 w-full rounded-2xl bg-[var(--surface-2)] border border-[var(--border-default)] p-3 shadow-md select-none touch-none">
+      {/* ── Scrubber (attached directly under the video) ── */}
+      <div className="flex flex-col w-full px-3 pt-1.5 select-none touch-none">
         {/* Scrubber Hit Target & Track (32px touch target) */}
         <div
           ref={scrubberTrackRef}
@@ -786,6 +865,7 @@ export function VideoPlayer({
           aria-valuemin={0}
           aria-valuemax={effectiveDuration || 100}
           aria-valuenow={currentTime}
+          aria-valuetext={`${formatCompactTimecode(currentTime)}, frame ${currentFrameNumber}`}
         >
           {/* Base Background Track */}
           <div className="relative h-2 w-full rounded-full bg-[var(--surface-4)] group-hover/scrub:h-2.5 transition-all duration-150 overflow-hidden">
@@ -840,280 +920,175 @@ export function VideoPlayer({
               }}
               className="absolute -top-9 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-1.5 rounded-lg bg-black/90 px-2.5 py-1 border border-white/20 text-[10px] font-mono text-white shadow-2xl backdrop-blur-md whitespace-nowrap"
             >
-              <span className="text-[var(--accent)] font-bold">{formatTimecodeForSeconds(scrubHoverTime, parsedFps)}</span>
-              <span className="text-white/30">|</span>
-              <span className="text-white/70">F#{Math.floor(scrubHoverTime * parsedFps)}</span>
-              <span className="text-white/30">|</span>
-              <span>{formatTime(scrubHoverTime)}</span>
+              <span className="text-white font-bold">{formatCompactTimecode(scrubHoverTime)}</span>
+              <span className="text-white/30">·</span>
+              <span className="text-white/70">Frame {timeToFrame(scrubHoverTime).toLocaleString()}</span>
             </div>
           )}
         </div>
 
-        {/* Timecode & Frame Stats Row Underneath Scrubber */}
-        <div className="flex items-center justify-between px-1 text-[11px] font-mono text-[var(--text-secondary)]">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[var(--text-primary)]">{formatTime(currentTime)}</span>
-            <span className="text-white/20">/</span>
-            <span className="text-[var(--text-tertiary)]">{formatTime(duration)}</span>
-            <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[var(--surface-3)] text-[10px] text-[var(--accent)] font-semibold border border-[var(--border-subtle)]">
-              TC {smpteTimecode}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="text-[var(--text-tertiary)] text-[10px]">
-              Frame {currentFrameNumber.toLocaleString()} / {totalFramesCount.toLocaleString()}
-            </span>
-            <span className="hidden sm:inline text-white/20">|</span>
-            <span className="hidden sm:inline text-[10px] text-[var(--text-secondary)]">
-              -{formatTime(Math.max(0, duration - currentTime))}
-            </span>
-          </div>
-        </div>
       </div>
 
-      {/* Frame Capture Feedback Banner */}
-      {(captureResult || captureError) && (
-        <div
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[11px] font-mono uppercase tracking-wider shadow-lg animate-[rv-fade-up_0.2s_ease-out] ${
-            captureResult
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-          }`}
+      {/* ── Single control row ── */}
+      <div className="flex items-center gap-1 px-2 pb-2 pt-0.5 text-xs">
+        {/* Play / Pause: the only filled button */}
+        <button
+          type="button"
+          onClick={togglePlayPause}
+          title={isPaused ? 'Play (Space)' : 'Pause (Space)'}
+          aria-label={isPaused ? 'Play' : 'Pause'}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-text)] hover:brightness-110 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-2)]"
         >
-          <span className={`h-2 w-2 rounded-full ${captureResult ? 'bg-emerald-400 animate-ping' : 'bg-rose-400'}`} />
-          <span>
-            {captureResult ? `Captured frame saved: ${captureResult.split('/').pop()}` : `Error: ${captureError}`}
-          </span>
-        </div>
-      )}
+          <AnimatedPlayPause size={16} isPlaying={!isPaused} />
+        </button>
 
-      {/* Expandable Trimmer / Children Slot (Right above playback & frame-stepping controls) */}
-      {children}
+        <ControlButton label="Previous frame (,)" onClick={() => stepFrameBackward(1)}>
+          <StepBack className="h-4 w-4" />
+        </ControlButton>
+        <ControlButton label="Next frame (.)" onClick={() => stepFrameForward(1)}>
+          <StepForward className="h-4 w-4" />
+        </ControlButton>
 
-      {/* Pro Control Toolbar Panel */}
-      <div className="flex flex-col gap-3 p-3.5 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] shadow-[var(--shadow-lg)] backdrop-blur-xl text-xs">
-        {/* Row 1: Play/Pause, Shuttle & Frame Step Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-          {/* Primary Play/Pause & NLE Shuttle Buttons */}
-          <div className="flex items-center gap-2">
-            {/* Direct Play/Pause Button */}
-            <button
-              type="button"
-              onClick={togglePlayPause}
-              title={isPaused ? "Play (Space / K)" : "Pause (Space / K)"}
-              aria-label={isPaused ? "Play" : "Pause"}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 font-mono text-[11px] font-bold transition cursor-pointer shadow-xs ${
-                isPaused
-                  ? "bg-[var(--accent)] text-[var(--accent-text)] hover:brightness-110"
-                  : "bg-[var(--surface-3)] border border-[var(--border-default)] text-[var(--text-primary)] hover:bg-[var(--surface-4)]"
-              }`}
-            >
-              <AnimatedPlayPause size={15} isPlaying={!isPaused} className={isPaused ? "currentColor" : "text-emerald-400"} />
-              <span>{isPaused ? "Play" : "Pause"}</span>
-            </button>
+        {/* One time readout: click to switch between timecode and frame count */}
+        <button
+          type="button"
+          onClick={toggleTimeDisplay}
+          title={timeDisplay === 'timecode' ? 'Show frame count' : 'Show timecode'}
+          aria-label={
+            timeDisplay === 'timecode'
+              ? `Timecode ${formatCompactTimecode(currentTime)}. Click to show frame count`
+              : `Frame ${currentFrameNumber} of ${totalFramesCount}. Click to show timecode`
+          }
+          className="ml-1 flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 font-mono text-xs tabular-nums hover:bg-[var(--surface-3)] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          {timeDisplay === 'timecode' ? (
+            <>
+              <span className="font-semibold text-[var(--text-primary)]">{formatCompactTimecode(currentTime)}</span>
+              <span className="hidden @md:inline text-[var(--text-tertiary)]">/ {formatCompactTimecode(effectiveDuration)}</span>
+            </>
+          ) : (
+            <>
+              <span className="font-semibold text-[var(--text-primary)]">F {currentFrameNumber.toLocaleString()}</span>
+              <span className="hidden @md:inline text-[var(--text-tertiary)]">/ {totalFramesCount.toLocaleString()}</span>
+            </>
+          )}
+        </button>
 
-            {/* Shuttle Group (J / K / L) */}
-            <div className="flex items-center gap-1 bg-[var(--surface-3)] p-1 rounded-xl border border-[var(--border-default)]">
-              <button
-                type="button"
-                onClick={handleShuttleReverse}
-                title="Shuttle Reverse / Slow down (J)"
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-              >
-                <Rewind className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span className="hidden sm:inline font-bold">J</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleShuttlePause}
-                title="Pause Playback (K / Space)"
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-              >
-                <span className="font-bold">K</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleShuttleForward}
-                title="Shuttle Forward / Speed up (L)"
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-              >
-                <FastForward className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span className="hidden sm:inline font-bold">L</span>
-              </button>
-            </div>
+        <div className="flex-1 min-w-0" />
 
-            {/* Quick 5s Skip Buttons */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => skipBackward(5)}
-                title="Skip 5s Back (Left Arrow)"
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-              >
-                -5s
-              </button>
-              <button
-                type="button"
-                onClick={() => skipForward(5)}
-                title="Skip 5s Forward (Right Arrow)"
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-              >
-                +5s
-              </button>
-            </div>
-          </div>
+        {/* Speed */}
+        <select
+          value={playRate}
+          onChange={(e) => changePlayRate(parseFloat(e.target.value))}
+          aria-label="Playback speed"
+          title="Playback speed (J / L)"
+          className="h-9 shrink-0 rounded-lg bg-transparent px-2 font-mono text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          {SPEED_OPTIONS.map((rate) => (
+            <option key={rate} value={rate} className="bg-[var(--surface-2)] text-[var(--text-primary)]">
+              {rate}x
+            </option>
+          ))}
+        </select>
 
-          {/* Precise Frame Stepping Buttons */}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => stepFrameBackward(5)}
-              title="Step 5 Frames Back (Shift + Comma)"
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-            >
-              -5f
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrameBackward(1)}
-              title="Step 1 Frame Back (Comma)"
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-            >
-              ◀ 1f
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrameForward(1)}
-              title="Step 1 Frame Forward (Period)"
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-            >
-              1f ▶
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrameForward(5)}
-              title="Step 5 Frames Forward (Shift + Period)"
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-3)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-4)] transition cursor-pointer"
-            >
-              +5f
-            </button>
-          </div>
+        <ControlButton label={isLooping ? 'Loop on' : 'Loop off'} onClick={toggleLoop} active={isLooping}>
+          <Repeat className="h-4 w-4" />
+        </ControlButton>
 
-          {/* Mute & Volume Control */}
-          <div className="flex items-center gap-2 bg-[var(--surface-3)] border border-[var(--border-default)] rounded-xl px-3 py-1.5">
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
-              className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-              aria-label={isMuted ? 'Unmute' : 'Mute'}
-            >
-              <AnimatedVolume size={15} isMuted={isMuted || volume === 0} className={isMuted || volume === 0 ? "text-rose-400" : "text-[var(--accent)]"} />
-            </button>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={isMuted ? 0 : volume}
-              onChange={handleVolumeChange}
-              className="w-16 h-1 rounded-lg appearance-none cursor-pointer"
-              style={{ accentColor: 'var(--accent)' }}
-              title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
-              aria-label="Volume slider"
-            />
-          </div>
+        <ControlButton
+          label={isPaused ? 'Capture frame to library (C)' : 'Pause to capture a frame (C)'}
+          onClick={handleCaptureFrame}
+          disabled={isCapturing || !isPaused}
+        >
+          {isCapturing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+        </ControlButton>
+
+        {/* Mute, with the volume slider revealed on hover / focus */}
+        <div className="group/vol flex shrink-0 items-center">
+          <ControlButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={handleToggleMute}>
+            <AnimatedVolume size={16} isMuted={isMuted || volume === 0} />
+          </ControlButton>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={isMuted ? 0 : volume}
+            onChange={handleVolumeChange}
+            aria-label="Volume"
+            title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+            className="h-1 w-0 cursor-pointer opacity-0 transition-all duration-150 group-hover/vol:mr-1 group-hover/vol:w-16 group-hover/vol:opacity-100 focus:mr-1 focus:w-16 focus:opacity-100"
+            style={{ accentColor: 'var(--accent)' }}
+          />
         </div>
 
-        {/* Row 2: Speed Spectrum Presets & Pro Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Playback Speed Spectrum Buttons */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-            <Gauge className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-            <div className="flex items-center gap-1">
-              {speedOptions.map((rate) => {
-                const isSelected = playRate === rate;
-                return (
-                  <button
-                    key={rate}
-                    type="button"
-                    onClick={() => changePlayRate(rate)}
-                    className={`rounded-md px-2 py-1 font-mono text-[10px] transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[var(--accent)] font-bold text-[var(--accent-text)] shadow-xs'
-                        : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {rate}x
-                  </button>
-                );
-              })}
+        {/* ⋯ Everything else */}
+        <div className="relative shrink-0" ref={moreMenuRef}>
+          <ControlButton
+            label="More playback options"
+            onClick={() => setShowMoreMenu((prev) => !prev)}
+            active={showMoreMenu}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </ControlButton>
+
+          {showMoreMenu && (
+            <div
+              role="menu"
+              aria-label="More playback options"
+              className="absolute bottom-full right-0 z-50 mb-2 flex w-60 flex-col gap-0.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1.5 shadow-2xl animate-[rv-fade-up_0.12s_ease-out]"
+            >
+              <MenuItem
+                icon={<ChevronsLeft className="h-4 w-4" />}
+                label="Back 5 frames"
+                shortcut="Shift+,"
+                onClick={() => runMenuAction(() => stepFrameBackward(5))}
+              />
+              <MenuItem
+                icon={<ChevronsRight className="h-4 w-4" />}
+                label="Forward 5 frames"
+                shortcut="Shift+."
+                onClick={() => runMenuAction(() => stepFrameForward(5))}
+              />
+              <MenuItem
+                icon={<Rewind className="h-4 w-4" />}
+                label="Back 10 seconds"
+                shortcut="←"
+                onClick={() => runMenuAction(() => skipBackward(10))}
+              />
+              <MenuItem
+                icon={<FastForward className="h-4 w-4" />}
+                label="Forward 10 seconds"
+                shortcut="→"
+                onClick={() => runMenuAction(() => skipForward(10))}
+              />
+              <div className="my-1 h-px bg-[var(--border-subtle)]" />
+              <MenuItem
+                icon={<PictureInPicture2 className="h-4 w-4" />}
+                label={isPiPActive ? 'Exit picture-in-picture' : 'Picture-in-picture'}
+                shortcut="P"
+                onClick={() => runMenuAction(handleTogglePiP)}
+              />
+              <MenuItem
+                icon={<AnimatedMaximize size={16} isFullscreen={isFullscreen} />}
+                label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                shortcut="F"
+                onClick={() => runMenuAction(handleToggleFullscreen)}
+              />
+              <MenuItem
+                icon={<Keyboard className="h-4 w-4" />}
+                label="Keyboard shortcuts"
+                shortcut="?"
+                onClick={() => runMenuAction(() => setShowKeyboardHelp(true))}
+              />
             </div>
-          </div>
-
-          {/* Action Tools: Loop, Capture, PiP, Fullscreen, Keyboard Help */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsLooping(!isLooping)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition cursor-pointer ${
-                isLooping
-                  ? 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] font-bold'
-                  : 'border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Repeat className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Loop: {isLooping ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCaptureFrame}
-              disabled={isCapturing || !isPaused}
-              title={!isPaused ? 'Pause video first to capture frame (C)' : 'Capture frame snapshot (C)'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>{isCapturing ? 'Saving…' : 'Capture (C)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleTogglePiP}
-              title="Picture-in-Picture (P)"
-              aria-label="Picture-in-Picture"
-              className={`p-1.5 rounded-lg border transition cursor-pointer ${
-                isPiPActive
-                  ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]'
-                  : 'border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)]'
-              }`}
-            >
-              <PictureInPicture2 className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              title="Fullscreen (F)"
-              aria-label="Fullscreen"
-              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
-            >
-              <AnimatedMaximize size={14} isFullscreen={isFullscreen} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowKeyboardHelp(true)}
-              title="Keyboard Shortcuts (?)"
-              aria-label="Keyboard Shortcuts"
-              className="p-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition cursor-pointer"
-            >
-              <Keyboard className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          )}
         </div>
       </div>
+      </div>
+
+      {/* Clip studio slot: lives outside the player block so a closed editor leaves no gap */}
+      {children}
 
       <KeyboardHelp isOpen={showKeyboardHelp} onClose={() => setShowKeyboardHelp(false)} />
     </div>

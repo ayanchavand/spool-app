@@ -16,19 +16,14 @@ import {
   Check,
   X,
   Loader2,
-  Layers,
-  Monitor,
-  Clock,
   Search,
   Copy,
-  CheckCircle2,
   SlidersHorizontal,
   RefreshCw,
   VideoOff,
   Star,
-  Tag,
-  User,
   ScanLine,
+  MoreHorizontal,
 } from 'lucide-react';
 import { getVideoDetail, putVideoMetadata, regenerateThumbnails, apiUrl } from '../../lib/api';
 import { useToast } from '../../components/ui';
@@ -232,6 +227,108 @@ export function VideoDetail({
   const videoRating = typeof video.metadata?.rating === 'number' ? video.metadata.rating : 0;
   const videoArtist = typeof video.metadata?.artist === 'string' ? video.metadata.artist.trim() : '';
 
+  // Header ⋯ menu
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!showHeaderMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setShowHeaderMenu(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHeaderMenu(false);
+    };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showHeaderMenu]);
+
+  // The single details line under the title: source · resolution · fps · length · rating · artist · tags
+  const detailParts = useMemo(() => {
+    const parts: React.ReactNode[] = [];
+    const openDetails = () => setIsMetadataDrawerOpen(true);
+    const quietLink =
+      'hover:text-[var(--text-primary)] hover:underline underline-offset-2 cursor-pointer';
+
+    if (isMainPlaying && video.hasMainVideo === false) {
+      parts.push(
+        <span className="inline-flex items-center gap-1 text-rose-300">
+          <VideoOff className="h-3 w-3" />
+          Main video unavailable
+        </span>
+      );
+    } else if (isMainPlaying) {
+      parts.push(<span>Main video</span>);
+    } else {
+      parts.push(
+        <span className="font-medium text-[var(--accent-cyan)]">
+          Clip {activeClipIndex >= 0 ? activeClipIndex + 1 : ''}
+        </span>
+      );
+    }
+
+    if (video.width && video.height) {
+      parts.push(<span className="font-mono">{video.width}×{video.height}</span>);
+    }
+
+    if (video.framerate) {
+      const fpsNum = parseFloat(video.framerate);
+      parts.push(
+        <span className="font-mono">
+          {fpsNum > 0 && !video.framerate.includes('/') ? `${Number(fpsNum.toFixed(2))} fps` : video.framerate}
+        </span>
+      );
+    }
+
+    if (duration > 0) {
+      parts.push(<span className="font-mono">{formatDuration(duration)}</span>);
+    }
+
+    if (videoRating > 0) {
+      parts.push(
+        <button type="button" onClick={openDetails} className={`inline-flex items-center gap-1 ${quietLink}`} title="Edit rating">
+          <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
+          {videoRating}/5
+        </button>
+      );
+    }
+
+    if (videoArtist) {
+      parts.push(
+        <button type="button" onClick={openDetails} className={quietLink} title="Edit artist">
+          {videoArtist}
+        </button>
+      );
+    }
+
+    if (headerTags.length > 0) {
+      parts.push(
+        <button type="button" onClick={openDetails} className={quietLink} title="Edit tags">
+          {headerTags.slice(0, 3).map((t) => `#${t}`).join(' ')}
+          {headerTags.length > 3 ? ` +${headerTags.length - 3}` : ''}
+        </button>
+      );
+    }
+
+    return parts;
+  }, [
+    isMainPlaying,
+    video.hasMainVideo,
+    video.width,
+    video.height,
+    video.framerate,
+    activeClipIndex,
+    duration,
+    videoRating,
+    videoArtist,
+    headerTags,
+  ]);
+
   // Close drawer on ESC key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -245,25 +342,26 @@ export function VideoDetail({
 
   return (
     <div className="flex flex-col gap-6 min-h-[calc(100vh-5rem)] pb-16 animate-[rv-fade-in_0.2s_ease-out_both] max-w-[1720px] mx-auto w-full px-2 sm:px-6">
-      {/* ── Top Header Navigation & Meta Strip (Clean, Borderless) ────────────── */}
-      <div className="flex flex-col gap-3 pb-3 border-b border-[var(--border-subtle)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Back button + Video Title (Inline Editable) */}
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="rv-icon-btn shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
-                title="Back to library"
-                aria-label="Back to library"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            )}
+      {/* ── Header: title + one quiet details line on the left, a few actions on the right ── */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 pb-4 border-b border-[var(--border-subtle)]">
+        {/* Left: Back + title, details line underneath. The basis makes the actions wrap
+            below instead of squeezing the title when space is tight. */}
+        <div className="flex items-start gap-3 min-w-0 flex-1 basis-80">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="rv-icon-btn shrink-0 mt-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+              title="Back to library"
+              aria-label="Back to library"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
 
+          <div className="flex flex-col gap-1 min-w-0 flex-1">
             {isEditingTitle ? (
-              <div className="flex items-center gap-2 flex-1 min-w-0 max-w-xl">
+              <div className="flex items-center gap-2 min-w-0 max-w-xl">
                 <input
                   type="text"
                   value={editedTitle}
@@ -274,6 +372,7 @@ export function VideoDetail({
                   }}
                   className="rv-input rv-input-sm flex-1 min-w-0 font-medium text-sm text-[var(--text-primary)]"
                   placeholder="Enter video title…"
+                  aria-label="Video title"
                   autoFocus
                 />
                 <button
@@ -295,6 +394,7 @@ export function VideoDetail({
                   onClick={() => setIsEditingTitle(false)}
                   className="rv-btn rv-btn-ghost rv-btn-sm shrink-0"
                   title="Cancel (Esc)"
+                  aria-label="Cancel rename"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -307,251 +407,164 @@ export function VideoDetail({
                 <button
                   type="button"
                   onClick={handleStartRename}
-                  className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--surface-2)] transition-all shrink-0 cursor-pointer"
-                  title="Rename Video"
-                  aria-label="Rename Video"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--surface-2)] transition-all shrink-0 cursor-pointer"
+                  title="Rename video"
+                  aria-label="Rename video"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}
-          </div>
 
-          {/* Right: Actions + Metadata Drawer Trigger */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!isMainPlaying && video.hasMainVideo !== false && (
-              <button
-                type="button"
-                onClick={() => setSelectedMediaPath(video.mainVideoPath)}
-                className="rv-btn rv-btn-primary rv-btn-sm"
-              >
-                <PlayCircle className="h-4 w-4" />
-                <span>Play Main Video</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                const parsedFps = video.framerate ? parseFloat(video.framerate) : undefined;
-                navigate({
-                  view: 'ANALYZE_VIDEO',
-                  mediaPath: selectedMediaPath,
-                  initialTime: currentTime,
-                  backView: 'VIEW_VIDEO',
-                  framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
-                });
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-subtle)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] transition-all cursor-pointer shadow-sm"
-              title="Analyze video frame-by-frame and create animation sketches"
-            >
-              <ScanLine className="h-3.5 w-3.5" />
-              <span className="font-mono text-[11px] font-semibold">Analyze Video</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sendToBlenderWorkspace({
-                  rootPath,
-                  mediaPath: selectedMediaPath,
-                  title: videoDisplayTitle,
-                  mediaType: isMainPlaying ? "video" : "clip",
-                });
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-subtle)] hover:bg-[var(--accent-muted)] text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] transition-all cursor-pointer"
-              title="Send active video/clip to Blender 3D viewport"
-            >
-              <BlenderIcon size={14} />
-              <span className="font-mono text-[11px]">Send to Blender</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyPath}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-medium text-[var(--text-secondary)] transition-all cursor-pointer"
-              title="Copy relative path"
-            >
-              {copiedPath ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-400 font-mono text-[11px]">Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-                  <span className="font-mono text-[11px] truncate max-w-[140px]">
-                    {video.relativePath}
-                  </span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              disabled={isRefreshingThumb}
-              onClick={handleRefreshThumbnail}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-50"
-              title="Generate new cover thumbnail at a random timestamp"
-            >
-              {isRefreshingThumb ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              <span className="font-mono text-[11px] hidden sm:inline">New Cover</span>
-            </button>
-
-            {/* ── Metadata Drawer Open Button ── */}
-            <button
-              type="button"
-              onClick={() => setIsMetadataDrawerOpen(true)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                isMetadataDrawerOpen
-                  ? 'bg-[var(--accent)] text-[var(--accent-text)] ring-2 ring-[var(--accent)]/40 shadow-sm'
-                  : 'bg-[var(--surface-3)] text-[var(--text-primary)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)]'
-              }`}
-              title="Open video & clip metadata editor panel"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Edit Details</span>
-            </button>
+            {/* One quiet details line instead of a row of icon pills */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]">
+              {detailParts.map((part, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && <span aria-hidden="true" className="text-[var(--text-tertiary)]">·</span>}
+                  {part}
+                </React.Fragment>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Video Spec Badges & Tags Strip */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Active View Badge */}
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
-              isMainPlaying
-                ? video.hasMainVideo === false
-                  ? 'bg-rose-500/15 text-rose-300'
-                  : 'bg-[var(--accent-muted)] text-[var(--accent)]'
-                : 'bg-[var(--accent-cyan-muted)] text-[var(--accent-cyan)]'
-            }`}
+        {/* Right: one primary action, two secondary, the rest in ⋯ */}
+        <div className="flex items-center gap-2 shrink-0">
+          {!isMainPlaying && video.hasMainVideo !== false && (
+            <button
+              type="button"
+              onClick={() => setSelectedMediaPath(video.mainVideoPath)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)] transition cursor-pointer"
+            >
+              <PlayCircle className="h-4 w-4" />
+              <span>Back to main video</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const parsedFps = video.framerate ? parseFloat(video.framerate) : undefined;
+              navigate({
+                view: 'ANALYZE_VIDEO',
+                mediaPath: selectedMediaPath,
+                initialTime: currentTime,
+                backView: 'VIEW_VIDEO',
+                framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
+              });
+            }}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-text)] hover:brightness-110 text-xs font-semibold transition cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)]"
+            title="Analyze video frame-by-frame and create animation sketches"
           >
-            {isMainPlaying && video.hasMainVideo === false ? (
-              <>
-                <VideoOff className="h-3 w-3 text-rose-400" />
-                <span>Main Video Unavailable</span>
-              </>
-            ) : (
-              <>
-                <Film className="h-3 w-3" />
-                <span>
-                  {isMainPlaying
-                    ? 'Main Source Video'
-                    : `Clip ${activeClipIndex >= 0 ? activeClipIndex + 1 : ''}`}
-                </span>
-              </>
+            <ScanLine className="h-4 w-4" />
+            <span>Analyze</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              sendToBlenderWorkspace({
+                rootPath,
+                mediaPath: selectedMediaPath,
+                title: videoDisplayTitle,
+                mediaType: isMainPlaying ? 'video' : 'clip',
+              });
+            }}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            title={isMainPlaying ? 'Send this video to Blender' : 'Send this clip to Blender'}
+          >
+            <BlenderIcon size={15} />
+            <span className="hidden sm:inline">Blender</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsMetadataDrawerOpen(true)}
+            aria-pressed={isMetadataDrawerOpen}
+            className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              isMetadataDrawerOpen
+                ? 'bg-[var(--accent-muted)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]'
+            }`}
+            title="Edit tags, rating, artist and notes"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span className="hidden sm:inline">Details</span>
+          </button>
+
+          <div className="relative" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => setShowHeaderMenu((prev) => !prev)}
+              aria-label="More video actions"
+              aria-haspopup="menu"
+              aria-expanded={showHeaderMenu}
+              title="More video actions"
+              className={`flex h-9 w-9 items-center justify-center rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                showHeaderMenu
+                  ? 'bg-[var(--surface-3)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]'
+              }`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+
+            {showHeaderMenu && (
+              <div
+                role="menu"
+                aria-label="More video actions"
+                className="absolute right-0 top-full z-50 mt-2 flex w-56 flex-col gap-0.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1.5 shadow-2xl animate-[rv-fade-up_0.12s_ease-out]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    handleStartRename();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+                >
+                  <Pencil className="h-4 w-4 text-[var(--text-secondary)]" />
+                  <span>Rename</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    handleCopyPath();
+                    showToast({ type: 'success', title: 'Path Copied', message: video.relativePath });
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+                >
+                  <Copy className="h-4 w-4 text-[var(--text-secondary)]" />
+                  <span>Copy folder path</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isRefreshingThumb}
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    handleRefreshThumbnail();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="h-4 w-4 text-[var(--text-secondary)]" />
+                  <span>New cover image</span>
+                </button>
+              </div>
             )}
-          </span>
-
-          {/* Rating Badge */}
-          {videoRating > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsMetadataDrawerOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-subtle)] text-[var(--accent)] hover:bg-[var(--accent-muted)] transition cursor-pointer"
-              title="Click to edit rating in metadata panel"
-            >
-              <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
-              <span>{videoRating} / 5</span>
-            </button>
-          )}
-
-          {/* Artist Badge */}
-          {videoArtist && (
-            <button
-              type="button"
-              onClick={() => setIsMetadataDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-              title="Click to edit artist in metadata panel"
-            >
-              <User className="h-3 w-3 text-[var(--text-tertiary)]" />
-              <span>{videoArtist}</span>
-            </button>
-          )}
-
-          {/* Resolution Badge */}
-          {video.width && video.height && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
-              <Monitor className="h-3 w-3 text-[var(--text-tertiary)]" />
-              {video.width}×{video.height}
-            </span>
-          )}
-
-          {/* Framerate Badge */}
-          {video.framerate && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
-              <SlidersHorizontal className="h-3 w-3 text-[var(--text-tertiary)]" />
-              {parseFloat(video.framerate) ? `${parseFloat(video.framerate).toFixed(1)} fps` : video.framerate}
-            </span>
-          )}
-
-          {/* Duration Badge */}
-          {duration > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono bg-[var(--surface-2)] text-[var(--text-secondary)]">
-              <Clock className="h-3 w-3 text-[var(--text-tertiary)]" />
-              {formatDuration(duration)}
-            </span>
-          )}
-
-          {/* Clips Counter Badge */}
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium bg-[var(--surface-2)] text-[var(--text-secondary)]">
-            <Layers className="h-3 w-3" />
-            {filteredClips.length} {filteredClips.length === 1 ? 'Clip' : 'Clips'}
-          </span>
-
-          {/* Quick Header Tags */}
-          {headerTags.length > 0 && (
-            <div className="flex items-center gap-1.5 ml-auto">
-              <Tag className="h-3 w-3 text-[var(--text-tertiary)] shrink-0 hidden sm:inline" />
-              {headerTags.slice(0, 4).map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setIsMetadataDrawerOpen(true)}
-                  className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--surface-3)] transition cursor-pointer"
-                  title={`Tag: ${tag} (Click to open metadata)`}
-                >
-                  #{tag}
-                </button>
-              ))}
-              {headerTags.length > 4 && (
-                <button
-                  type="button"
-                  onClick={() => setIsMetadataDrawerOpen(true)}
-                  className="px-1.5 py-0.5 rounded-md text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--accent)]"
-                >
-                  +{headerTags.length - 4} more
-                </button>
-              )}
-            </div>
-          )}
+          </div>
         </div>
       </div>
 
       {/* ── Main Hero Video Player (Clean, Borderless Centerpiece) ─────────── */}
       <div className="flex flex-col gap-2 group">
-        {/* Stream status indicator */}
-        <div className="flex flex-wrap items-center justify-between px-1 text-xs font-mono text-[var(--text-secondary)] gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="font-semibold tracking-wider text-[11px] uppercase text-[var(--text-primary)] truncate">
-              {isMainPlaying ? 'Main Source' : `Clip ${activeClipIndex + 1}`}
-            </span>
-            <span className="text-[11px] text-[var(--text-tertiary)] truncate max-w-[240px] hidden sm:inline">
-              ({selectedMediaPath.split('/').pop()})
-            </span>
-          </div>
-        </div>
-
-        {/* Video Player Viewport */}
-        <div className="relative rounded-2xl overflow-hidden bg-black shadow-2xl w-full flex items-center justify-center">
+        {/* Video Player (the header badge already says Main Source Video / Clip N) */}
+        <div className="relative w-full">
           {isMainPlaying && video.hasMainVideo === false ? (
-            <div className="p-12 flex flex-col items-center justify-center text-center gap-4 min-h-[380px] bg-[var(--surface-1)] w-full">
+            <div className="p-12 flex flex-col items-center justify-center text-center gap-4 min-h-[380px] bg-[var(--surface-1)] w-full rounded-2xl">
               <div className="p-4 rounded-full bg-rose-500/10 text-rose-400">
                 <VideoOff className="h-10 w-10" />
               </div>

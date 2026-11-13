@@ -36,7 +36,7 @@ import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ViewSkeleton } from "./components/ui/ViewSkeleton";
 import { ToastProvider, useToast } from "./components/ui/ToastProvider";
 import { DynamicIsland } from "./components/ui/DynamicIsland";
-import { ThemeProvider } from "./lib/themeContext";
+import { ThemeProvider, useTheme } from "./lib/themeContext";
 import { FeaturesProvider } from "./lib/featuresContext";
 import { GlobalDragOverlay } from "./features/video-import/GlobalDragOverlay";
 
@@ -146,6 +146,7 @@ function isMobileTabActive(activeView: string, itemView: string): boolean {
 
 function AppContent() {
   const { showToast } = useToast();
+  const { cycleMonoMode } = useTheme();
   const [activeProject, setActiveProject] = useState<ProjectInfo | null>(null);
   const activeRootPath = activeProject ? activeProject.path : null;
 
@@ -251,6 +252,39 @@ function AppContent() {
         return;
       }
 
+      // Global Monochrome Mode Toggle (Ctrl+Shift+M / ⌘⇧M)
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "m"
+      ) {
+        if (!isInputFocused) {
+          e.preventDefault();
+          const next = cycleMonoMode();
+          if (next === "media") {
+            showToast({
+              type: "info",
+              title: "Monochrome Mode",
+              message: "Media Only (B&W media, colored UI)",
+            });
+          } else if (next === "full") {
+            showToast({
+              type: "info",
+              title: "Monochrome Mode",
+              message: "Full Mono (Entire app B&W)",
+            });
+          } else {
+            showToast({
+              type: "info",
+              title: "Monochrome Mode",
+              message: "Off (Full color restored)",
+            });
+          }
+        }
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         if (!isInputFocused || commandPaletteOpen) {
           e.preventDefault();
@@ -293,7 +327,7 @@ function AppContent() {
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [commandPaletteOpen, navigate]);
+  }, [commandPaletteOpen, navigate, cycleMonoMode, showToast]);
 
   // ─── Project Selection ────────────────────────────────────────────────────
 

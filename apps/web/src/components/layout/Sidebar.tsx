@@ -26,6 +26,11 @@ import { formatShortcut, getModKey } from "../../lib/utils";
 import { toggleFullscreen } from "../../lib/desktop";
 import { PenTool } from "lucide-react";
 import { useStylusMode } from "../../lib/stylusMode";
+import { useTheme } from "../../lib/themeContext";
+
+// Hover-to-open delay for the unpinned drawer, so a pen or mouse passing the
+// screen edge doesn't pop it open.
+const HOVER_OPEN_DELAY_MS = 250;
 
 export interface SidebarProps {
   activeRoute: Route;
@@ -269,23 +274,6 @@ function SearchRailButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function HeaderTogglePinButton({ onClick }: { onClick: () => void }) {
-  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      {...triggerProps}
-      className="rv-sidebar-toggle-btn"
-      title={`Collapse sidebar (${getModKey()}B)`}
-      aria-label="Collapse sidebar"
-    >
-      <PanelLeftCloseIcon ref={iconRef} size={15} />
-    </button>
-  );
-}
-
 function FooterCollapseButton({ onClick }: { onClick: () => void }) {
   const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
 
@@ -323,85 +311,142 @@ function FooterExpandButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function FullscreenExpandedButton() {
-  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
-
-  return (
-    <button
-      type="button"
-      className="rv-icon-btn"
-      onClick={() => toggleFullscreen()}
-      {...triggerProps}
-      title={`Toggle Fullscreen (${getModKey()}F)`}
-      aria-label="Toggle Fullscreen"
-    >
-      <ExpandIcon ref={iconRef} size={14} />
-    </button>
-  );
-}
-
-function FullscreenRailButton() {
-  const { ref: iconRef, triggerProps } = useIconHover({ trigger: "hover" });
-
-  return (
-    <button
-      type="button"
-      className="rv-sidebar-rail-btn"
-      onClick={() => toggleFullscreen()}
-      {...triggerProps}
-      aria-label="Toggle Fullscreen"
-    >
-      <ExpandIcon ref={iconRef} size={14} />
-      <span className="rv-sidebar-tooltip" role="tooltip">
-        <span>Fullscreen</span>
-        <kbd className="rv-sidebar-tooltip-kbd">{getModKey()}F</kbd>
-      </span>
-    </button>
-  );
-}
-
-function StylusExpandedButton({
+/**
+ * One footer button for rarely-changed display settings: theme, monochrome,
+ * stylus mode, fullscreen, plus the app version.
+ */
+function DisplayMenu({
+  isExpanded,
   isStylusMode,
-  onToggle,
+  onToggleStylus,
 }: {
+  isExpanded: boolean;
   isStylusMode: boolean;
-  onToggle: () => void;
+  onToggleStylus: () => void;
 }) {
-  return (
-    <button
-      type="button"
-      className={`rv-icon-btn ${isStylusMode ? "rv-icon-btn-active rv-stylus-toggle-btn active" : ""}`}
-      onClick={onToggle}
-      title={isStylusMode ? "Stylus Mode Active (Enlarged targets & gestures)" : "Enable Stylus Mode"}
-      aria-label="Toggle Stylus Mode"
-      aria-pressed={isStylusMode}
-    >
-      <PenTool size={14} />
-    </button>
-  );
-}
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const { themeMeta } = useTheme();
 
-function StylusRailButton({
-  isStylusMode,
-  onToggle,
-}: {
-  isStylusMode: boolean;
-  onToggle: () => void;
-}) {
+  useEffect(() => {
+    if (!open) return;
+    const handleClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  const swatch = (
+    <span
+      className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-[var(--border-strong)]"
+      style={{ background: themeMeta.accentGradient }}
+      aria-hidden="true"
+    />
+  );
+
   return (
-    <button
-      type="button"
-      className={`rv-sidebar-rail-btn ${isStylusMode ? "rv-icon-btn-active rv-stylus-toggle-btn active" : ""}`}
-      onClick={onToggle}
-      aria-label="Toggle Stylus Mode"
-      aria-pressed={isStylusMode}
-    >
-      <PenTool size={14} />
-      <span className="rv-sidebar-tooltip" role="tooltip">
-        <span>Stylus Mode</span>
-        <kbd className="rv-sidebar-tooltip-kbd">{isStylusMode ? "ON" : "OFF"}</kbd>
-      </span>
-    </button>
+    <div className="relative" ref={menuRef}>
+      {isExpanded ? (
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title="Display settings"
+          className={`flex h-8 items-center gap-2 rounded-[var(--radius-md)] px-2.5 text-[12px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            open
+              ? "bg-[var(--surface-3)] text-[var(--text-primary)]"
+              : "text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          {swatch}
+          <span>Display</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label="Display settings"
+          className="rv-sidebar-rail-btn"
+        >
+          {swatch}
+          {!open && (
+            <span className="rv-sidebar-tooltip" role="tooltip">
+              <span>Display</span>
+            </span>
+          )}
+        </button>
+      )}
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Display settings"
+          className={`absolute z-[var(--z-dropdown)] w-64 rounded-none border border-[var(--border-strong)] bg-[var(--surface-4)] p-1.5 shadow-[var(--shadow-xl)] ${
+            isExpanded ? "bottom-full left-0 mb-2" : "left-full bottom-0 ml-4"
+          }`}
+          style={{ animation: "rv-slide-down 150ms var(--ease-out)" }}
+        >
+          <div className="px-3 pb-1.5 pt-1 text-[11px] font-medium text-[var(--text-tertiary)]">Theme</div>
+          <ThemeSelector variant="inline" />
+
+          <div className="my-1.5 h-px bg-[var(--border-subtle)]" />
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isStylusMode}
+            onClick={onToggleStylus}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+          >
+            <PenTool size={14} className="text-[var(--text-secondary)]" />
+            <span className="flex flex-1 flex-col">
+              <span>Stylus mode</span>
+              <span className="text-[10px] text-[var(--text-tertiary)]">Larger targets and pen gestures</span>
+            </span>
+            <span
+              className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
+                isStylusMode ? "bg-[var(--accent)]" : "bg-[var(--surface-1)] border border-[var(--border-default)]"
+              }`}
+              aria-hidden="true"
+            >
+              <span
+                className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-white shadow transition-all ${
+                  isStylusMode ? "left-3.5" : "left-0.5"
+                }`}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              toggleFullscreen();
+            }}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+          >
+            <ExpandIcon size={14} className="text-[var(--text-secondary)]" />
+            <span className="flex-1">Fullscreen</span>
+            <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">{getModKey()}F</kbd>
+          </button>
+
+          <div className="mt-1.5 border-t border-[var(--border-subtle)] px-3 pt-2 pb-1 font-mono text-[10px] text-[var(--text-tertiary)]">
+            Spool v0.1.0
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -428,8 +473,18 @@ export function Sidebar({
   });
 
   const [isHovered, setIsHovered] = useState(false);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const asideRef = useRef<HTMLElement>(null);
   const navigate = useVaultNavigate();
+
+  const cancelHoverOpen = useCallback(() => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelHoverOpen, [cancelHoverOpen]);
 
   const togglePin = useCallback(() => {
     setIsPinned((prev) => {
@@ -471,9 +526,16 @@ export function Sidebar({
       }`}
       aria-label="Sidebar Navigation"
       onMouseEnter={() => {
-        if (!isPinned) setIsHovered(true);
+        if (isPinned) return;
+        cancelHoverOpen();
+        hoverTimerRef.current = setTimeout(() => setIsHovered(true), HOVER_OPEN_DELAY_MS);
+      }}
+      // A quick click on a rail icon acts on it directly instead of opening the drawer.
+      onPointerDownCapture={() => {
+        if (!isPinned && !isHovered) cancelHoverOpen();
       }}
       onMouseLeave={() => {
+        cancelHoverOpen();
         if (!isPinned) {
           setIsHovered(false);
           if (asideRef.current?.contains(document.activeElement)) {
@@ -504,9 +566,6 @@ export function Sidebar({
               )}
             </div>
 
-            {isExpanded && (
-              <HeaderTogglePinButton onClick={togglePin} />
-            )}
           </div>
 
           {/* Project Workspace Selector Row */}
@@ -578,35 +637,23 @@ export function Sidebar({
 
         {/* Footer Region */}
         <div className="rv-sidebar-footer">
+          {/* The collapse/expand toggle sits bottom-left in both states */}
           {isExpanded ? (
             <>
-              <div className="flex items-center gap-1.5">
-                <FooterCollapseButton onClick={togglePin} />
-                <FullscreenExpandedButton />
-                <StylusExpandedButton isStylusMode={isStylusMode} onToggle={toggleStylusMode} />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <ThemeSelector variant="toolbar" showLabel={false} />
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "9px",
-                    color: "var(--text-ghost)",
-                    letterSpacing: "0.08em",
-                  }}
-                >
-                  v0.1.0
-                </span>
-              </div>
+              <FooterCollapseButton onClick={togglePin} />
+              <DisplayMenu
+                isExpanded
+                isStylusMode={isStylusMode}
+                onToggleStylus={toggleStylusMode}
+              />
             </>
           ) : (
             <>
-              <div className="relative">
-                <ThemeSelector variant="toolbar" showLabel={false} />
-              </div>
-              <StylusRailButton isStylusMode={isStylusMode} onToggle={toggleStylusMode} />
-              <FullscreenRailButton />
+              <DisplayMenu
+                isExpanded={false}
+                isStylusMode={isStylusMode}
+                onToggleStylus={toggleStylusMode}
+              />
               <FooterExpandButton onClick={togglePin} />
             </>
           )}

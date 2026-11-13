@@ -310,7 +310,7 @@ export function DynamicIsland({
     >
       <AnimatePresence mode="wait">
         {mode === "success" ? (
-          /* ── Minimal Flat Success Capsule ────────────────────────── */
+          /* Dynamic Island Success Capsule */
           <motion.div
             key="island-success"
             layout
@@ -318,17 +318,17 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.94, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="flex items-center gap-2 rounded-none border border-[var(--accent-border)] bg-[var(--surface-1)]/98 px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-xl backdrop-blur-xl"
+            className="flex items-center gap-2.5 rounded-full border border-emerald-500/35 bg-black/92 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(16,185,129,0.22),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl"
           >
-            <div className="flex h-4 w-4 items-center justify-center rounded-none bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)]">
-              <CheckIcon size={11} />
+            <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400">
+              <CheckIcon size={12} />
             </div>
             <div className="font-sans">
               Opened {selectedProject?.name || "Project"}
             </div>
           </motion.div>
         ) : mode === "compact" ? (
-          /* ── Minimal Flat Compact Capsule ─────────────────────────── */
+          /* ── Dynamic Island Compact Capsule ─────────────────────────── */
           <motion.button
             key="island-compact"
             layout
@@ -337,18 +337,18 @@ export function DynamicIsland({
             initial={{ scale: 0.94, opacity: 0, y: -8 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.94, opacity: 0, y: -8 }}
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
             transition={motionPhysics.snappy}
-            className="flex items-center gap-2 rounded-none border border-[var(--border-default)] bg-[var(--surface-1)]/98 hover:bg-[var(--surface-2)] hover:border-[var(--border-hover)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-xl backdrop-blur-xl transition-colors cursor-pointer"
+            className="flex items-center gap-2.5 rounded-full border border-white/15 bg-black/92 hover:bg-black/98 hover:border-white/25 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl transition-all cursor-pointer"
           >
             <span
-              className="h-1.5 w-1.5 rounded-none shrink-0"
+              className="h-2 w-2 rounded-full shrink-0 shadow-xs"
               style={{
                 backgroundColor: hasProject ? "var(--accent)" : isDisconnected ? "#f43f5e" : "#f59e0b",
               }}
             />
-            <HardDriveIcon size={12} className="text-[var(--text-secondary)]" />
+            <HardDriveIcon size={13} className="text-white/70" />
             <span className="font-sans text-xs">
               {hasProject
                 ? selectedProject?.name || "Vault Detected"
@@ -356,10 +356,10 @@ export function DynamicIsland({
                 ? "Drive Disconnected"
                 : payload.drive}
             </span>
-            <ChevronDownIcon size={11} className="text-[var(--text-tertiary)] ml-0.5" />
+            <ChevronDownIcon size={11} className="text-white/40 ml-0.5" />
           </motion.button>
         ) : mode === "setup" ? (
-          /* ── Minimal Flat Setup Card ───────────────────────────── */
+          /* ── Dynamic Island Setup Card ───────────────────────────── */
           <motion.div
             key="island-setup"
             layout
@@ -367,17 +367,17 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.96, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="relative flex flex-col w-[min(440px,94vw)] rounded-none border border-[var(--accent-border)] bg-[var(--surface-1)]/98 shadow-2xl backdrop-blur-xl overflow-hidden text-[var(--text-primary)] font-sans select-none"
+            className="relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
           >
-            <form onSubmit={handleSubmitProjectSetup} className="p-3.5 flex flex-col gap-3">
+            <form onSubmit={handleSubmitProjectSetup} className="p-4 flex flex-col gap-3">
               {/* Header row */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-none shrink-0 bg-[var(--accent)]" />
+                  <span className="h-2 w-2 rounded-full shrink-0 bg-[var(--accent)]" />
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent)]">
                     Initialize Vault Workspace
                   </span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-none border border-[var(--border-subtle)] bg-[var(--surface-2)] text-[var(--text-secondary)]">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-white/70">
                     {payload.drive}
                   </span>
                 </div>
@@ -387,16 +387,16 @@ export function DynamicIsland({
                   onClick={() => setMode("expanded")}
                   aria-label="Back to drive overview"
                   title="Back (Esc)"
-                  className="flex h-5 w-5 items-center justify-center rounded-none border border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--surface-2)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
+                  className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-all cursor-pointer"
                 >
-                  <XIcon size={12} />
+                  <XIcon size={13} />
                 </button>
               </div>
 
               {/* Target Location Selector */}
-              <div className="flex flex-col gap-1 p-2 rounded-none bg-[var(--surface-2)] border border-[var(--border-default)]">
+              <div className="flex flex-col gap-1 p-2.5 rounded-xl bg-white/5 border border-white/10">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-[var(--text-tertiary)] uppercase tracking-wider">
+                  <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider">
                     Target Folder
                   </span>
                   <button
@@ -410,7 +410,7 @@ export function DynamicIsland({
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <FolderIcon size={13} className="text-[var(--accent)] shrink-0" />
-                  <span className="text-xs font-mono text-[var(--text-primary)] truncate font-medium" title={setupLocation}>
+                  <span className="text-xs font-mono text-white truncate font-medium" title={setupLocation}>
                     {setupLocation}
                   </span>
                 </div>
@@ -418,10 +418,10 @@ export function DynamicIsland({
 
               {/* Project Name Field */}
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="dynamic-island-project-name" className="text-[11px] font-medium text-[var(--text-secondary)]">
+                <label htmlFor="dynamic-island-project-name" className="text-[11px] font-medium text-white/70">
                   Project Workspace Name
                 </label>
-                <div className="flex items-center gap-2 rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 focus-within:border-[var(--accent)] transition-colors">
+                <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 focus-within:border-[var(--accent)] transition-colors">
                   <FolderIcon size={14} className="text-[var(--accent)] shrink-0" />
                   <input
                     id="dynamic-island-project-name"
@@ -431,28 +431,28 @@ export function DynamicIsland({
                     onChange={(e) => setProjectName(e.target.value)}
                     placeholder="e.g. Default, Cinematic Animation, Moodboards…"
                     disabled={isCreatingProject}
-                    className="w-full bg-transparent border-none outline-none text-xs text-[var(--text-primary)] placeholder-[var(--text-ghost)] font-sans"
+                    className="w-full bg-transparent border-none outline-none text-xs text-white placeholder-white/30 font-sans"
                     spellCheck={false}
                   />
                 </div>
-                <p className="text-[10px] text-[var(--text-ghost)] pl-0.5">
+                <p className="text-[10px] text-white/40 pl-0.5">
                   Creates media folders and writes <code className="text-[var(--accent)] font-mono">.refvault.txt</code> pointer to this drive.
                 </p>
               </div>
 
               {setupError && (
-                <div className="p-2 rounded-none bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-1.5">
+                <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-1.5">
                   <span>{setupError}</span>
                 </div>
               )}
 
               {/* Actions Row */}
-              <div className="flex items-center justify-end gap-2 pt-1 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/10">
                 <button
                   type="button"
                   onClick={() => setMode("expanded")}
                   disabled={isCreatingProject}
-                  className="px-2.5 py-1 rounded-none text-xs font-medium bg-[var(--surface-2)] border border-[var(--border-default)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] text-[var(--text-secondary)] transition-colors cursor-pointer flex items-center gap-1"
+                  className="px-3 py-1 rounded-full text-xs font-medium bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer flex items-center gap-1"
                 >
                   <ArrowLeft size={12} />
                   <span>Back</span>
@@ -461,7 +461,7 @@ export function DynamicIsland({
                 <button
                   type="submit"
                   disabled={isCreatingProject || !projectName.trim()}
-                  className="rv-btn rv-btn-sm rv-btn-accent rounded-none flex items-center gap-1.5 px-3.5 py-1 text-xs font-semibold cursor-pointer"
+                  className="rounded-full bg-[var(--accent)] text-[var(--accent-text)] flex items-center gap-1.5 px-3.5 py-1 text-xs font-semibold cursor-pointer shadow-sm hover:brightness-110 active:scale-95 transition"
                 >
                   {isCreatingProject ? (
                     <>
@@ -471,7 +471,7 @@ export function DynamicIsland({
                   ) : (
                     <>
                       <span>Create &amp; Open</span>
-                      <kbd className="flex items-center justify-center rounded-none bg-black/25 border border-black/20 px-1 py-0.5 text-[9px] font-mono leading-none">
+                      <kbd className="flex items-center justify-center rounded bg-black/25 px-1 py-0.5 text-[9px] font-mono leading-none">
                         ↵
                       </kbd>
                     </>
@@ -481,7 +481,7 @@ export function DynamicIsland({
             </form>
           </motion.div>
         ) : (
-          /* ── Minimal Flat Expanded Card ───────────────────────────── */
+          /* ── Dynamic Island Expanded Card ───────────────────────────── */
           <motion.div
             key="island-expanded"
             layout
@@ -489,15 +489,14 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.96, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="relative flex flex-col w-[min(440px,94vw)] rounded-none border border-[var(--border-default)] bg-[var(--surface-1)]/98 shadow-xl backdrop-blur-xl overflow-hidden text-[var(--text-primary)] font-sans select-none"
+            className="relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
           >
-            <div className="p-3 flex flex-col gap-2.5">
+            <div className="p-3.5 flex flex-col gap-2.5">
               {/* Header row */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  {/* Static Minimal Indicator Pip (No blinking) */}
                   <span
-                    className="h-1.5 w-1.5 rounded-none shrink-0"
+                    className="h-2 w-2 rounded-full shrink-0 shadow-xs"
                     style={{
                       backgroundColor: hasProject ? "var(--accent)" : isDisconnected ? "#f43f5e" : "#f59e0b",
                     }}
@@ -516,7 +515,7 @@ export function DynamicIsland({
                       : "Storage Mounted"}
                   </span>
 
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-none border border-[var(--border-subtle)] bg-[var(--surface-2)] text-[var(--text-secondary)]">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-white/70">
                     {payload.drive}
                   </span>
                 </div>
@@ -527,7 +526,7 @@ export function DynamicIsland({
                   onClick={handleDismiss}
                   aria-label="Dismiss"
                   title="Dismiss (Esc)"
-                  className="flex h-5 w-5 items-center justify-center rounded-none border border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--surface-2)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
+                  className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-all cursor-pointer"
                 >
                   <XIcon size={12} />
                 </button>
@@ -536,13 +535,13 @@ export function DynamicIsland({
               {/* Main Content Area */}
               <div className="flex items-center gap-2.5">
                 {/* Visual hardware drive icon box */}
-                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-[var(--border-default)] bg-[var(--surface-2)]">
+                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
                   {hasProject ? (
-                    <HardDriveIcon size={15} className="text-[var(--accent)]" />
+                    <HardDriveIcon size={16} className="text-[var(--accent)]" />
                   ) : isDisconnected ? (
-                    <UsbIcon size={15} className="text-rose-400" />
+                    <UsbIcon size={16} className="text-rose-400" />
                   ) : (
-                    <HardDriveIcon size={15} className="text-amber-400" />
+                    <HardDriveIcon size={16} className="text-amber-400" />
                   )}
                 </div>
 
@@ -550,29 +549,29 @@ export function DynamicIsland({
                 <div className="flex-1 min-w-0">
                   {hasProject ? (
                     <>
-                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate flex items-center gap-1.5">
+                      <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                         <FolderIcon size={12} className="text-[var(--accent)] shrink-0" />
                         <span className="truncate">{selectedProject?.name || "Reference Project"}</span>
                       </div>
-                      <div className="text-[10px] font-mono text-[var(--text-tertiary)] truncate mt-0.5">
+                      <div className="text-[10px] font-mono text-white/50 truncate mt-0.5">
                         {driveLabelText} • {selectedProject?.path || payload.vault?.vaultPath}
                       </div>
                     </>
                   ) : isDisconnected ? (
                     <>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      <div className="text-xs font-semibold text-white">
                         Drive {payload.drive} Detached
                       </div>
-                      <div className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                      <div className="text-[10px] text-white/50 mt-0.5">
                         Fallback to local storage active
                       </div>
                     </>
                   ) : (
                     <>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      <div className="text-xs font-semibold text-white">
                         {driveLabelText}
                       </div>
-                      <div className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                      <div className="text-[10px] text-white/50 mt-0.5">
                         No Reference Vault project discovered on this drive
                       </div>
                     </>
@@ -583,7 +582,7 @@ export function DynamicIsland({
               {/* Multi-Project Selector Chips */}
               {payload.projects && payload.projects.length > 1 && (
                 <div className="flex items-center gap-1 overflow-x-auto py-0.5 scrollbar-none">
-                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--text-ghost)] shrink-0">
+                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-white/40 shrink-0">
                     Projects:
                   </span>
                   {payload.projects.map((proj) => {
@@ -593,13 +592,13 @@ export function DynamicIsland({
                         key={proj.path}
                         type="button"
                         onClick={() => setSelectedProject(proj)}
-                        className={`flex items-center gap-1 px-2 py-0.5 rounded-none text-[10px] font-mono transition-all shrink-0 cursor-pointer ${
+                        className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono transition-all shrink-0 cursor-pointer ${
                           isSelected
-                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                            : "bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold shadow-xs"
+                            : "bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:text-white"
                         }`}
                       >
-                        <FolderIcon size={10} className={isSelected ? "text-inherit" : "text-[var(--text-secondary)]"} />
+                        <FolderIcon size={10} className={isSelected ? "text-inherit" : "text-white/60"} />
                         <span>{proj.name}</span>
                       </button>
                     );
@@ -608,11 +607,11 @@ export function DynamicIsland({
               )}
 
               {/* Actions Row */}
-              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+              <div className="flex items-center justify-end gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="px-2.5 py-1 rounded-none text-xs font-medium bg-[var(--surface-2)] border border-[var(--border-default)] hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)] text-[var(--text-secondary)] transition-colors cursor-pointer"
+                  className="px-3 py-1 rounded-full text-xs font-medium bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -623,10 +622,10 @@ export function DynamicIsland({
                     type="button"
                     onClick={handleConfirmOpen}
                     disabled={isOpening}
-                    className="rv-btn rv-btn-sm rv-btn-accent rounded-none flex items-center gap-1.5 px-3 py-1 text-xs font-semibold cursor-pointer"
+                    className="rounded-full bg-[var(--accent)] text-[var(--accent-text)] flex items-center gap-1.5 px-3.5 py-1 text-xs font-semibold cursor-pointer shadow-sm hover:brightness-110 active:scale-95 transition"
                   >
                     <span>Open Project</span>
-                    <kbd className="flex items-center justify-center rounded-none bg-black/25 border border-black/20 px-1 py-0.5 text-[9px] font-mono leading-none">
+                    <kbd className="flex items-center justify-center rounded bg-black/25 px-1 py-0.5 text-[9px] font-mono leading-none">
                       ↵
                     </kbd>
                   </button>
@@ -638,17 +637,17 @@ export function DynamicIsland({
                     <button
                       type="button"
                       onClick={handleBrowseLocation}
-                      className="px-2.5 py-1 rounded-none text-xs font-medium bg-[var(--surface-2)] border border-[var(--border-default)] hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)] text-[var(--text-secondary)] transition-colors cursor-pointer flex items-center gap-1.5"
+                      className="px-3 py-1 rounded-full text-xs font-medium bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
                       title="Choose a specific folder location on this drive"
                     >
-                      <FolderOpen size={13} className="text-[var(--text-secondary)]" />
+                      <FolderOpen size={13} className="text-white/70" />
                       <span>Browse Location…</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleQuickCreate}
-                      className="rv-btn rv-btn-sm rv-btn-accent rounded-none flex items-center gap-1.5 px-3 py-1 text-xs font-semibold cursor-pointer"
+                      className="rounded-full bg-[var(--accent)] text-[var(--accent-text)] flex items-center gap-1.5 px-3.5 py-1 text-xs font-semibold cursor-pointer shadow-sm hover:brightness-110 active:scale-95 transition"
                       title="Create a default ReferenceVault folder and project"
                     >
                       <Sparkles size={13} className="text-inherit" />
@@ -660,7 +659,7 @@ export function DynamicIsland({
             </div>
 
             {/* Depleting Auto-Dismiss Progress Bar at Bottom */}
-            <div className="h-[1.5px] w-full bg-[var(--surface-2)] overflow-hidden">
+            <div className="h-[1.5px] w-full bg-white/10 overflow-hidden">
               <motion.div
                 style={{
                   height: "100%",

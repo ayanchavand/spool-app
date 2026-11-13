@@ -70,7 +70,7 @@ export function ProjectSelector({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center justify-center w-8 h-8 rounded-none border border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-primary)] shadow-xs transition-all hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)] active:scale-[0.98]"
+          className="flex items-center justify-center w-9 h-9 rounded-[var(--radius-md)] text-[var(--text-secondary)] transition-all hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           title={activeProject ? `Workspace: ${activeProject.name}` : "Select Project"}
           aria-expanded={isOpen}
           aria-haspopup="listbox"

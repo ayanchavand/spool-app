@@ -23,11 +23,13 @@ import {
   ExternalLink,
   HardDrive,
   Maximize,
+  Contrast,
 } from "lucide-react";
 import { type Route, useVaultNavigate } from "../lib/router";
 import { isTauri, pickDirectory, revealInFileManager, toggleFullscreen } from "../lib/desktop";
 import { useSystemConfig, useUpdateSystemConfig } from "../lib/queries";
 import { useToast } from "./ui/ToastProvider";
+import { useTheme, MONO_PROFILES, type MonoProfile } from "../lib/themeContext";
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../lib/motionTokens";
 import { formatShortcut } from "../lib/utils";
 
@@ -51,6 +53,7 @@ const RECENT_KEY = "reference-vault.recent-commands";
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const navigate = useVaultNavigate();
   const { showToast } = useToast();
+  const { monoMode, setMonoMode, cycleMonoMode, monoProfile, setMonoProfile } = useTheme();
   const isDesktop = isTauri();
   const { data: systemConfig } = useSystemConfig();
   const updateConfigMutation = useUpdateSystemConfig();
@@ -187,6 +190,110 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       action: () => { navigate({ view: "SETTINGS" }); onClose(); },
     },
     {
+      id: "action-mono-cycle",
+      label: `Toggle Monochrome Mode (Current: ${monoMode === "full" ? "Full Mono" : monoMode === "media" ? "Media Only" : "Off"})`,
+      icon: Contrast,
+      shortcut: "⌘⇧M",
+      group: "Preferences",
+      accentVar: "var(--accent)",
+      action: () => {
+        onClose();
+        const next = cycleMonoMode();
+        if (next === "media") {
+          showToast({
+            type: "info",
+            title: "Monochrome Mode",
+            message: "Media Only (B&W media, colored UI)",
+          });
+        } else if (next === "full") {
+          showToast({
+            type: "info",
+            title: "Monochrome Mode",
+            message: "Full Mono (Entire app B&W)",
+          });
+        } else {
+          showToast({
+            type: "info",
+            title: "Monochrome Mode",
+            message: "Off (Full color restored)",
+          });
+        }
+      },
+    },
+    {
+      id: "action-mono-media",
+      label: "Monochrome: Media Only (B&W Media, Colored UI)",
+      icon: Contrast,
+      group: "Preferences",
+      accentVar: "var(--accent-cyan)",
+      action: () => {
+        onClose();
+        setMonoMode("media");
+        showToast({
+          type: "info",
+          title: "Monochrome Mode",
+          message: "Media Only enabled",
+        });
+      },
+    },
+    {
+      id: "action-mono-full",
+      label: "Monochrome: Full Mono (Everything B&W)",
+      icon: Contrast,
+      group: "Preferences",
+      accentVar: "#94a3b8",
+      action: () => {
+        onClose();
+        setMonoMode("full");
+        showToast({
+          type: "info",
+          title: "Monochrome Mode",
+          message: "Full Mono enabled",
+        });
+      },
+    },
+    {
+      id: "action-mono-off",
+      label: "Monochrome: Turn Off (Full Color)",
+      icon: Contrast,
+      group: "Preferences",
+      accentVar: "var(--accent-emerald)",
+      action: () => {
+        onClose();
+        setMonoMode("off");
+        showToast({
+          type: "info",
+          title: "Monochrome Mode",
+          message: "Full color restored",
+        });
+      },
+    },
+    ...MONO_PROFILES.map((p) => ({
+      id: `action-mono-profile-${p.id}`,
+      label: `Monochrome Tone: ${p.name} ${monoProfile === p.id ? "(Active)" : `(${p.shortName})`}`,
+      icon: Contrast,
+      group: "Preferences",
+      accentVar: "var(--accent)",
+      action: () => {
+        onClose();
+        setMonoProfile(p.id);
+        if (monoMode === "off") {
+          setMonoMode("media");
+          showToast({
+            type: "info",
+            title: `${p.name} (Media Only)`,
+            message: `${p.sensoryFocus}. Monochrome enabled.`,
+          });
+        } else {
+          showToast({
+            type: "info",
+            title: p.name,
+            message: p.sensoryFocus,
+          });
+        }
+      },
+    })),
+    {
       id: "action-fullscreen",
       label: "Toggle Fullscreen Mode",
       icon: Maximize,
@@ -283,7 +390,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           },
         ]
       : []),
-  ], [navigate, onClose, isDesktop, systemConfig?.lastLibraryRoot, updateConfigMutation, showToast]);
+  ], [navigate, onClose, isDesktop, systemConfig?.lastLibraryRoot, updateConfigMutation, showToast, monoMode, setMonoMode, cycleMonoMode, monoProfile, setMonoProfile]);
 
   const filtered = useMemo(() => {
     if (!query.trim()) {

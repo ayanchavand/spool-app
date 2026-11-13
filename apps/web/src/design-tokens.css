@@ -995,3 +995,58 @@
   background-color: #000000 !important;
   background: #000000 !important;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MONOCHROME & LOW-STIMULATION MEDIA FILTER SYSTEM
+   - Full Mono: Converts the entire document (UI chrome + media) to black & white / low stimulation
+   - Media Only: Converts images, videos, and media previews while UI and drawing canvas remain full color
+   - Profiles:
+     * standard: 100% pure grayscale
+     * matte: low-contrast e-paper / newsprint tone (anti-glare, flicker reduction)
+     * warm: amber / sepia e-ink tone (blocks high-energy blue-white stimulation)
+     * silhouette: squint defocus blur + muted contrast (eliminates micro-textures & noise)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --mono-filter-media: grayscale(100%);
+  --mono-filter-full: grayscale(100%);
+}
+
+html[data-mono-profile="standard"] {
+  --mono-filter-media: grayscale(100%);
+  --mono-filter-full: grayscale(100%);
+}
+
+html[data-mono-profile="matte"] {
+  --mono-filter-media: grayscale(100%) contrast(75%) brightness(88%);
+  --mono-filter-full: grayscale(100%) contrast(75%) brightness(88%);
+}
+
+html[data-mono-profile="warm"] {
+  --mono-filter-media: grayscale(100%) sepia(35%) contrast(80%) brightness(85%);
+  --mono-filter-full: grayscale(100%) sepia(35%) contrast(80%) brightness(85%);
+}
+
+html[data-mono-profile="silhouette"] {
+  --mono-filter-media: grayscale(100%) contrast(75%) brightness(85%) blur(1px);
+  --mono-filter-full: grayscale(100%) contrast(75%) brightness(85%);
+}
+
+/* Full Mono: Whole document */
+html[data-mono="full"] {
+  filter: var(--mono-filter-full, grayscale(100%));
+}
+
+/* For soft silhouette profile in Full Mono, keep text crisp while blurring media elements */
+html[data-mono="full"][data-mono-profile="silhouette"] img,
+html[data-mono="full"][data-mono-profile="silhouette"] video,
+html[data-mono="full"][data-mono-profile="silhouette"] picture {
+  filter: blur(1px) !important;
+}
+
+/* Media Only: Reference images, videos, and previews */
+[data-mono="media"] img,
+[data-mono="media"] video,
+[data-mono="media"] picture {
+  filter: var(--mono-filter-media, grayscale(100%)) !important;
+}

@@ -72,7 +72,11 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const enhancedChildren = React.useMemo(() => {
       if (asChild) return children;
       return React.Children.map(children, (child) => {
-        if (React.isValidElement(child) && typeof child.type !== "string") {
+        const isAnimated =
+          (child as any)?.type?.displayName?.startsWith?.("Animated") ||
+          (child as any)?.props?.isHovered !== undefined;
+
+        if (React.isValidElement(child) && typeof child.type !== "string" && isAnimated) {
           return React.cloneElement(child as React.ReactElement<any>, {
             isHovered: (child.props as any)?.isHovered !== undefined ? (child.props as any).isHovered : isHovered,
           });

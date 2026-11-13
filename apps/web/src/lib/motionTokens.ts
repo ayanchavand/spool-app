@@ -150,30 +150,37 @@ export const modalContentVariants: Variants = {
 };
 
 /**
- * Standard toast notification variants with spring entrance and smooth slide exit.
+ * Standard toast / Dynamic Island notification variants with spring entrance and smooth slide exit.
  */
 export const toastVariants: Variants = {
   hidden: {
     opacity: 0,
-    y: 20,
-    scale: 0.9,
-    filter: "blur(4px)",
+    y: -24,
+    scale: 0.75,
+    filter: "blur(6px)",
   },
   visible: {
     opacity: 1,
     y: 0,
     scale: 1,
     filter: "blur(0px)",
-    transition: motionPhysics.snappy,
+    transition: {
+      type: "spring",
+      stiffness: 480,
+      damping: 32,
+      mass: 0.75,
+    },
   },
   exit: {
     opacity: 0,
-    x: 40,
-    scale: 0.9,
+    y: -20,
+    scale: 0.7,
     filter: "blur(4px)",
-    transition: { duration: 0.18, ease: "easeIn" },
+    transition: { duration: 0.16, ease: "easeIn" },
   },
 };
+
+export const dynamicIslandVariants = toastVariants;
 
 /**
  * Standard empty state container variants with gentle staggered children.

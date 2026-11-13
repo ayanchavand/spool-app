@@ -1,14 +1,15 @@
 import { useState, useRef, useEffect } from "react";
-import { Palette, Check, Sparkles } from "lucide-react";
-import { useTheme, THEME_PRESETS, type ThemeId } from "../../lib/themeContext";
+import { Palette, Check, Sparkles, SunMoon } from "lucide-react";
+import { useTheme, THEME_PRESETS, MONO_PROFILES, type ThemeId, type MonoProfile } from "../../lib/themeContext";
 
 interface ThemeSelectorProps {
-  variant?: "toolbar" | "full" | "dropdown";
+  /** "inline" renders just the preset list + monochrome controls, for embedding in another menu. */
+  variant?: "toolbar" | "full" | "dropdown" | "inline";
   showLabel?: boolean;
 }
 
 export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSelectorProps) {
-  const { theme, setTheme, themeMeta } = useTheme();
+  const { theme, setTheme, themeMeta, monoMode, setMonoMode, monoProfile, setMonoProfile } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -91,6 +92,109 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
     );
   }
 
+  const panelContent = (
+    <>
+      <div className="space-y-0.5 max-h-56 overflow-y-auto pr-0.5">
+        {THEME_PRESETS.map((preset) => {
+          const isActive = preset.id === theme;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                setTheme(preset.id as ThemeId);
+                if (variant !== "inline") setIsOpen(false);
+              }}
+              aria-pressed={isActive}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-none text-left text-xs transition-colors cursor-pointer ${
+                isActive
+                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-3.5 h-3.5 rounded-none border border-[var(--border-strong)] shadow-xs flex-shrink-0"
+                  style={{ background: preset.accentGradient }}
+                />
+                <span>{preset.name}</span>
+              </div>
+              {isActive && <Check size={14} className="text-[var(--accent-text)]" />}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Monochrome Mode Section */}
+      <div className="pt-2 mt-2 border-t border-[var(--border-subtle)]">
+        <div className="px-3 py-1 flex items-center justify-between mb-1">
+          <span className="text-[11px] font-medium text-[var(--text-tertiary)] flex items-center gap-1.5">
+            <SunMoon size={12} className="text-[var(--text-tertiary)]" /> Monochrome
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1 px-1">
+          {(["off", "media", "full"] as const).map((m) => {
+            const isSelected = monoMode === m;
+            const label = m === "off" ? "Off" : m === "media" ? "Media" : "Full";
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setMonoMode(m);
+                }}
+                className={`py-1 text-center rounded-none text-[11px] font-medium transition-colors cursor-pointer border ${
+                  isSelected
+                    ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent-border)] font-bold shadow-xs"
+                    : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {monoMode !== "off" && (
+          <div className="mt-1.5 pt-1.5 border-t border-[var(--border-subtle)]">
+            <div className="px-1 text-[10px] font-medium text-[var(--text-tertiary)] mb-1 flex items-center justify-between">
+              <span>Tone profile</span>
+              <span className="text-[10px] text-[var(--accent)] font-medium">
+                {MONO_PROFILES.find((p) => p.id === monoProfile)?.shortName}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 px-1">
+              {MONO_PROFILES.map((p) => {
+                const isSelected = monoProfile === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={`${p.name} — ${p.description}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setMonoProfile(p.id)}
+                    className={`py-1 text-center rounded-none text-[10px] font-medium transition-colors cursor-pointer border ${
+                      isSelected
+                        ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent-border)] font-bold shadow-xs"
+                        : "bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+                    }`}
+                  >
+                    {p.shortName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  if (variant === "inline") {
+    return <div className="flex flex-col">{panelContent}</div>;
+  }
+
   return (
     <div className="relative inline-block text-left" ref={dropdownRef}>
       <button
@@ -126,34 +230,7 @@ export function ThemeSelector({ variant = "toolbar", showLabel = true }: ThemeSe
             </span>
           </div>
 
-          <div className="space-y-0.5 max-h-80 overflow-y-auto pr-0.5">
-            {THEME_PRESETS.map((preset) => {
-              const isActive = preset.id === theme;
-              return (
-                <button
-                  key={preset.id}
-                  onClick={() => {
-                    setTheme(preset.id as ThemeId);
-                    setIsOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-none text-left text-xs transition-colors cursor-pointer ${
-                    isActive
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-3.5 h-3.5 rounded-none border border-[var(--border-strong)] shadow-xs flex-shrink-0"
-                      style={{ background: preset.accentGradient }}
-                    />
-                    <span>{preset.name}</span>
-                  </div>
-                  {isActive && <Check size={14} className="text-[var(--accent-text)]" />}
-                </button>
-              );
-            })}
-          </div>
+          {panelContent}
         </div>
       )}
     </div>

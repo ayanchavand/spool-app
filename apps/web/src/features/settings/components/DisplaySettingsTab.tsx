@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useToast } from "../../../components/ui";
 import { ThemeSelector } from "../../../components/ui/ThemeSelector";
-import { useTheme } from "../../../lib/themeContext";
+import { useTheme, MONO_PROFILES, type MonoProfile } from "../../../lib/themeContext";
 import {
   showTitleInListKey,
   showTitleInBoardKey,
@@ -10,7 +10,7 @@ import {
 
 export function DisplaySettingsTab() {
   const { showToast } = useToast();
-  const { isOledMode, toggleOledMode } = useTheme();
+  const { isOledMode, toggleOledMode, monoMode, setMonoMode, monoProfile, setMonoProfile } = useTheme();
 
   const [showTitleInList, setShowTitleInList] = useState(
     () => localStorage.getItem(showTitleInListKey) !== "false"
@@ -111,6 +111,157 @@ export function DisplaySettingsTab() {
           </p>
         </div>
         <ThemeSelector variant="full" />
+      </div>
+
+      {/* Monochrome / Grayscale Mode */}
+      <div className="border border-[var(--border-default)] bg-[var(--surface-1)] p-4 space-y-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-[var(--text-primary)]">Monochrome Mode</p>
+          <p className="text-xs text-[var(--text-tertiary)]">
+            Desaturates visuals into high-clarity black and white for value studies, silhouette checks, and focus.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMonoMode("off");
+              showToast({
+                type: "info",
+                title: "Monochrome Mode: Off",
+                message: "Standard full-color experience restored.",
+              });
+            }}
+            className={`flex flex-col p-3 rounded-none border text-left transition-all cursor-pointer ${
+              monoMode === "off"
+                ? "bg-[var(--surface-3)] border-[var(--accent)] ring-1 ring-[var(--accent)]"
+                : "bg-[var(--surface-2)] border-[var(--border-default)] hover:border-[var(--border-hover)]"
+            }`}
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Color (Off)</span>
+              {monoMode === "off" && <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />}
+            </div>
+            <p className="text-[11px] text-[var(--text-tertiary)] leading-relaxed">
+              Standard full-color media and interface.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMonoMode("media");
+              showToast({
+                type: "info",
+                title: "Monochrome Mode: Media Only",
+                message: "Images, videos, and thumbnails set to black & white. UI remains colored.",
+              });
+            }}
+            className={`flex flex-col p-3 rounded-none border text-left transition-all cursor-pointer ${
+              monoMode === "media"
+                ? "bg-[var(--surface-3)] border-[var(--accent)] ring-1 ring-[var(--accent)]"
+                : "bg-[var(--surface-2)] border-[var(--border-default)] hover:border-[var(--border-hover)]"
+            }`}
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Media Only</span>
+              {monoMode === "media" && <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />}
+            </div>
+            <p className="text-[11px] text-[var(--text-tertiary)] leading-relaxed">
+              Black & white photos/videos; buttons, tags, and drawing lines stay colored.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMonoMode("full");
+              showToast({
+                type: "info",
+                title: "Monochrome Mode: Full Mono",
+                message: "Entire interface and all media set to black & white.",
+              });
+            }}
+            className={`flex flex-col p-3 rounded-none border text-left transition-all cursor-pointer ${
+              monoMode === "full"
+                ? "bg-[var(--surface-3)] border-[var(--accent)] ring-1 ring-[var(--accent)]"
+                : "bg-[var(--surface-2)] border-[var(--border-default)] hover:border-[var(--border-hover)]"
+            }`}
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Full Mono</span>
+              {monoMode === "full" && <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />}
+            </div>
+            <p className="text-[11px] text-[var(--text-tertiary)] leading-relaxed">
+              Everything in the application is converted to black & white.
+            </p>
+          </button>
+        </div>
+
+        {/* Sensory Tonal & Stimulation Profiles */}
+        <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Sensory Tone & Stimulation Profile
+            </p>
+            {monoMode === "off" && (
+              <span className="text-[10px] text-[var(--text-tertiary)] italic">
+                (Activates when Media Only or Full Mono is selected)
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {MONO_PROFILES.map((profile) => {
+              const isSelected = monoProfile === profile.id;
+              return (
+                <button
+                  key={profile.id}
+                  type="button"
+                  onClick={() => {
+                    setMonoProfile(profile.id);
+                    if (monoMode === "off") {
+                      setMonoMode("media");
+                      showToast({
+                        type: "info",
+                        title: `${profile.name} (Media Only)`,
+                        message: `${profile.sensoryFocus}. Monochrome enabled.`,
+                      });
+                    } else {
+                      showToast({
+                        type: "info",
+                        title: profile.name,
+                        message: profile.sensoryFocus,
+                      });
+                    }
+                  }}
+                  className={`flex flex-col p-2.5 rounded-none border text-left transition-all cursor-pointer ${
+                    isSelected && monoMode !== "off"
+                      ? "bg-[var(--surface-3)] border-[var(--accent)] ring-1 ring-[var(--accent)]"
+                      : isSelected
+                      ? "bg-[var(--surface-3)] border-[var(--border-strong)]"
+                      : "bg-[var(--surface-2)] border-[var(--border-default)] hover:border-[var(--border-hover)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      {profile.name}
+                    </span>
+                    {isSelected && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    )}
+                  </div>
+                  <span className="text-[10px] text-[var(--accent)] font-medium mb-1">
+                    {profile.sensoryFocus}
+                  </span>
+                  <p className="text-[10px] text-[var(--text-tertiary)] leading-normal">
+                    {profile.description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Display Options Toggles */}

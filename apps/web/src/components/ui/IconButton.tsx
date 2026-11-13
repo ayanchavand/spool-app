@@ -18,7 +18,12 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
       className
     ].filter(Boolean).join(' ');
 
-    const renderedIcon = React.isValidElement(icon)
+    const isAnimatedIcon =
+      React.isValidElement(icon) &&
+      ((icon.type as any)?.displayName?.startsWith?.("Animated") ||
+        (icon.props as any)?.isHovered !== undefined);
+
+    const renderedIcon = isAnimatedIcon
       ? React.cloneElement(icon as React.ReactElement<any>, {
           isHovered: (icon.props as any)?.isHovered !== undefined ? (icon.props as any).isHovered : isHovered,
           isActive: (icon.props as any)?.isActive !== undefined ? (icon.props as any).isActive : active,

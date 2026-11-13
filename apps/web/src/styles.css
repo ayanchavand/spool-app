@@ -1117,20 +1117,24 @@ select optgroup {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   margin: 0 auto;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-2);
+  /* Borderless, matching the nav icons below */
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   transition: all var(--duration-fast) var(--ease-smooth);
 }
 .rv-sidebar-rail-btn:hover {
   background: var(--surface-3);
-  border-color: var(--border-hover);
   color: var(--text-primary);
+}
+.rv-sidebar-rail-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 /* Navigation area & semantic grouping */
@@ -1141,10 +1145,17 @@ select optgroup {
   overflow-y: auto;
   overflow-x: visible;
   padding: 10px 8px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-default) transparent;
 }
 .rv-sidebar-collapsed .rv-sidebar-nav {
   padding: 10px 6px 8px;
   align-items: center;
+  /* No native scrollbar (and its ▲▼ arrows) inside the 60px rail */
+  scrollbar-width: none;
+}
+.rv-sidebar-collapsed .rv-sidebar-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .rv-sidebar-group {
@@ -1263,8 +1274,7 @@ select optgroup {
   opacity: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-transform: uppercase;
-  font-size: 11px;
+  font-size: 13px;
 }
 .rv-sidebar-item-shortcut {
   flex-shrink: 0;

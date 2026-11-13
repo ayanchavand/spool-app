@@ -169,6 +169,7 @@ def main():
     parser.add_argument("--no-package", "--no-installer", "--skip-installer", "--no-bundle", "--no-pkg", dest="no_installer", action="store_true", help="Skip installer creation (MSI/NSIS/bundles) and build standalone executable only")
     parser.add_argument("--target", type=str, default=None, help="Target OS (windows, darwin, linux)")
     parser.add_argument("--serial", action="store_true", help="Run Go and Web builds serially instead of in parallel")
+    parser.add_argument("--fast-compress", action="store_true", help="Use zlib instead of LZMA for the NSIS installer (much faster build, larger installer; for local testing)")
     args = parser.parse_args()
 
     print("==================================================")
@@ -204,7 +205,10 @@ def main():
         tauri_cmd = ["npx", "tauri", "build"]
 
         # Override beforeBuildCommand to empty so Tauri does not repeat the web build
-        tauri_cmd.extend(["-c", json.dumps({"build": {"beforeBuildCommand": ""}})])
+        config_override = {"build": {"beforeBuildCommand": ""}}
+        if args.fast_compress:
+            config_override["bundle"] = {"windows": {"nsis": {"compression": "zlib"}}}
+        tauri_cmd.extend(["-c", json.dumps(config_override)])
 
         if args.debug:
             tauri_cmd.append("--debug")

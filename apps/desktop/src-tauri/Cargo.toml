@@ -14,7 +14,9 @@ path = "src/main.rs"
 
 [lib]
 name = "reference_vault_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop-only: staticlib/cdylib are only needed for Tauri mobile targets and
+# cost an extra 195 MB static library + DLL link on every release build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -30,6 +32,6 @@ serde_json = "1"
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = false
 codegen-units = 16
 

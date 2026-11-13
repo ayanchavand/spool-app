@@ -95,6 +95,33 @@ export async function revealInFileManager(path: string): Promise<void> {
 }
 
 /**
+ * Runs `handler` when the user closes the desktop window, then lets the window close.
+ * The handler is awaited first, so it can flush unsaved work. Returns an unsubscribe
+ * function; in browser/Docker mode it does nothing.
+ * Requires the `core:window:allow-destroy` capability (the window is destroyed after
+ * the handler resolves).
+ */
+export async function onDesktopCloseRequested(handler: () => Promise<void>): Promise<() => void> {
+  if (!isTauri()) {
+    return () => {};
+  }
+
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    return await getCurrentWindow().onCloseRequested(async () => {
+      try {
+        await handler();
+      } catch (err) {
+        console.error('[Desktop] Close handler failed:', err);
+      }
+    });
+  } catch (err) {
+    console.error('[Desktop] Failed to register close handler:', err);
+    return () => {};
+  }
+}
+
+/**
  * Retrieves the desktop host version.
  */
 export async function getDesktopVersion(): Promise<string | null> {

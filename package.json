@@ -8,6 +8,8 @@
     "packages/*"
   ],
   "scripts": {
+    "dev:local": "python scripts/test_app.py",
+    "test:app": "python scripts/test_app.py",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
@@ -15,6 +17,7 @@
     "desktop:build": "python3 scripts/build_desktop_linux.py",
     "desktop:build:linux": "python3 scripts/build_desktop_linux.py",
     "desktop:build:win": "python scripts/build_desktop.py",
+    "desktop:build:win:local": "python scripts/build_desktop.py --fast-compress",
     "desktop:build:win:fast": "python scripts/build_desktop.py --no-package --skip-typecheck",
     "desktop:build:win:no-package": "python scripts/build_desktop.py --no-package",
     "desktop:build:no-package": "python3 scripts/build_desktop_linux.py --no-package",

@@ -814,16 +814,28 @@ type VideoFrameAnnotation struct {
 	FrameIndex int                  `json:"frameIndex"`
 	Time       float64              `json:"time"`
 	Note       string               `json:"note,omitempty"`
+	Archetype  string               `json:"archetype,omitempty"`
 	Strokes    []VideoDrawingStroke `json:"strokes"`
 	UpdatedAt  string               `json:"updatedAt,omitempty"`
 }
 
+type SavedLoopRegion struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	StartTime float64 `json:"startTime"`
+	EndTime   float64 `json:"endTime"`
+	Color     string  `json:"color,omitempty"`
+	CreatedAt string  `json:"createdAt,omitempty"`
+}
+
 type VideoAnnotationsData struct {
-	MediaPath string                          `json:"mediaPath"`
-	Framerate *float64                        `json:"framerate,omitempty"`
-	Duration  *float64                        `json:"duration,omitempty"`
-	UpdatedAt string                          `json:"updatedAt"`
-	Frames    map[string]VideoFrameAnnotation `json:"frames"`
+	MediaPath    string                          `json:"mediaPath"`
+	Framerate    *float64                        `json:"framerate,omitempty"`
+	Duration     *float64                        `json:"duration,omitempty"`
+	UpdatedAt    string                          `json:"updatedAt"`
+	Frames       map[string]VideoFrameAnnotation `json:"frames"`
+	Loops        []SavedLoopRegion               `json:"loops,omitempty"`
+	ActiveLoopID string                          `json:"activeLoopId,omitempty"`
 }
 
 type GetVideoAnnotationsRequest struct {

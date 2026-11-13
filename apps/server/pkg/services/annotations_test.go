@@ -30,14 +30,32 @@ func TestVideoAnnotationsPersistence(t *testing.T) {
 	fps := 24.0
 	dur := 10.5
 	dataToSave := &models.VideoAnnotationsData{
-		MediaPath: mediaRelPath,
-		Framerate: &fps,
-		Duration:  &dur,
+		MediaPath:    mediaRelPath,
+		Framerate:    &fps,
+		Duration:     &dur,
+		ActiveLoopID: "loop-1",
+		Loops: []models.SavedLoopRegion{
+			{
+				ID:        "loop-1",
+				Name:      "Jump Preparation",
+				StartTime: 0.5,
+				EndTime:   1.75,
+				Color:     "#3b82f6",
+			},
+			{
+				ID:        "loop-2",
+				Name:      "Apex & Hangtime",
+				StartTime: 1.75,
+				EndTime:   3.2,
+				Color:     "#ef4444",
+			},
+		},
 		Frames: map[string]models.VideoFrameAnnotation{
 			"12": {
 				FrameIndex: 12,
 				Time:       0.5,
 				Note:       "Anticipation pose, squash",
+				Archetype:  "anticipation",
 				Strokes: []models.VideoDrawingStroke{
 					{
 						ID:    "stroke-1",
@@ -83,8 +101,25 @@ func TestVideoAnnotationsPersistence(t *testing.T) {
 	if frame12.Note != "Anticipation pose, squash" {
 		t.Errorf("Expected note 'Anticipation pose, squash', got '%s'", frame12.Note)
 	}
+	if frame12.Archetype != "anticipation" {
+		t.Errorf("Expected archetype 'anticipation', got '%s'", frame12.Archetype)
+	}
 	if len(frame12.Strokes) != 1 || frame12.Strokes[0].Color != "#ef4444" {
 		t.Errorf("Strokes mismatch: %+v", frame12.Strokes)
+	}
+
+	// Verify saved loops persistence
+	if len(loaded.Loops) != 2 {
+		t.Fatalf("Expected 2 saved loops, got %d", len(loaded.Loops))
+	}
+	if loaded.ActiveLoopID != "loop-1" {
+		t.Errorf("Expected ActiveLoopID 'loop-1', got '%s'", loaded.ActiveLoopID)
+	}
+	if loaded.Loops[0].Name != "Jump Preparation" || loaded.Loops[0].StartTime != 0.5 || loaded.Loops[0].EndTime != 1.75 {
+		t.Errorf("Loop 0 mismatch: %+v", loaded.Loops[0])
+	}
+	if loaded.Loops[1].Name != "Apex & Hangtime" || loaded.Loops[1].Color != "#ef4444" {
+		t.Errorf("Loop 1 mismatch: %+v", loaded.Loops[1])
 	}
 
 	// 5. Test path normalization (Windows backslash vs Unix slash)

@@ -14,12 +14,24 @@ export interface VideoDrawingStroke {
   points: VideoDrawingPoint[];
 }
 
+export type PoseArchetype = "key" | "breakdown" | "anticipation" | "contact";
+
 export interface VideoFrameAnnotation {
   frameIndex: number;
   time: number;
   note?: string;
+  archetype?: PoseArchetype;
   strokes: VideoDrawingStroke[];
   updatedAt?: string;
+}
+
+export interface SavedLoopRegion {
+  id: string;
+  name: string;
+  startTime: number;
+  endTime: number;
+  color?: string;
+  createdAt?: string;
 }
 
 export interface VideoAnnotationsData {
@@ -28,6 +40,8 @@ export interface VideoAnnotationsData {
   duration?: number;
   updatedAt: string;
   frames: Record<number, VideoFrameAnnotation>;
+  loops?: SavedLoopRegion[];
+  activeLoopId?: string;
 }
 
 export interface GetVideoAnnotationsRequest {

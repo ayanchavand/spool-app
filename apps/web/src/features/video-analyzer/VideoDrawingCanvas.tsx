@@ -71,14 +71,20 @@ export const VideoDrawingCanvas = forwardRef<VideoDrawingCanvasRef, VideoDrawing
     const isDrawingRef = useRef(false);
     const prevFrameIndexRef = useRef(currentFrameIndex);
 
-    const notifyHistory = useCallback(() => {
+    const notifyHistoryOnly = useCallback(() => {
       if (onHistoryChange) {
         onHistoryChange(strokesRef.current.length > 0, redoStackRef.current.length > 0);
       }
+    }, [onHistoryChange]);
+
+    // Called only for real user edits (draw, undo, redo, clear). Passes a copy so the
+    // parent's persisted state is never mutated by later in-place canvas edits.
+    const notifyHistory = useCallback(() => {
+      notifyHistoryOnly();
       if (onStrokesChange) {
-        onStrokesChange(strokesRef.current);
+        onStrokesChange([...strokesRef.current]);
       }
-    }, [onHistoryChange, onStrokesChange]);
+    }, [notifyHistoryOnly, onStrokesChange]);
 
     // Redraw entire canvas (Onion skinning + Active frame strokes + Active drawing stroke)
     const redrawCanvas = useCallback(() => {
@@ -226,18 +232,17 @@ export const VideoDrawingCanvas = forwardRef<VideoDrawingCanvasRef, VideoDrawing
       if (prevFrameIndexRef.current !== currentFrameIndex) {
         // Genuine frame change: sync strokes and reset redo stack
         prevFrameIndexRef.current = currentFrameIndex;
-        strokesRef.current = currentStrokes || [];
+        strokesRef.current = [...(currentStrokes || [])];
         redoStackRef.current = [];
         redrawCanvas();
-        notifyHistory();
+        // Navigating is not an edit: update undo/redo availability only.
+        notifyHistoryOnly();
       } else {
         // Same frame update (e.g. initial load or parent sync)
-        if (currentStrokes !== strokesRef.current) {
-          strokesRef.current = currentStrokes || [];
-          redrawCanvas();
-        }
+        strokesRef.current = [...(currentStrokes || [])];
+        redrawCanvas();
       }
-    }, [currentStrokes, currentFrameIndex, redrawCanvas, notifyHistory]);
+    }, [currentStrokes, currentFrameIndex, redrawCanvas, notifyHistoryOnly]);
 
     // Auto-redraw on resize
     useEffect(() => {

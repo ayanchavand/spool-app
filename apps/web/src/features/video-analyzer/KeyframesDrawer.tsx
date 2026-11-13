@@ -9,7 +9,7 @@ import {
   X,
   Plus,
 } from "lucide-react";
-import type { VideoFrameAnnotation } from "./types";
+import { POSE_ARCHETYPES, type VideoFrameAnnotation, type PoseArchetype } from "./types";
 
 interface KeyframesDrawerProps {
   isOpen: boolean;
@@ -20,6 +20,7 @@ interface KeyframesDrawerProps {
   allFramesMap: Record<number, VideoFrameAnnotation>;
   currentNote: string;
   onUpdateNote: (note: string) => void;
+  onUpdateArchetype?: (frameIndex: number, archetype?: PoseArchetype) => void;
   onJumpToFrame: (frameIndex: number) => void;
   onDeleteFrameAnnotation: (frameIndex: number) => void;
   onExportCompositePng?: () => void;
@@ -46,6 +47,7 @@ export function KeyframesDrawer({
   allFramesMap,
   currentNote,
   onUpdateNote,
+  onUpdateArchetype,
   onJumpToFrame,
   onDeleteFrameAnnotation,
   className = "",
@@ -57,6 +59,17 @@ export function KeyframesDrawer({
   const keyframeList = useMemo(() => {
     return Object.values(allFramesMap).sort((a, b) => a.frameIndex - b.frameIndex);
   }, [allFramesMap]);
+
+  const { keyCount, breakdownCount } = useMemo(() => {
+    let kCount = 0;
+    let bCount = 0;
+    for (const k of keyframeList) {
+      const arch = k.archetype || "key";
+      if (arch === "key") kCount++;
+      else if (arch === "breakdown") bCount++;
+    }
+    return { keyCount: kCount, breakdownCount: bCount };
+  }, [keyframeList]);
 
   const filteredKeyframes = useMemo(() => {
     if (!searchQuery.trim()) return keyframeList;
@@ -99,14 +112,24 @@ export function KeyframesDrawer({
                 <span className="text-white/80">{currentNote}</span>
               </>
             ) : keyframeList.length > 0 ? (
-              <>
-                <span className="text-white/90">Keyframe Remarks</span>
-                <span className="text-white/40 ml-1.5 font-mono text-[11px]">
-                  ({keyframeList.length} {keyframeList.length === 1 ? "mark" : "marks"})
+              <span className="inline-flex items-center gap-2">
+                <span className="text-white/90">Annotations:</span>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/40">
+                  <span className="w-1.5 h-1.5 rotate-45 bg-red-500 rounded-none inline-block shadow-[0_0_4px_#ef4444]" />
+                  {keyCount} {keyCount === 1 ? "Key" : "Keys"}
                 </span>
-              </>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-400 border border-blue-500/40">
+                  <span className="w-1.5 h-1.5 rotate-45 bg-blue-500 rounded-none inline-block shadow-[0_0_4px_#3b82f6]" />
+                  {breakdownCount} {breakdownCount === 1 ? "Breakdown" : "Breakdowns"}
+                </span>
+                {keyframeList.length - keyCount - breakdownCount > 0 && (
+                  <span className="text-white/40 font-mono text-[10px]">
+                    +{keyframeList.length - keyCount - breakdownCount} other
+                  </span>
+                )}
+              </span>
             ) : (
-              <span className="text-white/50">Add Keyframe Remarks…</span>
+              <span className="text-white/50">Add Keyframe Sketches or Notes…</span>
             )}
           </span>
         </div>
@@ -130,6 +153,37 @@ export function KeyframesDrawer({
               <span>Remark: Frame {currentFrameIndex}</span>
               <span className="text-white/40">{formatSMPTE(currentTime)}</span>
             </div>
+
+            {/* Pose Archetype Tagging */}
+            {onUpdateArchetype && (
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-[10px] text-white/50 font-mono font-semibold">ROLE:</span>
+                {(["key", "breakdown", "anticipation", "contact"] as const).map((arch) => {
+                  const meta = POSE_ARCHETYPES[arch];
+                  const currentArch = allFramesMap[currentFrameIndex]?.archetype || (allFramesMap[currentFrameIndex]?.strokes?.length ? "key" : undefined);
+                  const isCurrent = currentArch === arch;
+                  return (
+                    <button
+                      key={arch}
+                      type="button"
+                      onClick={() => onUpdateArchetype(currentFrameIndex, isCurrent ? undefined : arch)}
+                      title={`${meta.label} — ${meta.description}`}
+                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono transition cursor-pointer border ${
+                        isCurrent
+                          ? `${meta.badgeClass} font-bold shadow-xs scale-105`
+                          : "bg-white/5 border-white/10 text-white/50 hover:text-white"
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rotate-45 rounded-none"
+                        style={{ backgroundColor: meta.color }}
+                      />
+                      <span>{meta.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <textarea
               value={currentNote}
@@ -204,25 +258,46 @@ export function KeyframesDrawer({
                   const isSelected = ann.frameIndex === currentFrameIndex;
                   const strokesCount = ann.strokes?.length || 0;
                   const isConfirmingDelete = confirmDeleteFrame === ann.frameIndex;
+                  const arch = ann.archetype || "key";
+                  const archMeta = POSE_ARCHETYPES[arch] || POSE_ARCHETYPES.key;
+                  const isKey = arch === "key";
+                  const isBreakdown = arch === "breakdown";
+                  const borderLeftClass = isKey
+                    ? "border-l-4 border-l-red-500"
+                    : isBreakdown
+                    ? "border-l-4 border-l-blue-500"
+                    : "border-l-4 border-l-emerald-500";
 
                   return (
                     <div
                       key={ann.frameIndex}
                       onClick={() => onJumpToFrame(ann.frameIndex)}
-                      className={`flex items-start justify-between gap-1.5 p-1.5 px-2 rounded-xl border transition cursor-pointer ${
+                      className={`flex items-start justify-between gap-1.5 p-1.5 px-2 rounded-xl border transition cursor-pointer ${borderLeftClass} ${
                         isSelected
                           ? "bg-[var(--accent-subtle)] border-[var(--accent)] shadow-xs"
                           : "bg-black/40 border-white/8 hover:bg-white/5 hover:border-white/20"
                       }`}
                     >
                       <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] flex-wrap">
+                          <span
+                            className="w-2 h-2 rotate-45 rounded-none shrink-0"
+                            style={{
+                              backgroundColor: archMeta.color,
+                              boxShadow: `0 0 6px ${archMeta.color}88`,
+                            }}
+                          />
                           <span
                             className={`font-bold ${
                               isSelected ? "text-[var(--accent)]" : "text-white"
                             }`}
                           >
                             Frame {ann.frameIndex}
+                          </span>
+                          <span
+                            className={`px-1 rounded-none text-[8px] font-mono font-bold border ${archMeta.badgeClass}`}
+                          >
+                            {isKey ? "KEY" : isBreakdown ? "BREAKDOWN" : archMeta.shortLabel.toUpperCase()}
                           </span>
                           <span className="text-white/40">
                             {formatSMPTE(ann.time)}

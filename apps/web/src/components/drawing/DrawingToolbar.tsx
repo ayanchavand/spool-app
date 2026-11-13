@@ -15,7 +15,8 @@ import {
 import { HudTooltip } from "../ui/HudTooltip";
 
 export const ARTIST_DRAWING_COLORS = [
-  { hex: "#ef4444", name: "Rhythm Red" },
+  { hex: "#ef4444", name: "Key Red" },
+  { hex: "#3b82f6", name: "Breakdown Blue" },
   { hex: "#06b6d4", name: "Landmark Cyan" },
   { hex: "#fbbf24", name: "Centerline Amber" },
   { hex: "#22c55e", name: "Gesture Green" },

@@ -107,16 +107,12 @@ func (job *ImportJob) update(fn func(p *models.PinterestImportProgress)) {
 }
 
 func (job *ImportJob) broadcast() {
+	// Sends are non-blocking, so holding the read lock is cheap; it also keeps
+	// Unsubscribe from closing a channel between snapshotting and sending.
 	job.mu.RLock()
+	defer job.mu.RUnlock()
 	snapshot := job.Progress
-	// Make a shallow copy of listeners so we don't hold lock during send
-	listeners := make([]chan models.PinterestImportProgress, 0, len(job.Listeners))
 	for ch := range job.Listeners {
-		listeners = append(listeners, ch)
-	}
-	job.mu.RUnlock()
-
-	for _, ch := range listeners {
 		select {
 		case ch <- snapshot:
 		default:
@@ -127,11 +123,11 @@ func (job *ImportJob) broadcast() {
 func (job *ImportJob) Subscribe() chan models.PinterestImportProgress {
 	ch := make(chan models.PinterestImportProgress, 10)
 	job.mu.Lock()
+	// Send the initial snapshot before the channel is visible to broadcast,
+	// so the buffer is guaranteed empty and this cannot block.
+	ch <- job.Progress
 	job.Listeners[ch] = struct{}{}
-	snapshot := job.Progress
 	job.mu.Unlock()
-
-	ch <- snapshot
 	return ch
 }
 

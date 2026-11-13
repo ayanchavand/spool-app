@@ -1,14 +1,20 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"reference-vault/server/pkg/db"
 	"reference-vault/server/pkg/routes"
 )
 
@@ -17,6 +23,18 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+// newHTTPServer bounds header reads (slowloris) without capping body/response
+// time, since uploads, media streaming and SSE are legitimately long-lived.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 }
 
 func main() {
@@ -48,7 +66,26 @@ func main() {
 	addr := fmt.Sprintf("%s:%s", host, port)
 	log.Printf("Server starting on http://%s (serving Web Dist from %s)", addr, webDistPath)
 
-	if err := http.ListenAndServe(addr, r); err != nil {
-		log.Fatalf("Server failed to start: %v", err)
+	srv := newHTTPServer(addr, r)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server failed to start: %v", err)
+		}
+	case <-ctx.Done():
+		log.Printf("Shutting down...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Graceful shutdown incomplete: %v", err)
+		}
+		db.CloseAllVaultDbs()
 	}
 }

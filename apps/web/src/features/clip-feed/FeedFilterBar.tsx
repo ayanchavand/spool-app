@@ -95,6 +95,8 @@ interface FeedFilterBarProps {
   onShuffle: () => void;
   onRefresh: () => void;
   isLoading: boolean;
+  /** Search input rendered first in the toolbar row */
+  searchSlot?: React.ReactNode;
 }
 
 export function FeedFilterBar({
@@ -123,14 +125,14 @@ export function FeedFilterBar({
   onShuffle,
   onRefresh,
   isLoading,
+  searchSlot,
 }: FeedFilterBarProps) {
-  const tagBarRef = useRef<HTMLDivElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const attrBarRef = useRef<HTMLDivElement | null>(null);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [showFolderDropdown, setShowFolderDropdown] = useState(false);
-  const [openGroupDropdownId, setOpenGroupDropdownId] = useState<string | null>(null);
+  const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const actionsCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -158,17 +160,28 @@ export function FeedFilterBar({
         setShowFolderDropdown(false);
       }
       if (attrBarRef.current && !attrBarRef.current.contains(e.target as Node)) {
-        setOpenGroupDropdownId(null);
+        setShowFiltersPanel(false);
       }
       if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
         setShowActionsMenu(false);
       }
     };
-    if (showFolderDropdown || openGroupDropdownId || showActionsMenu) {
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowFolderDropdown(false);
+        setShowFiltersPanel(false);
+        setShowActionsMenu(false);
+      }
+    };
+    if (showFolderDropdown || showFiltersPanel || showActionsMenu) {
       document.addEventListener("mousedown", handler);
+      document.addEventListener("keydown", keyHandler);
     }
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showFolderDropdown, openGroupDropdownId, showActionsMenu]);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", keyHandler);
+    };
+  }, [showFolderDropdown, showFiltersPanel, showActionsMenu]);
 
   // Clean up timer on unmount
   useEffect(() => {
@@ -176,69 +189,6 @@ export function FeedFilterBar({
       if (actionsCloseTimerRef.current) clearTimeout(actionsCloseTimerRef.current);
     };
   }, []);
-
-  // Parse active folder breadcrumb hierarchy
-  const activeBreadcrumbs = useMemo(() => {
-    if (!selectedTag || selectedTag === "Uncategorized" || selectedTag === "__uncategorized__") {
-      return [];
-    }
-    const parts = selectedTag.split("/").filter(Boolean);
-    let cumulative = "";
-    return parts.map((part) => {
-      cumulative = cumulative ? `${cumulative}/${part}` : part;
-      return {
-        label: part,
-        path: cumulative,
-      };
-    });
-  }, [selectedTag]);
-
-  // Categorize visible folder options based on active selection
-  const visibleFolderPills = useMemo<
-    { fullPath: string; label: string; subfolderCount: number }[]
-  >(() => {
-    if (!allTags || allTags.length === 0) return [];
-
-    if (!selectedTag || selectedTag === "Uncategorized") {
-      // Top-level folders only
-      const topFolders = new Map<string, { fullPath: string; label: string; subfolderCount: number }>();
-      allTags.forEach((tag) => {
-        const parts = tag.split("/").filter(Boolean);
-        const top = parts[0];
-        if (!top) return;
-        const existing = topFolders.get(top) || { fullPath: top, label: top, subfolderCount: 0 };
-        if (parts.length > 1) {
-          existing.subfolderCount++;
-        }
-        topFolders.set(top, existing);
-      });
-      return Array.from(topFolders.values());
-    }
-
-    // When inside a folder: find its direct child subfolders
-    const prefix = `${selectedTag}/`;
-    const childFolders = new Map<string, { fullPath: string; label: string; subfolderCount: number }>();
-
-    allTags.forEach((tag) => {
-      if (tag.startsWith(prefix) && tag !== selectedTag) {
-        const remainder = tag.substring(prefix.length);
-        const childName = remainder.split("/")[0];
-        if (!childName) return;
-        const childFullPath = `${selectedTag}/${childName}`;
-        const existing = childFolders.get(childName) || {
-          fullPath: childFullPath,
-          label: childName,
-          subfolderCount: 0,
-        };
-        if (remainder.includes("/")) {
-          existing.subfolderCount++;
-        }
-        childFolders.set(childName, existing);
-      }
-    });
-
-    return Array.from(childFolders.values());
-  }, [allTags, selectedTag]);
 
   const availableAttributeGroups = useMemo(() => {
     if (!libraryConfig) return [];
@@ -330,89 +280,246 @@ export function FeedFilterBar({
     );
   };
 
-  return (
-    <div className="flex flex-col gap-3">
-      {/* Category Type Tabs + 3-Dots Action Box Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        {/* Category tabs */}
-        <div
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] p-1 font-mono text-[0.7rem] backdrop-blur-md"
-          role="tablist"
-          aria-label="Filter by media type"
-        >
-          {tabs.map((tab) => {
-            const isSelected = !onlyFavorites && filterType === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => {
-                  if (onlyFavorites) setOnlyFavorites(false);
-                  setFilterType(tab.id);
-                  onResetVisibleLimit();
-                }}
-                className="relative rounded-lg px-3 py-1.5 transition-colors text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {isSelected && (
-                  <motion.div
-                    layoutId="activeFilterTypePill"
-                    className="absolute inset-0 rounded-lg bg-[var(--accent)]"
-                    transition={motionPhysics.snappy}
-                  />
-                )}
-                <span
-                  className={`relative z-10 block transition-colors ${
-                    isSelected ? "text-[var(--accent-text)] font-semibold" : "text-inherit"
-                  }`}
-                >
-                  {tab.label} ({tab.count})
-                </span>
-              </button>
-            );
-          })}
+  const folderLabel =
+    selectedTag === null
+      ? "All folders"
+      : selectedTag === "Uncategorized" || selectedTag === "__uncategorized__"
+      ? "Uncategorized"
+      : selectedTag.split("/").filter(Boolean).pop() || selectedTag;
 
-          {/* Favorites tab */}
-          <button
-            role="tab"
-            aria-selected={onlyFavorites}
-            onClick={() => {
-              setOnlyFavorites(!onlyFavorites);
-              onResetVisibleLimit();
-            }}
-            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
-              onlyFavorites
-                ? "text-[var(--accent-text)] font-semibold"
-                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
-            }`}
-          >
-            {onlyFavorites && (
-              <motion.div
-                layoutId="activeFilterTypePill"
-                className="absolute inset-0 rounded-lg bg-[var(--accent)]"
-                transition={motionPhysics.snappy}
-              />
-            )}
-            <Star
-              className={`h-3 w-3 relative z-10 ${
-                onlyFavorites ? "fill-[var(--accent-text)] text-[var(--accent-text)]" : "fill-[var(--text-tertiary)] text-[var(--text-tertiary)]"
-              }`}
-              aria-hidden="true"
-            />
-            <span
-              className={`relative z-10 transition-colors ${
-                onlyFavorites ? "text-[var(--accent-text)] font-semibold" : "text-inherit"
+  const hasFolders =
+    allTags.length > 0 || (counts.uncategorized !== undefined && counts.uncategorized > 0);
+
+  const activeAttributeCount = Object.values(selectedAttributes).reduce(
+    (acc, vals) => acc + vals.length,
+    0
+  );
+
+  // Hide empty media types (except "All" and whatever is currently selected).
+  const visibleTabs = tabs.filter(
+    (tab) => tab.id === "all" || tab.count > 0 || (!onlyFavorites && filterType === tab.id)
+  );
+
+  const toolbarButtonBase =
+    "flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  const toolbarButtonIdle =
+    "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]";
+  const toolbarButtonActive =
+    "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)]";
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {/* ── Row 1: search · folder · filters · ⋯ ── */}
+      <div className="flex flex-wrap items-center gap-2">
+        {searchSlot}
+
+        {/* Folder picker: one button showing the current folder, opening the full tree */}
+        {hasFolders && (
+          <div className="relative flex shrink-0 items-center" ref={dropdownRef}>
+            <button
+              type="button"
+              onClick={() => setShowFolderDropdown((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={showFolderDropdown}
+              title={selectedTag ? `Folder: ${selectedTag.split("/").join(" › ")}` : "Choose a folder"}
+              className={`${toolbarButtonBase} max-w-[14rem] ${
+                selectedTag ? `${toolbarButtonActive} rounded-r-none border-r-0` : toolbarButtonIdle
               }`}
             >
-              Favorites ({counts.favorites})
-            </span>
-          </button>
-        </div>
+              {selectedTag ? (
+                <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{folderLabel}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 transition-transform ${showFolderDropdown ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+            {selectedTag && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTag(null);
+                  onResetVisibleLimit();
+                }}
+                aria-label="Show all folders"
+                title="Show all folders"
+                className={`${toolbarButtonBase} ${toolbarButtonActive} rounded-l-none px-2 hover:bg-[var(--accent)] hover:text-[var(--accent-text)]`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
 
-        {/* ─── 3-Dots Collapsed Actions Box (Hover/Click to open dock) ─── */}
+            <AnimatePresence>
+              {showFolderDropdown && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                  transition={motionPhysics.snappy}
+                  role="menu"
+                  aria-label="Folders"
+                  className="absolute left-0 top-full mt-1.5 w-64 max-h-80 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] p-1.5 shadow-2xl z-50 backdrop-blur-xl"
+                >
+                  {[
+                    { key: "__all__", tag: null as string | null, name: "All folders", depth: 0, count: undefined as number | undefined },
+                    ...(counts.uncategorized === undefined || counts.uncategorized > 0
+                      ? [{ key: "__uncat__", tag: "Uncategorized" as string | null, name: "Uncategorized", depth: 0, count: counts.uncategorized }]
+                      : []),
+                    ...allTags.map((tag) => ({
+                      key: tag,
+                      tag: tag as string | null,
+                      name: tag.split("/").pop() || tag,
+                      depth: (tag.match(/\//g) || []).length,
+                      count: undefined as number | undefined,
+                    })),
+                  ].map((entry) => {
+                    const isSelected = selectedTag === entry.tag;
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
+                        onClick={() => {
+                          setSelectedTag(entry.tag);
+                          setShowFolderDropdown(false);
+                          onResetVisibleLimit();
+                        }}
+                        style={{ paddingLeft: `${entry.depth * 14 + 8}px` }}
+                        className={`w-full flex items-center justify-between gap-2 py-1.5 pr-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-[var(--accent-muted)] text-[var(--accent)] font-semibold"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {entry.tag === null ? (
+                            <LucideLayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="truncate">{entry.name}</span>
+                          {entry.count !== undefined && (
+                            <span className="font-mono text-[11px] text-[var(--text-tertiary)]">{entry.count}</span>
+                          )}
+                        </span>
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* Filters: every custom-property group in one panel */}
+        {availableAttributeGroups.length > 0 && (
+          <div className="relative shrink-0" ref={attrBarRef}>
+            <button
+              type="button"
+              onClick={() => setShowFiltersPanel((prev) => !prev)}
+              aria-haspopup="dialog"
+              aria-expanded={showFiltersPanel}
+              className={`${toolbarButtonBase} ${
+                activeAttributeCount > 0 || showFiltersPanel ? toolbarButtonActive : toolbarButtonIdle
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Filters</span>
+              {activeAttributeCount > 0 && (
+                <span className="rounded-full bg-[var(--accent)] px-1.5 font-mono text-[10px] font-bold leading-4 text-[var(--accent-text)]">
+                  {activeAttributeCount}
+                </span>
+              )}
+            </button>
+
+            <AnimatePresence>
+              {showFiltersPanel && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                  transition={{ duration: 0.15 }}
+                  role="dialog"
+                  aria-label="Filter by custom properties"
+                  className="absolute left-0 top-full mt-1.5 z-50 flex w-80 max-w-[calc(100vw-2rem)] max-h-[420px] flex-col rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-3 shadow-2xl backdrop-blur-xl"
+                >
+                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border-subtle)] shrink-0">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">Filters</span>
+                    {activeAttributeCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearAttributeFilter();
+                          onResetVisibleLimit();
+                        }}
+                        className="text-xs text-[var(--accent)] hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        Clear ({activeAttributeCount})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-4 overflow-y-auto pr-1">
+                    {availableAttributeGroups.map((group) => {
+                      const GroupIcon = getGroupIcon(group.icon);
+                      return (
+                        <div key={group.id} className="flex flex-col gap-2">
+                          {availableAttributeGroups.length > 1 && (
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                              <GroupIcon size={13} className="text-[var(--text-tertiary)]" />
+                              <span>{group.name}</span>
+                            </div>
+                          )}
+                          {group.fields.map((field) => {
+                            const activeVals = selectedAttributes[field.name] || [];
+                            return (
+                              <div key={field.name} className="flex flex-col gap-1.5">
+                                <span className="text-[11px] text-[var(--text-tertiary)]">{field.name}</span>
+                                <div className="flex flex-wrap gap-1">
+                                  {field.values.map((val) => {
+                                    const isSelected = activeVals.includes(val);
+                                    return (
+                                      <button
+                                        key={val}
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        onClick={() => {
+                                          onToggleAttributeFilter(field.name, val);
+                                          onResetVisibleLimit();
+                                        }}
+                                        className={`rounded-lg border px-2 py-1 text-[11px] transition-colors cursor-pointer ${
+                                          isSelected
+                                            ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] font-semibold"
+                                            : "border-[var(--border-subtle)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
+                                        }`}
+                                      >
+                                        {val}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* ─── ⋯ View & feed actions (sort, view mode, density, shuffle, refresh) ─── */}
         <div
           ref={actionsMenuRef}
-          className="relative inline-flex items-center"
+          className="relative ml-auto inline-flex items-center"
           onMouseEnter={handleActionsMouseEnter}
           onMouseLeave={handleActionsMouseLeave}
         >
@@ -420,10 +527,10 @@ export function FeedFilterBar({
             whileTap={{ scale: 0.94 }}
             type="button"
             onClick={() => setShowActionsMenu((prev) => !prev)}
-            title="View & Feed Actions (Sort, View Mode, Density, Shuffle, Refresh)"
+            title="Sort, view mode, density, shuffle, refresh"
             aria-label="Media Wall options"
             aria-expanded={showActionsMenu}
-            className={`flex items-center justify-center h-8.5 w-9 rounded-xl border transition-all cursor-pointer ${
+            className={`flex items-center justify-center h-9 w-9 rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               showActionsMenu
                 ? "border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)] shadow-xs"
                 : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] hover:border-[var(--border-hover)]"
@@ -568,431 +675,119 @@ export function FeedFilterBar({
         </div>
       </div>
 
-      {/* Hierarchical Folder Navigation Strip */}
-      {(allTags.length > 0 || (counts.uncategorized !== undefined && counts.uncategorized > 0)) && (
-        <div className="relative flex items-center gap-2">
-          <div
-            ref={tagBarRef}
-            className="flex-1 flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-none"
-            role="group"
-            aria-label="Filter by folder category"
-          >
-            <span className="text-[0.65rem] font-mono text-[var(--text-ghost)] uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Folder className="h-3 w-3 text-[var(--text-tertiary)]" aria-hidden="true" />
-              Folders:
-            </span>
-
-            {/* Root "All" Button */}
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => { setSelectedTag(null); onResetVisibleLimit(); }}
-              aria-pressed={selectedTag === null}
-              className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition cursor-pointer ${
-                selectedTag === null
-                  ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                  : "bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              All
-            </motion.button>
-
-            {/* Uncategorized (Root Folder) */}
-            {(counts.uncategorized === undefined || counts.uncategorized > 0) && (
-              <motion.button
-                whileHover={{ scale: 1.04 }}
-                whileTap={{ scale: 0.95 }}
+      {/* ── Row 2: media type tabs (quiet text + underline) · Clear filters ── */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-1" role="tablist" aria-label="Filter by media type">
+          {visibleTabs.map((tab) => {
+            const isSelected = !onlyFavorites && filterType === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => {
-                  setSelectedTag(selectedTag === "Uncategorized" ? null : "Uncategorized");
+                  if (onlyFavorites) setOnlyFavorites(false);
+                  setFilterType(tab.id);
                   onResetVisibleLimit();
                 }}
-                aria-pressed={selectedTag === "Uncategorized"}
-                className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition cursor-pointer ${
-                  selectedTag === "Uncategorized"
-                    ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                    : "bg-[var(--surface-2)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  isSelected
+                    ? "text-[var(--text-primary)] font-semibold"
+                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                 }`}
-                title="Show files located directly in the root folder"
               >
-                <span>Uncategorized</span>
-                {counts.uncategorized !== undefined && (
-                  <span className="opacity-70 text-[0.6rem]">({counts.uncategorized})</span>
+                <span>{tab.label}</span>
+                <span className="font-mono text-[11px] text-[var(--text-tertiary)]">{tab.count}</span>
+                {isSelected && (
+                  <motion.span
+                    layoutId="activeFilterTypeUnderline"
+                    className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-[var(--accent)]"
+                    transition={motionPhysics.snappy}
+                  />
                 )}
-              </motion.button>
-            )}
-
-            {/* Active Breadcrumb Trail with spring entrance */}
-            <AnimatePresence>
-              {activeBreadcrumbs.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.9, x: -10 }}
-                  animate={{ opacity: 1, scale: 1, x: 0 }}
-                  exit={{ opacity: 0, scale: 0.9, x: -10 }}
-                  transition={motionPhysics.snappy}
-                  className="flex items-center gap-1 px-1 py-0.5 rounded-full bg-[var(--accent-muted)] border border-[var(--accent-border)] shrink-0"
-                >
-                  {activeBreadcrumbs.map((crumb, idx) => (
-                    <span key={crumb.path} className="flex items-center gap-1 font-mono text-[0.65rem]">
-                      {idx > 0 && <ChevronRight size={10} className="text-[var(--accent)] opacity-60" />}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedTag(crumb.path);
-                          onResetVisibleLimit();
-                        }}
-                        className={`px-1.5 py-0.2 rounded hover:underline cursor-pointer ${
-                          idx === activeBreadcrumbs.length - 1
-                            ? "font-bold text-[var(--accent)]"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {crumb.label}
-                      </button>
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTag(null);
-                      onResetVisibleLimit();
-                    }}
-                    title="Clear folder filter"
-                    className="ml-1 p-0.5 rounded-full hover:bg-[var(--accent)] hover:text-[var(--accent-text)] text-[var(--accent)] transition-colors cursor-pointer"
-                  >
-                    <X size={10} />
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Subfolder or Top-Level Folder Pills */}
-            {visibleFolderPills.map((item) => {
-              const label = item.label;
-              const isCurrent = selectedTag === item.fullPath;
-
-              return (
-                <motion.button
-                  key={item.fullPath}
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => {
-                    setSelectedTag(item.fullPath);
-                    onResetVisibleLimit();
-                  }}
-                  aria-pressed={isCurrent}
-                  className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] transition cursor-pointer ${
-                    isCurrent
-                      ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                      : "bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <span>{label}</span>
-                  {item.subfolderCount > 0 && (
-                    <span className="opacity-60 text-[0.6rem]">({item.subfolderCount})</span>
-                  )}
-                </motion.button>
-              );
-            })}
-          </div>
-
-          {/* All Folders Tree Dropdown Menu */}
-          <div className="relative shrink-0" ref={dropdownRef}>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              onClick={() => setShowFolderDropdown(!showFolderDropdown)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-mono text-[0.65rem] transition-colors cursor-pointer"
-              title="Browse all folders"
-            >
-              <FolderOpen size={11} className="text-[var(--text-secondary)]" />
-              <span>Tree ▾</span>
-            </motion.button>
-
-            <AnimatePresence>
-              {showFolderDropdown && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.97 }}
-                  transition={motionPhysics.snappy}
-                  className="absolute right-0 top-full mt-1.5 w-60 max-h-72 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-1)] p-1.5 shadow-2xl z-50 backdrop-blur-xl"
-                >
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] px-2 py-1 font-semibold border-b border-[var(--border-subtle)] mb-1">
-                    All Folder Categories
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTag(null);
-                      setShowFolderDropdown(false);
-                      onResetVisibleLimit();
-                    }}
-                    className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                      selectedTag === null ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold" : "hover:bg-[var(--surface-2)] text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span>All Media Files</span>
-                    {selectedTag === null && <Check size={12} />}
-                  </button>
-
-                  {allTags.map((tag) => {
-                    const depth = (tag.match(/\//g) || []).length;
-                    const name = tag.split("/").pop() || tag;
-                    const isSelected = selectedTag === tag;
-
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => {
-                          setSelectedTag(tag);
-                          setShowFolderDropdown(false);
-                          onResetVisibleLimit();
-                        }}
-                        style={{ paddingLeft: `${depth * 12 + 8}px` }}
-                        className={`w-full flex items-center justify-between py-1.5 pr-2 rounded-lg text-xs transition-colors truncate cursor-pointer ${
-                          isSelected
-                            ? "bg-[var(--accent)] text-[var(--accent-text)] font-semibold"
-                            : "hover:bg-[var(--surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 truncate">
-                          <Folder size={11} className={isSelected ? "text-inherit" : "text-[var(--text-secondary)] shrink-0"} />
-                          <span className="truncate">{name}</span>
-                        </span>
-                        {isSelected && <Check size={12} className="shrink-0 ml-1" />}
-                      </button>
-                    );
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      )}
-
-      {/* Custom Attribute Entity Filter Strip */}
-      {availableAttributeGroups.length > 0 && (
-        <div ref={attrBarRef} className="relative flex flex-wrap items-center gap-1.5 pt-0.5">
-          <span className="text-[0.65rem] font-mono text-[var(--text-ghost)] uppercase tracking-wider shrink-0 flex items-center gap-1 mr-0.5">
-            <SlidersHorizontal className="h-3 w-3 text-emerald-400" />
-            Attributes:
-          </span>
-
-          {availableAttributeGroups.map((group) => {
-            const GroupIcon = getGroupIcon(group.icon);
-            const isOpen = openGroupDropdownId === group.id;
-            const activeCountInGroup = group.fields.reduce((acc, field) => {
-              const selectedVals = selectedAttributes[field.name] || [];
-              return acc + selectedVals.length;
-            }, 0);
-
-            return (
-              <div key={group.id} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setOpenGroupDropdownId(isOpen ? null : group.id)}
-                  className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1 font-mono text-[0.68rem] transition-all cursor-pointer border ${
-                    activeCountInGroup > 0
-                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40 font-semibold shadow-xs"
-                      : isOpen
-                      ? "bg-[var(--surface-3)] text-[var(--text-primary)] border-[var(--accent)]"
-                      : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
-                  }`}
-                >
-                  <GroupIcon size={12} className={activeCountInGroup > 0 ? "text-emerald-400" : "text-[var(--text-tertiary)]"} />
-                  <span>{group.name}</span>
-                  {activeCountInGroup > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/30 text-emerald-200 text-[9px] font-bold">
-                      {activeCountInGroup}
-                    </span>
-                  )}
-                  <ChevronDown size={11} className={`transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
-                </button>
-
-                {/* Dropdown Popover */}
-                <AnimatePresence>
-                  {isOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute left-0 top-full mt-1.5 z-40 w-72 sm:w-80 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] p-3 shadow-2xl backdrop-blur-xl space-y-3 max-h-[360px] flex flex-col"
-                    >
-                      <div className="flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)] shrink-0">
-                        <div className="flex items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
-                          <GroupIcon size={13} className="text-emerald-400" />
-                          <span>{group.name} Filter</span>
-                        </div>
-                        {activeCountInGroup > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              group.fields.forEach((f) => onClearAttributeFilter(f.name));
-                            }}
-                            className="text-[10px] font-mono text-emerald-400 hover:underline cursor-pointer"
-                          >
-                            Reset ({activeCountInGroup})
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="space-y-3 overflow-y-auto pr-1 flex-1">
-                        {group.fields.map((field) => {
-                          const activeVals = selectedAttributes[field.name] || [];
-                          return (
-                            <div key={field.name} className="space-y-1.5">
-                              <div className="flex items-center justify-between text-[10px] font-mono">
-                                <span className="uppercase text-[var(--text-tertiary)] font-semibold">
-                                  {field.name}
-                                </span>
-                                {activeVals.length > 0 && (
-                                  <span className="text-emerald-400 font-bold">
-                                    {activeVals.length} selected
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap gap-1">
-                                {field.values.map((val) => {
-                                  const isSelected = activeVals.includes(val);
-                                  return (
-                                    <button
-                                      key={val}
-                                      type="button"
-                                      onClick={() => {
-                                        onToggleAttributeFilter(field.name, val);
-                                        onResetVisibleLimit();
-                                      }}
-                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-all cursor-pointer border ${
-                                        isSelected
-                                          ? "bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold shadow-xs scale-[1.02]"
-                                          : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)]"
-                                      }`}
-                                    >
-                                      {val} {isSelected && "✓"}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+              </button>
             );
           })}
-        </div>
-      )}
 
-      {/* Active filter chips */}
-      <AnimatePresence>
-        {hasActiveFilters && (
-          <motion.div
-            initial={{ opacity: 0, height: 0, y: -8 }}
-            animate={{ opacity: 1, height: "auto", y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -8 }}
-            transition={motionPhysics.snappy}
-            className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] p-2.5 font-mono text-xs text-[var(--text-primary)] overflow-hidden"
-            role="status"
-            aria-live="polite"
+          <button
+            role="tab"
+            aria-selected={onlyFavorites}
+            onClick={() => {
+              setOnlyFavorites(!onlyFavorites);
+              onResetVisibleLimit();
+            }}
+            className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              onlyFavorites
+                ? "text-[var(--text-primary)] font-semibold"
+                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+            }`}
           >
-            <span className="text-[var(--text-tertiary)] text-[0.7rem] uppercase tracking-wider font-semibold">Active Filters:</span>
-
-            {filterType !== "all" && (
-              <motion.span
-                layout
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.8, opacity: 0 }}
-                className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]"
-              >
-                Type: {filterType}
-                <button onClick={() => setFilterType("all")} aria-label="Remove type filter" className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer">
-                  <X className="h-3 w-3" />
-                </button>
-              </motion.span>
+            <Star
+              className={`h-3.5 w-3.5 ${
+                onlyFavorites ? "fill-[var(--accent)] text-[var(--accent)]" : "text-[var(--text-tertiary)]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>Favorites</span>
+            {counts.favorites > 0 && (
+              <span className="font-mono text-[11px] text-[var(--text-tertiary)]">{counts.favorites}</span>
             )}
-
             {onlyFavorites && (
               <motion.span
-                layout
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.8, opacity: 0 }}
-                className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]"
-              >
-                ★ Favorites Only
-                <button onClick={() => setOnlyFavorites(false)} aria-label="Remove favorites filter" className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer">
-                  <X className="h-3 w-3" />
-                </button>
-              </motion.span>
+                layoutId="activeFilterTypeUnderline"
+                className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-[var(--accent)]"
+                transition={motionPhysics.snappy}
+              />
             )}
+          </button>
+        </div>
 
-            {selectedTag && (
-              <motion.span
-                layout
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.8, opacity: 0 }}
-                className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]"
-              >
-                <Folder className="h-3 w-3 text-[var(--accent)]" />
-                Folder: {selectedTag === "Uncategorized" ? "Uncategorized" : selectedTag.split("/").join(" › ")}
-                <button onClick={() => setSelectedTag(null)} aria-label={`Remove folder filter ${selectedTag}`} className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer">
-                  <X className="h-3 w-3" />
-                </button>
-              </motion.span>
-            )}
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="ml-auto rounded-md px-2 py-1.5 text-xs text-[var(--accent)] hover:underline underline-offset-2 cursor-pointer"
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
 
+      {/* ── Row 3 (only when property filters are active): removable chips ── */}
+      <AnimatePresence>
+        {activeAttributeCount > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={motionPhysics.snappy}
+            className="flex flex-wrap items-center gap-1.5 overflow-hidden"
+            role="status"
+            aria-live="polite"
+            aria-label="Active property filters"
+          >
             {Object.entries(selectedAttributes).map(([attrKey, vals]) =>
               vals.map((val) => (
-                <motion.span
+                <span
                   key={`${attrKey}-${val}`}
-                  layout
-                  initial={{ scale: 0.8, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.8, opacity: 0 }}
-                  className="flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[0.7rem] text-emerald-300 font-mono"
+                  className="flex items-center gap-1 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-muted)] py-0.5 pl-2 pr-1 text-[11px] text-[var(--text-primary)]"
                 >
-                  <Tag className="h-3 w-3 text-emerald-400" />
-                  <span>{attrKey}: <strong>{val}</strong></span>
+                  <span className="text-[var(--text-tertiary)]">{attrKey}:</span>
+                  <span className="font-medium">{val}</span>
                   <button
+                    type="button"
                     onClick={() => {
                       onToggleAttributeFilter(attrKey, val);
                       onResetVisibleLimit();
                     }}
                     aria-label={`Remove filter ${attrKey}: ${val}`}
-                    className="hover:text-[var(--text-primary)] ml-0.5 cursor-pointer"
+                    className="rounded p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
                   >
                     <X className="h-3 w-3" />
                   </button>
-                </motion.span>
+                </span>
               ))
             )}
-
-            {searchQuery && (
-              <motion.span
-                layout
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.8, opacity: 0 }}
-                className="flex items-center gap-1 rounded-md bg-[var(--surface-3)] border border-[var(--accent-border)] px-2 py-0.5 text-[0.7rem] text-[var(--accent)]"
-              >
-                Search: "{searchQuery}"
-              </motion.span>
-            )}
-
-            <button
-              onClick={onClearAll}
-              className="ml-auto text-[0.68rem] text-[var(--accent)] hover:underline underline-offset-2 cursor-pointer"
-            >
-              Clear All
-            </button>
           </motion.div>
         )}
       </AnimatePresence>

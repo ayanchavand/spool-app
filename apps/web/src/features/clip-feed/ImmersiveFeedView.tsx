@@ -5,12 +5,12 @@ import {
   Pause,
   Volume2,
   VolumeX,
-  ChevronLeft,
-  ChevronRight,
-  Star,
+  ChevronUp,
+  ChevronDown,
   Tag,
   Palette,
-  Share2,
+  Copy,
+  MoreHorizontal,
   Heart,
   Maximize2,
   Film,
@@ -22,6 +22,9 @@ import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
 import { splitFolderAndCustomTags } from "./utils";
 import { motionPhysics } from "../../lib/motionTokens";
+
+const railButton =
+  "flex h-9 w-9 items-center justify-center rounded-full text-white/85 hover:bg-white/15 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
 interface ImmersiveFeedViewProps {
   items: FeedMediaItem[];
@@ -59,6 +62,31 @@ export function ImmersiveFeedView({
   const [showControls, setShowControls] = useState(true);
   const controlsFadeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelLockRef = useRef(false);
+  const [showMore, setShowMore] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  // Keep controls on screen while the ⋯ menu is open.
+  const controlsVisible = showControls || showMore;
+
+  // Close the ⋯ menu on outside click, Escape, or when moving to another item.
+  useEffect(() => {
+    if (!showMore) return;
+    const handleClick = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) setShowMore(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowMore(false);
+    };
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [showMore]);
+
+  useEffect(() => {
+    setShowMore(false);
+  }, [activeIndex]);
 
   const total = items.length;
   const currentItem = items[activeIndex];
@@ -248,85 +276,67 @@ export function ImmersiveFeedView({
         )}
       </AnimatePresence>
 
-      {/* ── Top bar (fades on inactivity) ── */}
-      <motion.div
-        animate={{ opacity: showControls ? 1 : 0 }}
-        transition={{ duration: 0.25 }}
-        className={`absolute top-0 inset-x-0 z-20 flex items-center justify-between p-5 ${showControls ? "pointer-events-auto" : "pointer-events-none"}`}
-      >
-        {/* Item counter badge */}
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-xl border border-white/15 shadow-lg">
-          <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse" aria-hidden="true" />
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-            {currentItem.mediaType}
-          </span>
-          <span className="font-mono text-[9px] text-white/50 border-l border-white/20 pl-2">
-            {activeIndex + 1} / {total}
-          </span>
-        </div>
+      {/* ── Bottom scrim so the caption and rail stay legible on bright media ── */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-48 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
 
-        {/* Keyboard hint */}
-        <div className="flex items-center gap-1 text-[10px] font-mono text-white/40 bg-black/40 backdrop-blur-xl px-3 py-1.5 rounded-full border border-white/10">
-          <span>↑↓ or scroll</span>
-          <span className="mx-1 text-white/20">·</span>
-          <span>Space pause</span>
-          <span className="mx-1 text-white/20">·</span>
-          <span className="text-rose-400/80">Del delete</span>
-        </div>
+      {/* ── Top-right: position + up/down navigation (matches ↑↓ / scroll) ── */}
+      <motion.div
+        animate={{ opacity: controlsVisible ? 1 : 0 }}
+        transition={{ duration: 0.25 }}
+        className={`absolute top-4 right-4 z-20 flex items-center gap-0.5 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
+          controlsVisible ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); handlePrev(); }}
+          title="Previous (↑ / K / scroll up)"
+          aria-label="Previous item"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <ChevronUp className="h-4 w-4" />
+        </button>
+        <span className="px-1.5 font-mono text-[11px] tabular-nums text-white/80" aria-live="polite">
+          {activeIndex + 1} / {total}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); handleNext(); }}
+          title="Next (↓ / J / scroll down)"
+          aria-label="Next item"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </button>
       </motion.div>
 
-      {/* ── Left navigation ── */}
-      <motion.button
-        whileHover={{ scale: 1.12 }}
-        whileTap={{ scale: 0.92 }}
-        onClick={(e) => { e.stopPropagation(); handlePrev(); }}
-        title="Previous (↑ / k)"
-        aria-label="Previous item"
-        animate={{ opacity: showControls ? 1 : 0 }}
-        transition={{ duration: 0.25 }}
-        className={`absolute left-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer ${showControls ? "pointer-events-auto" : "pointer-events-none"}`}
-      >
-        <ChevronLeft className="w-5 h-5" />
-      </motion.button>
-
-      {/* ── Right navigation ── */}
-      <motion.button
-        whileHover={{ scale: 1.12 }}
-        whileTap={{ scale: 0.92 }}
-        onClick={(e) => { e.stopPropagation(); handleNext(); }}
-        title="Next (↓ / j)"
-        aria-label="Next item"
-        animate={{ opacity: showControls ? 1 : 0 }}
-        transition={{ duration: 0.25 }}
-        className={`absolute right-4 top-1/2 -translate-y-1/2 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/50 border border-white/20 text-white backdrop-blur-xl hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer ${showControls ? "pointer-events-auto" : "pointer-events-none"}`}
-      >
-        <ChevronRight className="w-5 h-5" />
-      </motion.button>
-
-      {/* ── Bottom overlay: info + actions ── */}
-      <div className="absolute bottom-0 inset-x-0 z-20 flex justify-between items-end gap-4 p-6 pt-20">
-
-        {/* Left info panel */}
-        <div className="flex-1 flex flex-col items-start gap-2 text-white max-w-[70%]">
-          <p className="font-bold text-sm text-white leading-snug line-clamp-2 drop-shadow-lg">
+      {/* ── Bottom overlay: caption on the left, compact action rail on the right ── */}
+      <div className="absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-4 p-5 pb-6">
+        {/* Caption */}
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 text-white">
+          <p
+            className="max-w-full text-sm font-semibold leading-snug text-white line-clamp-2 drop-shadow-lg"
+            title={currentItem.mediaPath}
+          >
             {currentItem.title}
           </p>
-          <p className="font-mono text-[10px] text-white/40 truncate w-full">
-            {currentItem.mediaPath}
-          </p>
 
-          {/* Folder breadcrumbs & custom tags */}
           {(() => {
             const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(
               currentItem.mediaPath,
               currentItem.tags
             );
             return (
-              <div className="flex items-center gap-1.5 flex-wrap max-h-16 overflow-y-auto">
+              <div className="flex max-h-14 flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto text-xs text-white/70">
+                <span className="inline-flex items-center gap-1 capitalize">
+                  {isVideoOrClip ? <Film className="h-3 w-3" aria-hidden="true" /> : <ImageIcon className="h-3 w-3" aria-hidden="true" />}
+                  {currentItem.mediaType}
+                </span>
                 {folderBreadcrumbs.length > 0 && (
-                  <div className="inline-flex items-center gap-1 rounded-md bg-black/60 border border-white/20 px-2 py-0.5 text-[10px] font-mono text-white/90 shadow-sm">
-                    <Folder className="h-2.5 w-2.5 text-[var(--accent)] shrink-0" />
-                    <div className="flex items-center gap-1">
+                  <>
+                    <span aria-hidden="true" className="text-white/30">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Folder className="h-3 w-3 text-white/50" aria-hidden="true" />
                       {folderBreadcrumbs.map((crumb, idx) => (
                         <span key={crumb.path} className="flex items-center gap-1">
                           {idx > 0 && <span className="text-white/30">/</span>}
@@ -336,15 +346,15 @@ export function ImmersiveFeedView({
                               e.stopPropagation();
                               onSelectTag(crumb.path);
                             }}
-                            title={`Filter by folder: ${crumb.path}`}
-                            className="hover:text-[var(--accent)] hover:underline cursor-pointer"
+                            title={`Show only ${crumb.path}`}
+                            className="hover:text-white hover:underline underline-offset-2 cursor-pointer"
                           >
                             {crumb.label}
                           </button>
                         </span>
                       ))}
-                    </div>
-                  </div>
+                    </span>
+                  </>
                 )}
                 {customTags.map((tag, i) => (
                   <button
@@ -354,7 +364,7 @@ export function ImmersiveFeedView({
                       onSelectTag(tag);
                     }}
                     aria-label={`Filter by tag ${tag}`}
-                    className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer hover:scale-105 transition`}
+                    className={`rv-tag ${getTagColorClass(tag)} text-[10px] px-2 py-0.5 cursor-pointer`}
                   >
                     #{tag}
                   </button>
@@ -362,139 +372,139 @@ export function ImmersiveFeedView({
               </div>
             );
           })()}
-
-          {/* Video progress bar */}
-          {isVideoOrClip && (
-            <div
-              className="w-full max-w-xs h-1 rounded-full bg-white/20 mt-1 overflow-hidden"
-              role="progressbar"
-              aria-valuenow={Math.round(videoProgress)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Video progress"
-            >
-              <div
-                className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear rounded-full"
-                style={{ width: `${videoProgress}%` }}
-              />
-            </div>
-          )}
         </div>
 
-        {/* Right action column */}
-        <div className="flex flex-col items-center gap-4 shrink-0">
+        {/* Action rail: 36px icon buttons, no labels, fades with the other controls */}
+        <motion.div
+          animate={{ opacity: controlsVisible ? 1 : 0 }}
+          transition={{ duration: 0.25 }}
+          className={`flex shrink-0 flex-col items-center gap-1 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
+            controlsVisible ? "pointer-events-auto" : "pointer-events-none"
+          }`}
+        >
           {/* Favorite */}
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
+          <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onToggleFavorite(currentItem.id); }}
             aria-label={isFav ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={isFav}
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
+            title={isFav ? "Saved to favorites" : "Save to favorites"}
+            className={railButton}
           >
-            <div className={`flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border transition-all duration-200 shadow-2xl ${
-              isFav ? "bg-red-500 text-white border-red-400 shadow-red-500/30" : "bg-black/50 border-white/20 text-white hover:bg-red-500/20 hover:border-red-400"
-            }`}>
-              <Heart className={`w-5 h-5 ${isFav ? "fill-white" : ""}`} />
-            </div>
-            <span className="font-mono text-[9px] text-white/60">{isFav ? "Saved" : "Save"}</span>
-          </motion.button>
+            <Heart className={`h-[18px] w-[18px] ${isFav ? "fill-rose-500 text-rose-500" : ""}`} />
+          </button>
 
-          {/* Tag editor */}
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
+          {/* Tags (count shown as a small badge) */}
+          <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onOpenTagEditor(currentItem); }}
-            aria-label={`Edit tags (${currentItem.tags.length} tags)`}
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
+            aria-label={`Edit tags (${currentItem.tags.length})`}
+            title="Edit tags"
+            className={`${railButton} relative`}
           >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)] transition-all duration-200 shadow-2xl">
-              <Tag className="w-5 h-5" />
-            </div>
-            <span className="font-mono text-[9px] text-[var(--accent)]/80">{currentItem.tags.length} tags</span>
-          </motion.button>
+            <Tag className="h-[18px] w-[18px]" />
+            {currentItem.tags.length > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[var(--accent)] px-1 font-mono text-[9px] font-bold leading-4 text-[var(--accent-text)]">
+                {currentItem.tags.length}
+              </span>
+            )}
+          </button>
 
           {/* Mute (video only) */}
           {isVideoOrClip && (
-            <motion.button
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
+            <button
+              type="button"
               onClick={(e) => { e.stopPropagation(); onToggleGlobalMute(); }}
-              aria-label={globalMuted ? "Unmute" : "Mute"}
+              aria-label={globalMuted ? "Unmute (M)" : "Mute (M)"}
               aria-pressed={globalMuted}
-              className="flex flex-col items-center gap-1.5 cursor-pointer"
+              title={globalMuted ? "Unmute (M)" : "Mute (M)"}
+              className={railButton}
             >
-              <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 shadow-2xl">
-                {globalMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5 text-emerald-400" />}
-              </div>
-              <span className="font-mono text-[9px] text-white/50">{globalMuted ? "Muted" : "Audio"}</span>
-            </motion.button>
+              {globalMuted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+            </button>
           )}
 
-          {/* Palette */}
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={(e) => { e.stopPropagation(); onOpenPalette(currentItem); }}
-            aria-label="Extract color palette"
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
-          >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white hover:text-[var(--accent)] transition-all duration-200 shadow-2xl">
-              <Palette className="w-5 h-5" />
-            </div>
-            <span className="font-mono text-[9px] text-white/50">Colors</span>
-          </motion.button>
-
-          {/* Expand to lightbox */}
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
+          {/* Expand */}
+          <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onOpenLightbox(currentItem); }}
-            aria-label="Expand to full lightbox"
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
+            aria-label="Open in lightbox"
+            title="Open in lightbox"
+            className={railButton}
           >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 shadow-2xl">
-              <Maximize2 className="w-5 h-5" />
-            </div>
-            <span className="font-mono text-[9px] text-white/50">Expand</span>
-          </motion.button>
+            <Maximize2 className="h-[18px] w-[18px]" />
+          </button>
 
-          {/* Copy path */}
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={(e) => { e.stopPropagation(); onCopyPath(currentItem.mediaPath); }}
-            aria-label="Copy file path"
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
-          >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-white/20 bg-black/50 text-white transition-all duration-200 shadow-2xl">
-              <Share2 className="w-5 h-5" />
-            </div>
-            <span className="font-mono text-[9px] text-white/50">Copy</span>
-          </motion.button>
-
-          {/* Delete media */}
-          {onDeleteRequest && (
-            <motion.button
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
-              onClick={(e) => { e.stopPropagation(); onDeleteRequest(currentItem); }}
-              aria-label="Delete media (Del key)"
-              title="Delete media (Del / Backspace key)"
-              className="flex flex-col items-center gap-1.5 cursor-pointer"
+          {/* More: colors, copy path, delete */}
+          <div className="relative" ref={moreMenuRef}>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setShowMore((prev) => !prev); }}
+              aria-label="More actions"
+              aria-haspopup="menu"
+              aria-expanded={showMore}
+              title="More actions"
+              className={`${railButton} ${showMore ? "bg-white/20 text-white" : ""}`}
             >
-              <div className="flex items-center justify-center w-12 h-12 rounded-full backdrop-blur-xl border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/30 hover:border-rose-400 transition-all duration-200 shadow-2xl">
-                <Trash2 className="w-5 h-5" />
+              <MoreHorizontal className="h-[18px] w-[18px]" />
+            </button>
+
+            {showMore && (
+              <div
+                role="menu"
+                aria-label="More actions"
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-0 right-full mr-2 flex w-52 flex-col gap-0.5 rounded-xl border border-white/10 bg-[rgba(14,15,22,0.96)] p-1.5 shadow-2xl backdrop-blur-xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setShowMore(false); onOpenPalette(currentItem); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-white/90 hover:bg-white/10 cursor-pointer"
+                >
+                  <Palette className="h-4 w-4 text-white/60" />
+                  <span className="flex-1">Color palette</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setShowMore(false); onCopyPath(currentItem.mediaPath); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-white/90 hover:bg-white/10 cursor-pointer"
+                >
+                  <Copy className="h-4 w-4 text-white/60" />
+                  <span className="flex-1">Copy file path</span>
+                </button>
+                {onDeleteRequest && (
+                  <>
+                    <div className="my-1 h-px bg-white/10" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setShowMore(false); onDeleteRequest(currentItem); }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span className="flex-1">Delete</span>
+                      <kbd className="font-mono text-[11px] text-rose-300/60">Del</kbd>
+                    </button>
+                  </>
+                )}
               </div>
-              <span className="font-mono text-[9px] text-rose-300/60">Delete</span>
-            </motion.button>
-          )}
-        </div>
+            )}
+          </div>
+        </motion.div>
       </div>
 
-      {/* ── Video progress bar (bottom edge) ── */}
+      {/* ── Video progress (single bar on the bottom edge) ── */}
       {isVideoOrClip && (
-        <div className="absolute bottom-0 inset-x-0 h-1 bg-white/10 z-30">
+        <div
+          className="absolute bottom-0 inset-x-0 z-30 h-1 bg-white/10"
+          role="progressbar"
+          aria-valuenow={Math.round(videoProgress)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Video progress"
+        >
           <div
             className="h-full bg-[var(--accent)] transition-all duration-200 ease-linear"
             style={{ width: `${videoProgress}%` }}
@@ -504,4 +514,3 @@ export function ImmersiveFeedView({
     </div>
   );
 }
-

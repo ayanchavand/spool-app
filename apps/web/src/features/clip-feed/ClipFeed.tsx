@@ -359,15 +359,13 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
         onShuffle={feed.handleShuffle}
         onRefresh={feed.handleRefresh}
         isLoading={feed.isLoading}
+        searchSlot={
+          <FeedSearchBar
+            searchQuery={feed.searchQuery}
+            setSearchQuery={feed.setSearchQuery}
+          />
+        }
       />
-
-      {/* Search */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <FeedSearchBar
-          searchQuery={feed.searchQuery}
-          setSearchQuery={feed.setSearchQuery}
-        />
-      </div>
 
       {/* Loading state — skeleton instead of bare spinner */}
       {feed.isLoading && <FeedSkeleton density={feed.gridDensity} />}

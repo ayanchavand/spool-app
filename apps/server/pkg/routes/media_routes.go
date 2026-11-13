@@ -99,6 +99,10 @@ func registerMediaRoutes(r chi.Router) {
 			} else {
 				targetDir = mBase
 			}
+			if !isContained(canonicalRoot, targetDir) {
+				sendError(w, http.StatusBadRequest, "INVALID_FOLDER", "folder must stay within the library root.", customFolder)
+				return
+			}
 			_ = os.MkdirAll(targetDir, 0755)
 
 			r.Body = http.MaxBytesReader(w, r.Body, 1024*1024*1024)

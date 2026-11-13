@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,36 +76,40 @@ var (
 	rootCache   = make(map[string]resolvedRootCacheEntry)
 )
 
+type thumbFlight struct {
+	done chan struct{}
+	err  error // written before done is closed; read only after <-done
+}
+
 type thumbFlightGroup struct {
 	mu sync.Mutex
-	m  map[string]chan struct{}
+	m  map[string]*thumbFlight
 }
 
 var thumbFlights = &thumbFlightGroup{
-	m: make(map[string]chan struct{}),
+	m: make(map[string]*thumbFlight),
 }
 
 func (g *thumbFlightGroup) Do(key string, fn func() error) error {
 	g.mu.Lock()
-	if ch, ok := g.m[key]; ok {
+	if c, ok := g.m[key]; ok {
 		g.mu.Unlock()
-		<-ch
-		return nil
+		<-c.done
+		return c.err
 	}
-	ch := make(chan struct{})
-	g.m[key] = ch
+	c := &thumbFlight{done: make(chan struct{})}
+	g.m[key] = c
 	g.mu.Unlock()
 
-	var err error
 	defer func() {
 		g.mu.Lock()
 		delete(g.m, key)
-		close(ch)
+		close(c.done)
 		g.mu.Unlock()
 	}()
 
-	err = fn()
-	return err
+	c.err = fn()
+	return c.err
 }
 
 func getCachedResolvedRoot(path string) (string, bool) {
@@ -371,12 +376,38 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
+// isAllowedOrigin accepts same-origin requests, the Tauri webview, and local
+// dev servers. Anything else is a cross-site page acting through the user's browser.
+func isAllowedOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "tauri" {
+		return true
+	}
+	if u.Host == host {
+		return true
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1", "tauri.localhost":
+		return true
+	}
+	return false
+}
+
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		if origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
+			if !isAllowedOrigin(origin, r.Host) {
+				// Reject outright: simple (text/plain) POSTs skip preflight, so
+				// omitting the CORS headers alone would not stop the write.
+				sendError(w, http.StatusForbidden, "ORIGIN_NOT_ALLOWED", "Cross-origin requests are not allowed.", "")
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
 		} else {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}

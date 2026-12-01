@@ -1,9 +1,7 @@
 package routes
 
 import (
-	"bufio"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,7 +35,7 @@ func registerMediaRoutes(r chi.Router) {
 					sendError(w, http.StatusInternalServerError, "MEDIA_SCAN_FAILED", syncErr.Error(), canonicalRoot)
 					return
 				}
-			} else if !services.IsCacheFresh(canonicalRoot, 30*time.Second) {
+			} else if !services.IsMediaCacheFresh(canonicalRoot, 30*time.Second) {
 				services.TriggerBackgroundMediaSync(canonicalRoot)
 			}
 
@@ -107,28 +105,13 @@ func registerMediaRoutes(r chi.Router) {
 
 			r.Body = http.MaxBytesReader(w, r.Body, 1024*1024*1024)
 
-			targetFile := filepath.Join(targetDir, fileName)
-			out, err := os.Create(targetFile)
-			if err != nil {
-				sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
-				return
-			}
-			defer out.Close()
-
-			bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
-			if _, err := io.Copy(bufWriter, r.Body); err != nil {
-				out.Close()
-				_ = os.Remove(targetFile)
-				if strings.Contains(err.Error(), "request body too large") || strings.Contains(err.Error(), "http: request body too large") {
+			// Never overwrite an existing file: pick a free name instead.
+			targetFile := getUniqueDestPath(targetDir, fileName, "")
+			if err := saveUploadAtomic(targetFile, r.Body); err != nil {
+				if strings.Contains(err.Error(), "request body too large") {
 					sendError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size (1GB).", fileName)
 					return
 				}
-				sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
-				return
-			}
-			if err := bufWriter.Flush(); err != nil {
-				out.Close()
-				_ = os.Remove(targetFile)
 				sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", err.Error(), fileName)
 				return
 			}
@@ -191,7 +174,20 @@ func registerMediaRoutes(r chi.Router) {
 			parentDir := filepath.Dir(targetPath)
 			parentRel, _ := filepath.Rel(canonicalRoot, parentDir)
 
-			if strings.ToLower(fileName) == "main.mp4" && parentDir != canonicalRoot && parentRel != "" && !strings.HasPrefix(parentRel, "..") {
+			if samePath(targetPath, canonicalRoot) {
+				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "mediaRelativePath must identify a file inside the library.", req.MediaRelativePath)
+				return
+			}
+
+			// A main.mp4 inside a video folder stands for the whole video, so the
+			// folder goes with it. That shortcut must never apply to the library
+			// root or to anything in the media tree, where main.mp4 is just a file.
+			isVideoFolderMain := strings.ToLower(fileName) == "main.mp4" &&
+				!samePath(parentDir, canonicalRoot) &&
+				parentRel != "" && parentRel != "." && !strings.HasPrefix(parentRel, "..") &&
+				!isMediaTreeRel(parentRel)
+
+			if isVideoFolderMain {
 				_ = services.RobustRemoveAll(parentDir)
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					database.Exec("DELETE FROM clips WHERE video_relative_path = ?", filepath.ToSlash(parentRel))

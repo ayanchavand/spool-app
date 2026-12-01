@@ -386,9 +386,7 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 				var tagsJ string
 				if err := rows.Scan(&r.oldRel, &r.mType, &r.size, &tagsJ, &r.width, &r.height, &r.mtime); err == nil {
 					r.newRel = newDbPrefix + strings.TrimPrefix(r.oldRel, oldDbPrefix)
-					newTags := ExtractTagsFromPath(r.newRel)
-					tagsBytes, _ := json.Marshal(newTags)
-					r.tags = string(tagsBytes)
+					r.tags = movedItemTagsJSON(filepath.Join(libraryRoot, filepath.FromSlash(r.newRel)), r.newRel)
 					itemsToUpdate = append(itemsToUpdate, r)
 				}
 			}
@@ -515,9 +513,7 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 				var tagsJ string
 				if err := rows.Scan(&r.oldRel, &r.mType, &r.size, &tagsJ, &r.width, &r.height, &r.mtime); err == nil {
 					r.newRel = newDbPrefix + strings.TrimPrefix(r.oldRel, oldDbPrefix)
-					newTags := ExtractTagsFromPath(r.newRel)
-					tagsBytes, _ := json.Marshal(newTags)
-					r.tags = string(tagsBytes)
+					r.tags = movedItemTagsJSON(filepath.Join(libraryRoot, filepath.FromSlash(r.newRel)), r.newRel)
 					itemsToUpdate = append(itemsToUpdate, r)
 				}
 			}
@@ -614,9 +610,9 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 			movedMap[oldSlash] = newSlash
 
 			if database != nil {
+				w, h := lookupMediaDims(database, oldSlash)
 				database.Exec("DELETE FROM media_items WHERE relative_path = ?", oldSlash)
-				tags := ExtractTagsFromPath(newSlash)
-				tagsBytes, _ := json.Marshal(tags)
+				tagsJSON := movedItemTagsJSON(destPath, newSlash)
 				info, _ := os.Stat(destPath)
 				var size int64
 				var mtime int64
@@ -625,14 +621,16 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 					mtime = info.ModTime().UnixMilli()
 				}
 				database.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
-					VALUES (?, ?, ?, ?, ?)
+					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT(relative_path) DO UPDATE SET
 						type = excluded.type,
 						size_bytes = excluded.size_bytes,
 						tags_json = excluded.tags_json,
+						width = excluded.width,
+						height = excluded.height,
 						mtime_ms = excluded.mtime_ms
-				`, newSlash, mType, size, string(tagsBytes), mtime)
+				`, newSlash, mType, size, tagsJSON, w, h, mtime)
 			}
 			movedCount++
 			return nil
@@ -726,25 +724,29 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 
 		relNewOrig, _ := filepath.Rel(libraryRoot, destOrigPath)
 		forwardRelNewOrig := filepath.ToSlash(relNewOrig)
-		tags := ExtractTagsFromPath(forwardRelNewOrig)
-		tagsBytes, _ := json.Marshal(tags)
+		tagsJSON := movedItemTagsJSON(destOrigPath, forwardRelNewOrig)
+		var tags []string
+		_ = json.Unmarshal([]byte(tagsJSON), &tags)
 
 		boardPathReplacements[filepath.ToSlash(srcRel)] = forwardRelNewOrig
 
 		if database != nil {
+			w, h := lookupMediaDims(database, filepath.ToSlash(srcRel))
 			database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(srcRel))
 
 			mType := inferMediaType(filename)
 			if info, err := os.Stat(destOrigPath); err == nil {
 				database.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
-					VALUES (?, ?, ?, ?, ?)
+					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT(relative_path) DO UPDATE SET
 						type = excluded.type,
 						size_bytes = excluded.size_bytes,
 						tags_json = excluded.tags_json,
+						width = excluded.width,
+						height = excluded.height,
 						mtime_ms = excluded.mtime_ms
-				`, forwardRelNewOrig, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
+				`, forwardRelNewOrig, mType, info.Size(), tagsJSON, w, h, info.ModTime().UnixMilli())
 			}
 		}
 
@@ -783,6 +785,16 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 
 	targetFolderClean := strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(req.TargetFolder), "refvault_media/"), "refVault_Media/")
 	targetFolderClean = strings.Trim(targetFolderClean, "/")
+
+	// The destination folder is client input; it may be the target project's
+	// media folder or any subfolder of it, nothing else. Checked before any
+	// file is touched so a rejected request moves nothing.
+	if targetFolderClean != "" && targetFolderClean != "." {
+		destCheck := filepath.Join(tgtMBase, targetFolderClean)
+		if filepath.Clean(destCheck) != filepath.Clean(tgtMBase) && !isContainedStrict(tgtMBase, destCheck) {
+			return 0, nil, fmt.Errorf("target folder must stay inside the target project's media folder")
+		}
+	}
 
 	movedCount := 0
 	var movedItems []string
@@ -832,27 +844,30 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 			}
 		}
 
+		var w, h interface{}
 		if srcDb != nil {
+			w, h = lookupMediaDims(srcDb, filepath.ToSlash(srcRel))
 			srcDb.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(srcRel))
 		}
 
 		relNewOrig, _ := filepath.Rel(tgtRoot, destOrigPath)
 		forwardRelNewOrig := filepath.ToSlash(relNewOrig)
-		tags := ExtractTagsFromPath(forwardRelNewOrig)
-		tagsBytes, _ := json.Marshal(tags)
+		tagsJSON := movedItemTagsJSON(destOrigPath, forwardRelNewOrig)
 		mType := inferMediaType(filename)
 
 		if tgtDb != nil {
 			if info, err := os.Stat(destOrigPath); err == nil {
 				tgtDb.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, mtime_ms)
-					VALUES (?, ?, ?, ?, ?)
+					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT(relative_path) DO UPDATE SET
 						type = excluded.type,
 						size_bytes = excluded.size_bytes,
 						tags_json = excluded.tags_json,
+						width = excluded.width,
+						height = excluded.height,
 						mtime_ms = excluded.mtime_ms
-				`, forwardRelNewOrig, mType, info.Size(), string(tagsBytes), info.ModTime().UnixMilli())
+				`, forwardRelNewOrig, mType, info.Size(), tagsJSON, w, h, info.ModTime().UnixMilli())
 			}
 		}
 
@@ -911,10 +926,11 @@ func CleanOrphans(libraryRoot string) (int, int, error) {
 			return nil
 		}
 		if IsSidecarFile(d.Name()) {
-			baseMediaPath := strings.TrimSuffix(path, ".json")
+			baseMediaPath := MediaPathForSidecar(path)
 			if _, err := os.Stat(baseMediaPath); os.IsNotExist(err) {
-				_ = os.Remove(path)
-				removedSidecars++
+				if os.Remove(path) == nil {
+					removedSidecars++
+				}
 			}
 		}
 		return nil

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -62,8 +63,75 @@ func isContained(root, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// samePath reports whether two paths name the same location, ignoring slash
+// direction and trailing separators (and letter case on Windows). Library
+// roots are stored with forward slashes while filepath.Join yields the OS
+// separator, so comparing the raw strings is never reliable on Windows.
+func samePath(a, b string) bool {
+	ca := filepath.Clean(filepath.FromSlash(a))
+	cb := filepath.Clean(filepath.FromSlash(b))
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+// isMediaTreeRel reports whether a library-relative path is the media folder
+// (refvault_media / refVault_Media) or something inside it.
+func isMediaTreeRel(rel string) bool {
+	first := strings.SplitN(strings.Trim(filepath.ToSlash(rel), "/"), "/", 2)[0]
+	return strings.EqualFold(first, "refvault_media")
+}
+
+// syncVideoCache refreshes the cache rows of one video after a write that only
+// touched that video. A full library rescan here made every tag save cost a
+// walk of the whole video tree. Falls back to the full scan if the targeted
+// sync cannot run (e.g. the folder is gone).
+func syncVideoCache(canonicalRoot, videoRelativePath string) {
+	rel := strings.Trim(filepath.ToSlash(filepath.Clean(filepath.FromSlash(videoRelativePath))), "/")
+	if rel == "" || rel == "." {
+		_ = services.SyncVaultCache(canonicalRoot)
+		return
+	}
+	if err := services.SyncSingleVideoCache(canonicalRoot, rel); err != nil {
+		_ = services.SyncVaultCache(canonicalRoot)
+	}
+}
+
 func getUniqueDestPath(destDir, filename, srcPath string) string {
 	return services.GetUniqueDestPath(destDir, filename, srcPath)
+}
+
+// saveUploadAtomic streams body into a temp file beside dst and renames it into
+// place only on success, so a failed or aborted upload never destroys an
+// existing file at dst.
+func saveUploadAtomic(dst string, body io.Reader) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".upload-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	bw := bufio.NewWriterSize(tmp, 4*1024*1024)
+	if _, err := io.Copy(bw, body); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := bw.Flush(); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	_ = os.Chmod(tmpPath, 0644)
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 type resolvedRootCacheEntry struct {

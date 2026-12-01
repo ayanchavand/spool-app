@@ -1,11 +1,9 @@
 package routes
 
 import (
-	"bufio"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -108,7 +106,7 @@ func registerVideoRoutes(r chi.Router) {
 					sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", syncErr.Error(), canonicalRoot)
 					return
 				}
-			} else if !services.IsCacheFresh(canonicalRoot, 30*time.Second) {
+			} else if !services.IsVaultCacheFresh(canonicalRoot, 30*time.Second) {
 				services.TriggerBackgroundVaultSync(canonicalRoot)
 			}
 
@@ -307,7 +305,7 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			_ = services.SyncVaultCache(canonicalRoot)
+			syncVideoCache(canonicalRoot, req.VideoRelativePath)
 
 			relMeta, _ := filepath.Rel(canonicalRoot, metaPath)
 			sendJSON(w, http.StatusOK, models.PutVideoMetadataResponse{
@@ -522,19 +520,7 @@ func registerVideoRoutes(r chi.Router) {
 			}
 
 			targetFile := filepath.Join(targetDir, "main.mp4")
-			out, err := os.Create(targetFile)
-			if err != nil {
-				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), videoRel)
-				return
-			}
-			defer out.Close()
-
-			bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
-			if _, err := io.Copy(bufWriter, r.Body); err != nil {
-				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), videoRel)
-				return
-			}
-			if err := bufWriter.Flush(); err != nil {
+			if err := saveUploadAtomic(targetFile, r.Body); err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), videoRel)
 				return
 			}
@@ -562,9 +548,12 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			normRel := filepath.ToSlash(filepath.Clean(videoRel))
+			// Clients send forward slashes; treat a backslash the same way on every
+			// OS so "a\.." cannot slip past the checks below.
+			normRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.ReplaceAll(videoRel, "\\", "/"))))
 			targetDir := filepath.Join(canonicalRoot, filepath.FromSlash(normRel))
-			if targetDir == canonicalRoot || !isContained(canonicalRoot, targetDir) {
+			if normRel == "." || normRel == ".." || strings.HasPrefix(normRel, "../") ||
+				samePath(targetDir, canonicalRoot) || !isContained(canonicalRoot, targetDir) {
 				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Path outside library root", req.VideoRelativePath)
 				return
 			}
@@ -577,6 +566,8 @@ func registerVideoRoutes(r chi.Router) {
 						return
 					}
 				}
+				// Full scan on purpose: a folder left with neither main.mp4 nor
+				// clips/ stops being a video, which only the full scan detects.
 				_ = services.SyncVaultCache(canonicalRoot)
 				sendJSON(w, http.StatusOK, models.DeleteVideoResponse{
 					Success:              true,
@@ -788,7 +779,7 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			_ = services.SyncVaultCache(canonicalRoot)
+			syncVideoCache(canonicalRoot, req.VideoRelativePath)
 
 			relClipsJson, _ := filepath.Rel(canonicalRoot, clipsMetadataPath)
 			sendJSON(w, http.StatusOK, models.PutClipMetadataResponse{
@@ -814,7 +805,13 @@ func registerVideoRoutes(r chi.Router) {
 			videoDir := filepath.Join(canonicalRoot, req.VideoRelativePath)
 			clipPath := filepath.Join(canonicalRoot, req.ClipMediaPath)
 
-			if !isContained(canonicalRoot, clipPath) {
+			// videoDir is where clips.json and split_plan.json get rewritten.
+			if !isContained(canonicalRoot, videoDir) {
+				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "videoRelativePath must stay within the library root.", req.VideoRelativePath)
+				return
+			}
+
+			if samePath(clipPath, canonicalRoot) || !isContained(canonicalRoot, clipPath) {
 				sendError(w, http.StatusBadRequest, "INVALID_CLIP_PATH", "Path outside library root", req.ClipMediaPath)
 				return
 			}

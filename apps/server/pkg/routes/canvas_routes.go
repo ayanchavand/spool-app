@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -41,6 +42,10 @@ func registerCanvasRoutes(r chi.Router) {
 				return
 			}
 			board, err := services.LoadCanvasBoard(canonicalRoot, id)
+			if errors.Is(err, services.ErrInvalidBoardID) {
+				sendError(w, http.StatusBadRequest, "INVALID_BOARD_ID", "Board id must be a plain name.", id)
+				return
+			}
 			if err != nil {
 				sendError(w, http.StatusNotFound, "FILE_NOT_FOUND", err.Error(), id)
 				return
@@ -63,6 +68,10 @@ func registerCanvasRoutes(r chi.Router) {
 				return
 			}
 			savedBoard, err := services.SaveCanvasBoard(canonicalRoot, req.Board)
+			if errors.Is(err, services.ErrInvalidBoardID) {
+				sendError(w, http.StatusBadRequest, "INVALID_BOARD_ID", "Board id must be a plain name.", req.Board.ID)
+				return
+			}
 			if err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.RootPath)
 				return
@@ -85,7 +94,10 @@ func registerCanvasRoutes(r chi.Router) {
 				sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
 				return
 			}
-			if err := services.DeleteCanvasBoard(canonicalRoot, req.BoardID); err != nil {
+			if err := services.DeleteCanvasBoard(canonicalRoot, req.BoardID); errors.Is(err, services.ErrInvalidBoardID) {
+				sendError(w, http.StatusBadRequest, "INVALID_BOARD_ID", "Board id must be a plain name.", req.BoardID)
+				return
+			} else if err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.BoardID)
 				return
 			}

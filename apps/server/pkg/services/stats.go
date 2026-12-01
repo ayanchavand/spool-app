@@ -1,6 +1,7 @@
 package services
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -129,11 +130,16 @@ func getLibraryStatsFromDb(cleanRoot string) (*models.GetLibraryStatsResponse, e
 	if err == nil {
 		defer vRows.Close()
 		for vRows.Next() {
-			var relPath, mainVidPath, metaJSON string
+			var relPath string
+			// main_video_path and metadata_json are nullable (a video folder
+			// without metadata.json); scanning NULL into a string would fail
+			// and silently drop the video from the totals.
+			var mainVidPathN, metaJSONN sql.NullString
 			var hasMainVid int
-			if err := vRows.Scan(&relPath, &mainVidPath, &metaJSON, &hasMainVid); err != nil {
+			if err := vRows.Scan(&relPath, &mainVidPathN, &metaJSONN, &hasMainVid); err != nil {
 				continue
 			}
+			mainVidPath, metaJSON := mainVidPathN.String, metaJSONN.String
 			totalVideoCount++
 
 			vTitle := filepath.Base(relPath)

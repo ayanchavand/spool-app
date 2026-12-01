@@ -32,6 +32,13 @@ var (
 
 // GetConfigDir returns the OS-specific application configuration directory.
 func GetConfigDir() string {
+	// Explicit override: lets tests (and portable installs) keep config out of
+	// the user's real profile directory.
+	if override := strings.TrimSpace(os.Getenv("REFVAULT_CONFIG_DIR")); override != "" {
+		_ = os.MkdirAll(override, 0755)
+		return filepath.ToSlash(filepath.Clean(override))
+	}
+
 	var baseDir string
 	if userConfig, err := os.UserConfigDir(); err == nil && userConfig != "" {
 		baseDir = userConfig

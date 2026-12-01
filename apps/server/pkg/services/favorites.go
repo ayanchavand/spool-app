@@ -33,7 +33,11 @@ func GetFavoritesFilePath(rootPath string) string {
 func GetProjectFavorites(rootPath string) ([]string, string, error) {
 	favoritesMu.RLock()
 	defer favoritesMu.RUnlock()
+	return readFavoritesLocked(rootPath)
+}
 
+// readFavoritesLocked reads favorites.json. Caller must hold favoritesMu.
+func readFavoritesLocked(rootPath string) ([]string, string, error) {
 	favPath := GetFavoritesFilePath(rootPath)
 	data, err := os.ReadFile(favPath)
 	if err != nil {
@@ -65,7 +69,11 @@ func GetProjectFavorites(rootPath string) ([]string, string, error) {
 func SaveProjectFavorites(rootPath string, favorites []string) error {
 	favoritesMu.Lock()
 	defer favoritesMu.Unlock()
+	return writeFavoritesLocked(rootPath, favorites)
+}
 
+// writeFavoritesLocked writes favorites.json atomically. Caller must hold favoritesMu for writing.
+func writeFavoritesLocked(rootPath string, favorites []string) error {
 	vaultDir := filepath.Join(rootPath, ".vault")
 	if err := os.MkdirAll(vaultDir, 0755); err != nil {
 		return err
@@ -107,7 +115,12 @@ func ToggleProjectFavorite(rootPath string, mediaPath string, explicitState *boo
 		return nil, false, errors.New("mediaPath must not be empty")
 	}
 
-	existing, _, err := GetProjectFavorites(rootPath)
+	// One write lock across read-modify-write, so concurrent toggles cannot
+	// overwrite each other's change.
+	favoritesMu.Lock()
+	defer favoritesMu.Unlock()
+
+	existing, _, err := readFavoritesLocked(rootPath)
 	if err != nil {
 		return nil, false, err
 	}
@@ -130,7 +143,7 @@ func ToggleProjectFavorite(rootPath string, mediaPath string, explicitState *boo
 	var nextFavorites []string
 	if isFavorite {
 		if targetIndex == -1 {
-			nextFavorites = append(nextFavorites, normTarget)
+			nextFavorites = append(append(make([]string, 0, len(existing)+1), existing...), normTarget)
 		} else {
 			nextFavorites = existing
 		}
@@ -147,7 +160,7 @@ func ToggleProjectFavorite(rootPath string, mediaPath string, explicitState *boo
 		}
 	}
 
-	if err := SaveProjectFavorites(rootPath, nextFavorites); err != nil {
+	if err := writeFavoritesLocked(rootPath, nextFavorites); err != nil {
 		return nil, false, err
 	}
 

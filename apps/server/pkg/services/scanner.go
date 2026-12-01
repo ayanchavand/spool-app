@@ -85,76 +85,92 @@ func GetUniqueDestPath(destDir, filename, srcPath string) string {
 	}
 }
 
-var lastSyncTimes sync.Map // map[string]time.Time
+// The media cache (media_items) and the vault cache (videos + clips) are synced
+// by different scans, so each gets its own in-flight flag and freshness stamp.
+// Sharing one per library meant a video sync marked the media cache "fresh"
+// (and vice versa) and silently dropped the other kind's sync request.
+const (
+	syncKindMedia = "media"
+	syncKindVault = "vault"
+)
+
+func syncKey(kind, libraryRoot string) string {
+	return kind + "|" + libraryRoot
+}
+
+var lastSyncTimes sync.Map // map[syncKey]time.Time
 
 var (
 	syncLocksMu sync.Mutex
-	activeSyncs = make(map[string]bool)
+	activeSyncs = make(map[string]bool) // keyed by syncKey
 )
 
-// IsSyncing returns true if a background sync is currently running for the given library.
+// probeVideoFn is ProbeVideo, replaceable in tests.
+var probeVideoFn = ProbeVideo
+
+// IsSyncing returns true if a background sync of either kind is currently running for the given library.
 func IsSyncing(libraryRoot string) bool {
 	syncLocksMu.Lock()
 	defer syncLocksMu.Unlock()
-	return activeSyncs[libraryRoot]
+	return activeSyncs[syncKey(syncKindMedia, libraryRoot)] || activeSyncs[syncKey(syncKindVault, libraryRoot)]
 }
 
-// TriggerBackgroundMediaSync dispatches SyncMediaCache in a non-blocking background goroutine if not already syncing.
+func triggerBackgroundSync(kind, libraryRoot string, run func(string) error) {
+	key := syncKey(kind, libraryRoot)
+	syncLocksMu.Lock()
+	if activeSyncs[key] {
+		syncLocksMu.Unlock()
+		return
+	}
+	activeSyncs[key] = true
+	syncLocksMu.Unlock()
+
+	go func() {
+		defer func() {
+			syncLocksMu.Lock()
+			delete(activeSyncs, key)
+			syncLocksMu.Unlock()
+		}()
+		_ = run(libraryRoot)
+	}()
+}
+
+// TriggerBackgroundMediaSync dispatches SyncMediaCache in a non-blocking background goroutine if a media sync is not already running.
 func TriggerBackgroundMediaSync(libraryRoot string) {
-	syncLocksMu.Lock()
-	if activeSyncs[libraryRoot] {
-		syncLocksMu.Unlock()
-		return
-	}
-	activeSyncs[libraryRoot] = true
-	syncLocksMu.Unlock()
-
-	go func() {
-		defer func() {
-			syncLocksMu.Lock()
-			delete(activeSyncs, libraryRoot)
-			syncLocksMu.Unlock()
-		}()
-		_ = SyncMediaCache(libraryRoot)
-	}()
+	triggerBackgroundSync(syncKindMedia, libraryRoot, SyncMediaCache)
 }
 
-// TriggerBackgroundVaultSync dispatches SyncVaultCache in a non-blocking background goroutine if not already syncing.
+// TriggerBackgroundVaultSync dispatches SyncVaultCache in a non-blocking background goroutine if a vault sync is not already running.
 func TriggerBackgroundVaultSync(libraryRoot string) {
-	syncLocksMu.Lock()
-	if activeSyncs[libraryRoot] {
-		syncLocksMu.Unlock()
-		return
-	}
-	activeSyncs[libraryRoot] = true
-	syncLocksMu.Unlock()
-
-	go func() {
-		defer func() {
-			syncLocksMu.Lock()
-			delete(activeSyncs, libraryRoot)
-			syncLocksMu.Unlock()
-		}()
-		_ = SyncVaultCache(libraryRoot)
-	}()
+	triggerBackgroundSync(syncKindVault, libraryRoot, SyncVaultCache)
 }
 
-func IsCacheFresh(libraryRoot string, maxAge time.Duration) bool {
-	if t, ok := lastSyncTimes.Load(libraryRoot); ok {
+func isCacheFresh(kind, libraryRoot string, maxAge time.Duration) bool {
+	if t, ok := lastSyncTimes.Load(syncKey(kind, libraryRoot)); ok {
 		return time.Since(t.(time.Time)) < maxAge
 	}
 	return false
 }
 
+// IsMediaCacheFresh reports whether media_items was synced within maxAge.
+func IsMediaCacheFresh(libraryRoot string, maxAge time.Duration) bool {
+	return isCacheFresh(syncKindMedia, libraryRoot, maxAge)
+}
+
+// IsVaultCacheFresh reports whether videos/clips were synced within maxAge.
+func IsVaultCacheFresh(libraryRoot string, maxAge time.Duration) bool {
+	return isCacheFresh(syncKindVault, libraryRoot, maxAge)
+}
+
 func SyncVaultCacheIfStale(libraryRoot string) error {
-	if IsCacheFresh(libraryRoot, 30*time.Second) {
+	if IsVaultCacheFresh(libraryRoot, 30*time.Second) {
 		return nil
 	}
 	return SyncVaultCache(libraryRoot)
 }
 
 func SyncMediaCacheIfStale(libraryRoot string) error {
-	if IsCacheFresh(libraryRoot, 30*time.Second) {
+	if IsMediaCacheFresh(libraryRoot, 30*time.Second) {
 		return nil
 	}
 	return SyncMediaCache(libraryRoot)
@@ -298,21 +314,52 @@ func SyncVaultCache(libraryRoot string) error {
 		return fmt.Errorf("failed scanning video directories: %w", err)
 	}
 
-	tx, err := database.Begin()
-	if err != nil {
-		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	// Phase 1: snapshot what the cache already knows, without a transaction.
+	type existingVideoRow struct {
+		mtimeMs   int64
+		width     *int
+		height    *int
+		framerate *string
 	}
-	defer tx.Rollback()
+	existing := make(map[string]existingVideoRow)
+	if rows, qErr := database.Query("SELECT relative_path, mtime_ms, width, height, framerate FROM videos"); qErr == nil {
+		for rows.Next() {
+			var rel string
+			var row existingVideoRow
+			var mtime sql.NullInt64
+			if err := rows.Scan(&rel, &mtime, &row.width, &row.height, &row.framerate); err == nil {
+				row.mtimeMs = mtime.Int64
+				existing[rel] = row
+			}
+		}
+		rows.Close()
+	}
 
+	// Phase 2: read JSON files, list clips and run ffprobe with no database
+	// lock held. ffprobe can take seconds per file; doing this inside the
+	// write transaction used to block every other writer for the whole scan.
+	type pendingVideo struct {
+		relPath           string
+		mainVideoPath     string
+		thumbnailPath     *string
+		metadataPath      *string
+		metadataJSON      *string
+		clipsMetadataPath *string
+		clipsMetadataJSON *string
+		probe             ProbeResult
+		hasMainMP4        int
+		mtimeMs           int64
+		clips             []pendingClip
+	}
+	var toUpsert []pendingVideo
 	foundRelPaths := make(map[string]bool)
 
 	for _, v := range discovered {
 		foundRelPaths[v.videoRelPath] = true
 
-		var existingMtime int64
-		err := tx.QueryRow("SELECT mtime_ms FROM videos WHERE relative_path = ?", v.videoRelPath).Scan(&existingMtime)
+		prev, known := existing[v.videoRelPath]
 
-		if err != nil || existingMtime < v.mtimeMs {
+		if !known || prev.mtimeMs < v.mtimeMs {
 			mainVideoPath := toForwardSlash(filepath.Join(v.videoRelPath, "main.mp4"))
 
 			var thumbnailPath *string
@@ -351,72 +398,86 @@ func SyncVaultCache(libraryRoot string) error {
 
 			var probe ProbeResult
 			if hasMainMP4 == 1 {
-				var existingW, existingH *int
-				var existingFps *string
-				qErr := tx.QueryRow("SELECT width, height, framerate FROM videos WHERE relative_path = ?", v.videoRelPath).Scan(&existingW, &existingH, &existingFps)
-				if qErr == nil && existingW != nil && existingH != nil {
-					probe.Width = existingW
-					probe.Height = existingH
-					probe.Framerate = existingFps
+				if known && prev.width != nil && prev.height != nil {
+					probe.Width = prev.width
+					probe.Height = prev.height
+					probe.Framerate = prev.framerate
 				} else {
-					probe, _ = ProbeVideo(filepath.Join(v.dirPath, "main.mp4"))
+					probe, _ = probeVideoFn(filepath.Join(v.dirPath, "main.mp4"))
 				}
 			}
-			now := time.Now().UnixMilli()
 
-			_, err = tx.Exec(`
-				INSERT INTO videos (
-					relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json,
-					clips_metadata_path, clips_metadata_json, width, height, framerate, has_main_video, mtime_ms, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT(relative_path) DO UPDATE SET
-					main_video_path = excluded.main_video_path,
-					thumbnail_path = excluded.thumbnail_path,
-					metadata_path = excluded.metadata_path,
-					metadata_json = excluded.metadata_json,
-					clips_metadata_path = excluded.clips_metadata_path,
-					clips_metadata_json = excluded.clips_metadata_json,
-					width = excluded.width,
-					height = excluded.height,
-					framerate = excluded.framerate,
-					has_main_video = excluded.has_main_video,
-					mtime_ms = excluded.mtime_ms,
-					updated_at = excluded.updated_at
-			`, v.videoRelPath, mainVideoPath, thumbnailPath, metadataPath, metadataJSON,
-				clipsMetadataPath, clipsMetadataJSON, probe.Width, probe.Height, probe.Framerate, hasMainMP4, v.mtimeMs, now)
-
-			if err != nil {
-				fmt.Printf("Error inserting video into sqlite: %v\n", err)
-			}
-
-			// Only scan clips inside video directory when video has changed
-			scanClipsForVideo(tx, libraryRoot, v.dirPath, v.videoRelPath)
+			toUpsert = append(toUpsert, pendingVideo{
+				relPath:           v.videoRelPath,
+				mainVideoPath:     mainVideoPath,
+				thumbnailPath:     thumbnailPath,
+				metadataPath:      metadataPath,
+				metadataJSON:      metadataJSON,
+				clipsMetadataPath: clipsMetadataPath,
+				clipsMetadataJSON: clipsMetadataJSON,
+				probe:             probe,
+				hasMainMP4:        hasMainMP4,
+				mtimeMs:           v.mtimeMs,
+				// Only scan clips inside video directory when video has changed
+				clips: collectClipsForVideo(libraryRoot, v.dirPath),
+			})
 		}
+	}
+
+	// Phase 3: one short write transaction with everything already in memory.
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin sqlite transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UnixMilli()
+	for _, p := range toUpsert {
+		// The WHERE guard keeps a row that a concurrent single-video sync
+		// refreshed (with a newer mtime) while this scan was still probing.
+		_, err = tx.Exec(`
+			INSERT INTO videos (
+				relative_path, main_video_path, thumbnail_path, metadata_path, metadata_json,
+				clips_metadata_path, clips_metadata_json, width, height, framerate, has_main_video, mtime_ms, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(relative_path) DO UPDATE SET
+				main_video_path = excluded.main_video_path,
+				thumbnail_path = excluded.thumbnail_path,
+				metadata_path = excluded.metadata_path,
+				metadata_json = excluded.metadata_json,
+				clips_metadata_path = excluded.clips_metadata_path,
+				clips_metadata_json = excluded.clips_metadata_json,
+				width = excluded.width,
+				height = excluded.height,
+				framerate = excluded.framerate,
+				has_main_video = excluded.has_main_video,
+				mtime_ms = excluded.mtime_ms,
+				updated_at = excluded.updated_at
+			WHERE videos.mtime_ms IS NULL OR excluded.mtime_ms >= videos.mtime_ms
+		`, p.relPath, p.mainVideoPath, p.thumbnailPath, p.metadataPath, p.metadataJSON,
+			p.clipsMetadataPath, p.clipsMetadataJSON, p.probe.Width, p.probe.Height, p.probe.Framerate, p.hasMainMP4, p.mtimeMs, now)
+
+		if err != nil {
+			fmt.Printf("Error inserting video into sqlite: %v\n", err)
+		}
+
+		writeClipsForVideo(tx, p.relPath, p.clips)
 	}
 
 	// Clean up stale or non-video/non-gif clips in DB
 	tx.Exec(`
-		DELETE FROM clips 
-		WHERE LOWER(media_path) NOT LIKE '%.mp4' 
-		  AND LOWER(media_path) NOT LIKE '%.webm' 
-		  AND LOWER(media_path) NOT LIKE '%.mov' 
+		DELETE FROM clips
+		WHERE LOWER(media_path) NOT LIKE '%.mp4'
+		  AND LOWER(media_path) NOT LIKE '%.webm'
+		  AND LOWER(media_path) NOT LIKE '%.mov'
 		  AND LOWER(media_path) NOT LIKE '%.gif'
 	`)
 
-	// Clean up stale video records in DB
-	rows, err := tx.Query("SELECT relative_path FROM videos")
-	if err == nil {
-		var stale []string
-		for rows.Next() {
-			var rel string
-			if err := rows.Scan(&rel); err == nil {
-				if !foundRelPaths[rel] {
-					stale = append(stale, rel)
-				}
-			}
-		}
-		rows.Close()
-		for _, rel := range stale {
+	// Clean up stale video records in DB. Only rows that were already present
+	// in the phase-1 snapshot are candidates: a video created by another
+	// request while this scan was running was never looked for on disk.
+	for rel := range existing {
+		if !foundRelPaths[rel] {
 			tx.Exec("DELETE FROM videos WHERE relative_path = ?", rel)
 			tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", rel)
 		}
@@ -424,7 +485,7 @@ func SyncVaultCache(libraryRoot string) error {
 
 	err = tx.Commit()
 	if err == nil {
-		lastSyncTimes.Store(libraryRoot, time.Now())
+		lastSyncTimes.Store(syncKey(syncKindVault, libraryRoot), time.Now())
 	}
 	return err
 }
@@ -530,12 +591,40 @@ func SyncSingleVideoCache(libraryRoot, videoRelPath string) error {
 	return tx.Commit()
 }
 
+// pendingClip is one clips row, gathered from disk before any transaction opens.
+type pendingClip struct {
+	mediaPath string
+	metaJSON  *string
+	mtimeMs   int64
+}
+
 func scanClipsForVideo(tx *sql.Tx, libraryRoot, videoDirPath, videoRelPath string) {
+	writeClipsForVideo(tx, videoRelPath, collectClipsForVideo(libraryRoot, videoDirPath))
+}
+
+// writeClipsForVideo replaces the cached clip rows of one video.
+func writeClipsForVideo(tx *sql.Tx, videoRelPath string, clips []pendingClip) {
 	tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", videoRelPath)
+	for _, c := range clips {
+		tx.Exec(`
+			INSERT INTO clips (media_path, video_relative_path, metadata_json, mtime_ms)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(media_path) DO UPDATE SET
+				video_relative_path = excluded.video_relative_path,
+				metadata_json = excluded.metadata_json,
+				mtime_ms = excluded.mtime_ms
+		`, c.mediaPath, videoRelPath, c.metaJSON, c.mtimeMs)
+	}
+}
+
+// collectClipsForVideo reads a video's clips directory and clips.json. Pure
+// filesystem work: safe to call without a database lock.
+func collectClipsForVideo(libraryRoot, videoDirPath string) []pendingClip {
+	var clips []pendingClip
 	clipsDir := filepath.Join(videoDirPath, "clips")
 	entries, err := os.ReadDir(clipsDir)
 	if err != nil {
-		return
+		return clips
 	}
 
 	clipsMetadataPath := filepath.Join(videoDirPath, "clips.json")
@@ -572,16 +661,10 @@ func scanClipsForVideo(tx *sql.Tx, libraryRoot, videoDirPath, videoRelPath strin
 				}
 			}
 
-			tx.Exec(`
-				INSERT INTO clips (media_path, video_relative_path, metadata_json, mtime_ms)
-				VALUES (?, ?, ?, ?)
-				ON CONFLICT(media_path) DO UPDATE SET
-					video_relative_path = excluded.video_relative_path,
-					metadata_json = excluded.metadata_json,
-					mtime_ms = excluded.mtime_ms
-			`, mediaPathStr, videoRelPath, metaJSON, mtime)
+			clips = append(clips, pendingClip{mediaPath: mediaPathStr, metaJSON: metaJSON, mtimeMs: mtime})
 		}
 	}
+	return clips
 }
 
 // ResequenceSceneClips handles deleting scene_XX.mp4, resequencing remaining scene clips, updating clips.json & split_plan.json, and re-syncing cache.
@@ -606,7 +689,7 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 		// Non-scene clip: just delete key from clips.json if present
 		delete(clipsMetadata, clipKey)
 		_ = WriteJSONFile(clipsMetadataPath, clipsMetadata)
-		return SyncVaultCache(libraryRoot)
+		return syncVideoAfterClipChange(libraryRoot, videoRelPath)
 	}
 
 	// Resequence scene clips
@@ -671,6 +754,18 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 		}
 	}
 
+	return syncVideoAfterClipChange(libraryRoot, videoRelPath)
+}
+
+// syncVideoAfterClipChange refreshes just the affected video's cache rows,
+// falling back to a full scan if the targeted sync cannot run.
+func syncVideoAfterClipChange(libraryRoot, videoRelPath string) error {
+	rel := strings.Trim(toForwardSlash(filepath.Clean(filepath.FromSlash(videoRelPath))), "/")
+	if rel != "" && rel != "." {
+		if err := SyncSingleVideoCache(libraryRoot, rel); err == nil {
+			return nil
+		}
+	}
 	return SyncVaultCache(libraryRoot)
 }
 
@@ -876,9 +971,13 @@ func SyncMediaCache(libraryRoot string) error {
 			tags = sidecarMeta.Tags
 		} else {
 			tags = ExtractTagsFromPath(forwardRel)
-			_ = WriteSidecar(path, &SidecarMetadata{
-				Tags: tags,
-			})
+			// Only create a sidecar when none exists. A sidecar that exists but
+			// failed to read/parse must not be overwritten with folder-derived tags.
+			if os.IsNotExist(err) {
+				_ = WriteSidecar(path, &SidecarMetadata{
+					Tags: tags,
+				})
+			}
 		}
 		tagsBytes, _ := json.Marshal(tags)
 
@@ -959,7 +1058,7 @@ func SyncMediaCache(libraryRoot string) error {
 		return fmt.Errorf("failed to commit media sync transaction: %w", err)
 	}
 
-	lastSyncTimes.Store(libraryRoot, time.Now())
+	lastSyncTimes.Store(syncKey(syncKindMedia, libraryRoot), time.Now())
 	return nil
 }
 

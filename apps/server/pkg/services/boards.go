@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,6 +45,28 @@ func GetBoardsDir(rootPath string) (string, error) {
 		return "", err
 	}
 	return boardsDir, nil
+}
+
+// ErrInvalidBoardID is returned when a board id could name a file outside the boards directory.
+var ErrInvalidBoardID = errors.New("invalid board id")
+
+// boardFilePath maps a board id to its JSON file inside dir. The id comes
+// straight from the client, so anything that could act as a path (separators,
+// a drive colon, "." / "..") is rejected rather than joined.
+func boardFilePath(dir, id string) (string, error) {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" || trimmed == "." || trimmed == ".." || strings.ContainsAny(trimmed, "/\\:\x00") {
+		return "", ErrInvalidBoardID
+	}
+	fileName := trimmed
+	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
+		fileName += ".json"
+	}
+	filePath := filepath.Join(dir, fileName)
+	if filepath.Dir(filePath) != filepath.Clean(dir) {
+		return "", ErrInvalidBoardID
+	}
+	return filePath, nil
 }
 
 // ListCanvasBoards returns metadata for all board JSON files in <rootPath>/boards.
@@ -112,11 +135,10 @@ func LoadCanvasBoard(rootPath, id string) (models.CanvasBoard, error) {
 		return models.CanvasBoard{}, err
 	}
 
-	fileName := id
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
+	filePath, err := boardFilePath(dir, id)
+	if err != nil {
+		return models.CanvasBoard{}, err
 	}
-	filePath := filepath.Join(dir, fileName)
 
 	data, err := os.ReadFile(filePath)
 	if err != nil {
@@ -163,18 +185,17 @@ func SaveCanvasBoard(rootPath string, board models.CanvasBoard) (models.CanvasBo
 		board.Nodes = []models.CanvasNode{}
 	}
 
-	fileName := board.ID
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
+	filePath, err := boardFilePath(dir, board.ID)
+	if err != nil {
+		return models.CanvasBoard{}, err
 	}
-	filePath := filepath.Join(dir, fileName)
 
 	data, err := json.MarshalIndent(board, "", "  ")
 	if err != nil {
 		return models.CanvasBoard{}, err
 	}
 
-	if err := os.WriteFile(filePath, data, 0644); err != nil {
+	if err := WriteFileAtomic(filePath, data, 0644); err != nil {
 		return models.CanvasBoard{}, err
 	}
 
@@ -188,11 +209,10 @@ func DeleteCanvasBoard(rootPath, id string) error {
 		return err
 	}
 
-	fileName := id
-	if !strings.HasSuffix(strings.ToLower(fileName), ".json") {
-		fileName += ".json"
+	filePath, err := boardFilePath(dir, id)
+	if err != nil {
+		return err
 	}
-	filePath := filepath.Join(dir, fileName)
 	return os.Remove(filePath)
 }
 
@@ -275,7 +295,7 @@ func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) 
 			board.UpdatedAt = time.Now().Format(time.RFC3339)
 			updatedData, err := json.MarshalIndent(board, "", "  ")
 			if err == nil {
-				if err := os.WriteFile(filePath, updatedData, 0644); err == nil {
+				if err := WriteFileAtomic(filePath, updatedData, 0644); err == nil {
 					updatedBoardsCount++
 				}
 			}
@@ -369,7 +389,7 @@ func UpdateBoardsFolderPrefix(libraryRoot string, cleanOldRel, cleanNewRel strin
 			board.UpdatedAt = time.Now().Format(time.RFC3339)
 			updatedData, err := json.MarshalIndent(board, "", "  ")
 			if err == nil {
-				if err := os.WriteFile(filePath, updatedData, 0644); err == nil {
+				if err := WriteFileAtomic(filePath, updatedData, 0644); err == nil {
 					updatedBoardsCount++
 				}
 			}

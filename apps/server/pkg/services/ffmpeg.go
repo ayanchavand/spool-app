@@ -457,24 +457,33 @@ func GenerateImageThumbnail(imagePath, outputPath string, maxWidth int) error {
 	}
 
 	// Ensure output directory exists
-	dir := strings.TrimSuffix(outputPath, "/"+lastPathSegment(outputPath))
+	// filepath.Dir, not a split on "/": outputPath uses the OS separator, and
+	// on Windows a "/" split returned the whole path, so the thumbnail's own
+	// path was created as a directory and the file could never be written.
+	dir := filepath.Dir(outputPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("mkdir for thumb: %w", err)
 	}
 
-	out, err := os.Create(outputPath)
+	// Encode to a temp file and rename, so a concurrent request can never be
+	// served a half-written JPEG (which would then be cached as immutable).
+	tmp, err := os.CreateTemp(dir, ".thumb-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create thumb file: %w", err)
 	}
-	defer out.Close()
-
-	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 75})
-}
-
-func lastPathSegment(p string) string {
-	parts := strings.Split(p, "/")
-	if len(parts) == 0 {
-		return p
+	tmpPath := tmp.Name()
+	if err := jpeg.Encode(tmp, dst, &jpeg.Options{Quality: 75}); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("encode thumb: %w", err)
 	}
-	return parts[len(parts)-1]
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("write thumb file: %w", err)
+	}
+	if err := os.Rename(tmpPath, outputPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("finalize thumb file: %w", err)
+	}
+	return nil
 }

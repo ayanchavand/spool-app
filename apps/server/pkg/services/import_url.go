@@ -103,6 +103,11 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 		cleanSub = strings.TrimPrefix(strings.TrimPrefix(cleanSub, "refvault_media/"), "refVault_Media/")
 		if cleanSub != "" && cleanSub != "." {
 			targetDir = filepath.Join(mBase, cleanSub)
+			// targetFolder is client input: it may name any subfolder of the
+			// media directory (or the directory itself) but nothing outside it.
+			if filepath.Clean(targetDir) != filepath.Clean(mBase) && !isContainedStrict(mBase, targetDir) {
+				return nil, fmt.Errorf("target folder must stay inside the library media folder")
+			}
 		}
 	}
 	if err := os.MkdirAll(targetDir, 0755); err != nil {

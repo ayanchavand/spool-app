@@ -168,9 +168,9 @@ type CreateVideoPlaceholderResponse struct {
 }
 
 type DeleteVideoRequest struct {
-	RootPath             string `json:"rootPath"`
-	VideoRelativePath    string `json:"videoRelativePath"`
-	DeleteMainVideoOnly  bool   `json:"deleteMainVideoOnly,omitempty"`
+	RootPath            string `json:"rootPath"`
+	VideoRelativePath   string `json:"videoRelativePath"`
+	DeleteMainVideoOnly bool   `json:"deleteMainVideoOnly,omitempty"`
 }
 
 type DeleteVideoResponse struct {
@@ -344,35 +344,47 @@ type GetLibraryStatsResponse struct {
 // ─── PureRef Canvas / Moodboard Structs ───────────────────────────────────────
 
 type CanvasGroup struct {
-	ID    string  `json:"id"`
-	Title string  `json:"title"`
-	Color *string `json:"color,omitempty"`
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Color     *string `json:"color,omitempty"`
+	Collapsed *bool   `json:"collapsed,omitempty"`
+}
+
+// CanvasCrop is a non-destructive crop rectangle, normalized to 0..1 of the source media.
+type CanvasCrop struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 type CanvasNode struct {
-	ID           string   `json:"id"`
-	Type         string   `json:"type"` // "image", "video", "text", "palette"
-	RelativePath *string  `json:"relativePath,omitempty"`
-	Text         *string  `json:"text,omitempty"`
-	Colors       []string `json:"colors,omitempty"`
-	X            float64  `json:"x"`
-	Y            float64  `json:"y"`
-	Width        float64  `json:"width"`
-	Height       float64  `json:"height"`
-	Rotation     *float64 `json:"rotation,omitempty"`
-	ZIndex       int      `json:"zIndex"`
-	FontSize     *int     `json:"fontSize,omitempty"`
-	Bold         *bool    `json:"bold,omitempty"`
-	Italic       *bool    `json:"italic,omitempty"`
-	Color        *string  `json:"color,omitempty"`
-	Locked       *bool    `json:"locked,omitempty"`
-	GroupID      *string  `json:"groupId,omitempty"`
-	FlipH        *bool    `json:"flipH,omitempty"`
-	FlipV        *bool    `json:"flipV,omitempty"`
-	Grayscale    *bool    `json:"grayscale,omitempty"`
-	Contrast     *float64 `json:"contrast,omitempty"`
-	Invert       *bool    `json:"invert,omitempty"`
-	Opacity      *float64 `json:"opacity,omitempty"`
+	ID           string      `json:"id"`
+	Type         string      `json:"type"` // "image", "video", "text", "palette"
+	RelativePath *string     `json:"relativePath,omitempty"`
+	Text         *string     `json:"text,omitempty"`
+	Colors       []string    `json:"colors,omitempty"`
+	X            float64     `json:"x"`
+	Y            float64     `json:"y"`
+	Width        float64     `json:"width"`
+	Height       float64     `json:"height"`
+	OrigWidth    *float64    `json:"origWidth,omitempty"`
+	OrigHeight   *float64    `json:"origHeight,omitempty"`
+	Rotation     *float64    `json:"rotation,omitempty"`
+	Crop         *CanvasCrop `json:"crop,omitempty"`
+	ZIndex       int         `json:"zIndex"`
+	FontSize     *int        `json:"fontSize,omitempty"`
+	Bold         *bool       `json:"bold,omitempty"`
+	Italic       *bool       `json:"italic,omitempty"`
+	Color        *string     `json:"color,omitempty"`
+	Locked       *bool       `json:"locked,omitempty"`
+	GroupID      *string     `json:"groupId,omitempty"`
+	FlipH        *bool       `json:"flipH,omitempty"`
+	FlipV        *bool       `json:"flipV,omitempty"`
+	Grayscale    *bool       `json:"grayscale,omitempty"`
+	Contrast     *float64    `json:"contrast,omitempty"`
+	Invert       *bool       `json:"invert,omitempty"`
+	Opacity      *float64    `json:"opacity,omitempty"`
 }
 
 type CanvasViewport struct {
@@ -405,26 +417,26 @@ type GetBoardsResponse struct {
 }
 
 type GetBoardResponse struct {
-  Board CanvasBoard `json:"board"`
+	Board CanvasBoard `json:"board"`
 }
 
 type SaveBoardRequest struct {
-  RootPath string      `json:"rootPath"`
-  Board    CanvasBoard `json:"board"`
+	RootPath string      `json:"rootPath"`
+	Board    CanvasBoard `json:"board"`
 }
 
 type SaveBoardResponse struct {
-  Success bool        `json:"success"`
-  Board   CanvasBoard `json:"board"`
+	Success bool        `json:"success"`
+	Board   CanvasBoard `json:"board"`
 }
 
 type DeleteBoardRequest struct {
-  RootPath string `json:"rootPath"`
-  BoardID  string `json:"boardId"`
+	RootPath string `json:"rootPath"`
+	BoardID  string `json:"boardId"`
 }
 
 type DeleteBoardResponse struct {
-  Success bool `json:"success"`
+	Success bool `json:"success"`
 }
 
 type RebuildSidecarsRequest struct {
@@ -687,7 +699,7 @@ type BlenderItem struct {
 	RootPath   string  `json:"rootPath"`
 	MediaPath  string  `json:"mediaPath"`
 	Title      string  `json:"title"`
-	MediaType  string  `json:"mediaType"` // "image", "video", "gif", "clip"
+	MediaType  string  `json:"mediaType"`            // "image", "video", "gif", "clip"
 	ImportMode string  `json:"importMode,omitempty"` // "PLANE", "EMPTY", "CAMERA", "IMAGE_EDITOR", "DEFAULT"
 	Scale      float64 `json:"scale,omitempty"`
 	Timestamp  int64   `json:"timestamp"`
@@ -723,7 +735,7 @@ type BlenderStatusResponse struct {
 }
 
 type BlenderHeartbeatRequest struct {
-	ClientVersion string `json:"clientVersion,omitempty"`
+	ClientVersion  string `json:"clientVersion,omitempty"`
 	BlenderVersion string `json:"blenderVersion,omitempty"`
 }
 

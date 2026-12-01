@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 )
 
 var (
@@ -157,18 +158,36 @@ func GetFFprobePath() string {
 	return cachedFFprobePath
 }
 
-// IsFFmpegAvailable checks if ffmpeg can be executed successfully.
-func IsFFmpegAvailable() bool {
-	ffmpeg := GetFFmpegPath()
-	cmd := exec.Command(ffmpeg, "-version")
-	return cmd.Run() == nil
+// binaryProbeTTL bounds how often /health spawns "<binary> -version".
+const binaryProbeTTL = 60 * time.Second
+
+type binaryProbe struct {
+	mu        sync.Mutex
+	ok        bool
+	checkedAt time.Time
 }
 
-// IsFFprobeAvailable checks if ffprobe can be executed successfully.
+func (p *binaryProbe) check(path string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.checkedAt.IsZero() && time.Since(p.checkedAt) < binaryProbeTTL {
+		return p.ok
+	}
+	p.ok = exec.Command(path, "-version").Run() == nil
+	p.checkedAt = time.Now()
+	return p.ok
+}
+
+var ffmpegProbe, ffprobeProbe binaryProbe
+
+// IsFFmpegAvailable checks if ffmpeg can be executed successfully (cached briefly).
+func IsFFmpegAvailable() bool {
+	return ffmpegProbe.check(GetFFmpegPath())
+}
+
+// IsFFprobeAvailable checks if ffprobe can be executed successfully (cached briefly).
 func IsFFprobeAvailable() bool {
-	ffprobe := GetFFprobePath()
-	cmd := exec.Command(ffprobe, "-version")
-	return cmd.Run() == nil
+	return ffprobeProbe.check(GetFFprobePath())
 }
 
 // GetBinaryInfo returns current binary resolution status.

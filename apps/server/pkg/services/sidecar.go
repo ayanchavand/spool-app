@@ -76,6 +76,27 @@ func GetSidecarPath(mediaPath string) string {
 	return filepath.Join(dir, "."+base+".json")
 }
 
+// MediaPathForSidecar is the inverse of GetSidecarPath: given a sidecar file it
+// returns the media file it describes. It understands both the hidden form
+// (".photo.jpg.json" -> "photo.jpg") and the legacy visible form
+// ("photo.jpg.json" -> "photo.jpg").
+func MediaPathForSidecar(sidecarPath string) string {
+	dir := filepath.Dir(sidecarPath)
+	base := filepath.Base(sidecarPath)
+	if len(base) > len(".json") && strings.EqualFold(base[len(base)-len(".json"):], ".json") {
+		base = base[:len(base)-len(".json")]
+	}
+	if strings.HasPrefix(base, ".") {
+		hiddenTarget := filepath.Join(dir, strings.TrimPrefix(base, "."))
+		// A media file that itself starts with a dot keeps its visible sidecar name.
+		if _, err := os.Stat(filepath.Join(dir, base)); err == nil {
+			return filepath.Join(dir, base)
+		}
+		return hiddenTarget
+	}
+	return filepath.Join(dir, base)
+}
+
 // IsSidecarFile returns true if the filename represents a sidecar JSON file (hidden or visible) for a media item.
 // It explicitly excludes system configuration files and folder metadata files (.folder_meta.json, folder_meta.json).
 func IsSidecarFile(path string) bool {
@@ -154,7 +175,7 @@ func WriteSidecar(mediaPath string, meta *SidecarMetadata) error {
 	}
 
 	setCachedSidecar(mediaPath, meta)
-	return os.WriteFile(primaryPath, data, 0644)
+	return WriteFileAtomic(primaryPath, data, 0644)
 }
 
 // RemoveSidecar deletes the sidecar file associated with mediaPath, if it exists.

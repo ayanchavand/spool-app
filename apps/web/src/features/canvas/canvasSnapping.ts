@@ -6,6 +6,11 @@ export interface SnapGuideLine {
   position: number; // The snapped coordinate (X for vertical line, Y for horizontal line)
   start: number; // Span start (Y for vertical line, X for horizontal line)
   end: number; // Span end (Y for vertical line, X for horizontal line)
+  /**
+   * Empty space between the dragged box and the node it aligned to, measured
+   * along the guide (Y for vertical guides, X for horizontal). Absent when they overlap.
+   */
+  gap?: { from: number; to: number; value: number };
 }
 
 export interface SnapResult {
@@ -56,10 +61,12 @@ export function calculateSnapping(
   let bestSnapDiffX = threshold + 1;
   let snappedAdjustmentX = 0;
   let activeGuideX: SnapGuideLine | null = null;
+  let activeStaticX: CanvasNode | null = null;
 
   let bestSnapDiffY = threshold + 1;
   let snappedAdjustmentY = 0;
   let activeGuideY: SnapGuideLine | null = null;
+  let activeStaticY: CanvasNode | null = null;
 
   // Compare against static nodes
   for (const staticNode of staticNodes) {
@@ -91,6 +98,7 @@ export function calculateSnapping(
             start: spanStart,
             end: spanEnd,
           };
+          activeStaticX = staticNode;
         }
       }
     }
@@ -112,6 +120,7 @@ export function calculateSnapping(
             start: spanStart,
             end: spanEnd,
           };
+          activeStaticY = staticNode;
         }
       }
     }
@@ -121,14 +130,33 @@ export function calculateSnapping(
   let finalDeltaX = rawDeltaX;
   let finalDeltaY = rawDeltaY;
 
-  if (Math.abs(bestSnapDiffX) <= threshold && activeGuideX) {
-    finalDeltaX = rawDeltaX + snappedAdjustmentX;
-    guideLines.push(activeGuideX);
+  const snappedX = Math.abs(bestSnapDiffX) <= threshold && activeGuideX;
+  const snappedY = Math.abs(bestSnapDiffY) <= threshold && activeGuideY;
+  if (snappedX) finalDeltaX = rawDeltaX + snappedAdjustmentX;
+  if (snappedY) finalDeltaY = rawDeltaY + snappedAdjustmentY;
+
+  // Final dragged box (after snapping) for gap measurement.
+  const fMinX = minX - rawDeltaX + finalDeltaX;
+  const fMaxX = maxX - rawDeltaX + finalDeltaX;
+  const fMinY = minY - rawDeltaY + finalDeltaY;
+  const fMaxY = maxY - rawDeltaY + finalDeltaY;
+
+  const measureGap = (aMin: number, aMax: number, bMin: number, bMax: number) => {
+    if (aMin >= bMax) return { from: bMax, to: aMin, value: Math.round(aMin - bMax) };
+    if (bMin >= aMax) return { from: aMax, to: bMin, value: Math.round(bMin - aMax) };
+    return undefined;
+  };
+
+  if (snappedX && activeGuideX) {
+    const s = activeStaticX as CanvasNode | null;
+    const gap = s ? measureGap(fMinY, fMaxY, s.y, s.y + s.height) : undefined;
+    guideLines.push(gap ? { ...activeGuideX, gap } : activeGuideX);
   }
 
-  if (Math.abs(bestSnapDiffY) <= threshold && activeGuideY) {
-    finalDeltaY = rawDeltaY + snappedAdjustmentY;
-    guideLines.push(activeGuideY);
+  if (snappedY && activeGuideY) {
+    const s = activeStaticY as CanvasNode | null;
+    const gap = s ? measureGap(fMinX, fMaxX, s.x, s.x + s.width) : undefined;
+    guideLines.push(gap ? { ...activeGuideY, gap } : activeGuideY);
   }
 
   return {

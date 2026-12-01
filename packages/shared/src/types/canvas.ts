@@ -4,6 +4,8 @@ export interface CanvasGroup {
   id: string;
   title: string;
   color?: string;
+  /** Collapsed frames hide their members and show only the header bar. */
+  collapsed?: boolean;
 }
 
 export interface CanvasCrop {

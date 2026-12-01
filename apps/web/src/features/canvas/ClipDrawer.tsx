@@ -36,6 +36,7 @@ import {
 import { getTagColorClass } from "../../components/ui/TagInput";
 import { getLibraryConfig, getMediaFolders } from "../../lib/api";
 import { motionPhysics } from "../../lib/motionTokens";
+import { useEscapeLayer } from "./useEscapeLayer";
 
 // Signature Apple-style fluid spring physics
 const appleSpring = {
@@ -199,6 +200,8 @@ export interface ClipDrawerProps {
   isOpen?: boolean;
   onClose?: () => void;
   hideDockPill?: boolean;
+  /** Click / Enter on an item: place it on the canvas (at the view centre). */
+  onPlaceItem?: (payload: DragMediaPayload) => void;
 }
 
 export interface DragMediaPayload {
@@ -206,6 +209,18 @@ export interface DragMediaPayload {
   relativePath: string;
   width?: number;
   height?: number;
+}
+
+/**
+ * Payload of the drawer drag in progress. `dataTransfer.getData` is unreadable
+ * during `dragover`, so the canvas reads this to size its drop preview.
+ */
+let activeDrawerDrag: DragMediaPayload | null = null;
+export function getActiveDrawerDrag(): DragMediaPayload | null {
+  return activeDrawerDrag;
+}
+export function clearActiveDrawerDrag(): void {
+  activeDrawerDrag = null;
 }
 
 export interface ClipDrawerItem {
@@ -230,6 +245,7 @@ export function ClipDrawer({
   isOpen: propIsOpen,
   onClose: propOnClose,
   hideDockPill = false,
+  onPlaceItem,
 }: ClipDrawerProps) {
   const prefersReducedMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
@@ -296,23 +312,15 @@ export function ClipDrawer({
     };
   }, []);
 
-  // Global Escape key listener to close modal or hover drawer with spring drop
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isFullGridOpen) {
-          e.preventDefault();
-          setIsFullGridOpen(false);
-          setIsHovered(true); // Catch the spring drop in the bottom bar
-        } else if (isHovered) {
-          e.preventDefault();
-          setIsHovered(false);
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isFullGridOpen, isHovered]);
+  // Escape (via the canvas Escape stack): full grid → drawer, then drawer → closed.
+  useEscapeLayer(isDrawerOpen && !isFullGridOpen, () => {
+    setIsHovered(false);
+    propOnClose?.();
+  });
+  useEscapeLayer(isFullGridOpen, () => {
+    setIsFullGridOpen(false);
+    setIsHovered(true); // Catch the spring drop in the bottom bar
+  });
 
   const handleMouseEnter = () => {
     if (hoverTimeoutRef.current) {
@@ -624,6 +632,7 @@ export function ClipDrawer({
         width: dim.width,
         height: dim.height,
       };
+      activeDrawerDrag = payload;
       const jsonStr = JSON.stringify(payload);
       e.dataTransfer.setData("application/json", jsonStr);
       e.dataTransfer.setData("application/x-refvault-item", "true");
@@ -643,6 +652,21 @@ export function ClipDrawer({
       }, 50);
     },
     []
+  );
+
+  // Click / Enter on a card: place it on the canvas without dragging.
+  const handlePlace = useCallback(
+    (item: ClipDrawerItem) => {
+      if (!onPlaceItem) return;
+      const dim = calculateStandardizedDimensions(item.width, item.height, 380);
+      onPlaceItem({
+        type: item.type === "video" ? "video" : "image",
+        relativePath: item.relativePath,
+        width: dim.width,
+        height: dim.height,
+      });
+    },
+    [onPlaceItem]
   );
 
   return (
@@ -804,6 +828,7 @@ export function ClipDrawer({
                         index={index}
                         prefersReducedMotion={prefersReducedMotion ?? false}
                         onDragStart={(e) => handleDragStart(e, item)}
+                        onPlace={onPlaceItem ? () => handlePlace(item) : undefined}
                       />
                     ))}
                   </div>
@@ -1181,6 +1206,7 @@ export function ClipDrawer({
                         item={item}
                         libraryRoot={libraryRoot}
                         onDragStart={(e) => handleDragStart(e, item)}
+                        onPlace={onPlaceItem ? () => handlePlace(item) : undefined}
                       />
                     ))}
                   </div>
@@ -1194,6 +1220,25 @@ export function ClipDrawer({
   );
 }
 
+/** Click/Enter-to-place props for a drawer card (keyboard accessible). */
+function placeProps(onPlace: (() => void) | undefined, title: string) {
+  if (!onPlace) return { title };
+  return {
+    role: "button" as const,
+    tabIndex: 0,
+    title: `${title} — click to add at view centre, or drag onto the canvas`,
+    "aria-label": `Add ${title} to canvas`,
+    onClick: onPlace,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        onPlace();
+      }
+    },
+  };
+}
+
 // ── Horizontal Drawer Carousel Card (Image + Icon Only, Memoized) ────────────
 
 const DrawerItemCard = memo(function DrawerItemCard({
@@ -1202,12 +1247,14 @@ const DrawerItemCard = memo(function DrawerItemCard({
   index,
   prefersReducedMotion,
   onDragStart,
+  onPlace,
 }: {
   item: ClipDrawerItem;
   libraryRoot: string;
   index: number;
   prefersReducedMotion: boolean;
   onDragStart: (e: React.DragEvent) => void;
+  onPlace?: () => void;
 }) {
   const [thumbError, setThumbError] = useState(false);
 
@@ -1231,7 +1278,7 @@ const DrawerItemCard = memo(function DrawerItemCard({
     <div
       draggable={true}
       onDragStart={onDragStart}
-      title={item.title}
+      {...placeProps(onPlace, item.title)}
       className="rv-drawer-item-card cursor-grab active:cursor-grabbing select-none shrink-0"
       style={{
         animation: prefersReducedMotion
@@ -1275,10 +1322,12 @@ const MasonryItemCard = memo(function MasonryItemCard({
   item,
   libraryRoot,
   onDragStart,
+  onPlace,
 }: {
   item: ClipDrawerItem;
   libraryRoot: string;
   onDragStart: (e: React.DragEvent) => void;
+  onPlace?: () => void;
 }) {
   const [thumbError, setThumbError] = useState(false);
 
@@ -1300,7 +1349,7 @@ const MasonryItemCard = memo(function MasonryItemCard({
     <div
       draggable={true}
       onDragStart={onDragStart}
-      title={item.title}
+      {...placeProps(onPlace, item.title)}
       className="group relative break-inside-avoid rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border-subtle)] hover:border-[var(--accent)] hover:shadow-lg hover:shadow-[var(--accent)]/10 transition-all duration-200 cursor-grab active:cursor-grabbing select-none"
     >
       {/* Media Image / Video preview with natural aspect ratio */}

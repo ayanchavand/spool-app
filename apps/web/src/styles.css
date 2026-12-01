@@ -3229,29 +3229,42 @@ body.rv-zen-mode-active .rv-view-enter {
 
 /* Resize Handle */
 
+/* 8-direction resize handles; position/size/cursor are set inline per handle. */
 .rv-canvas-resize-handle {
   position: absolute;
-  bottom: -2px;
-  right: -2px;
-  width: 10px;
-  height: 10px;
-  background: var(--accent);
-  border: 1.5px solid #000;
+  background: var(--surface-0, #0b0c10);
+  border: 1.5px solid var(--accent);
   border-radius: 0px !important;
-  cursor: nwse-resize;
   z-index: 10;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
   touch-action: none;
 }
 
+.rv-canvas-resize-handle:hover {
+  background: var(--accent);
+}
+
+/* Generous invisible hit area around each handle. */
 .rv-canvas-resize-handle::after {
   content: "";
   position: absolute;
-  top: -12px;
-  left: -12px;
-  right: -12px;
-  bottom: -12px;
+  inset: -7px;
   touch-action: none;
+}
+
+.rv-canvas-resize-readout {
+  position: absolute;
+  left: 50%;
+  transform-origin: top center;
+  padding: 1px 6px;
+  background: rgba(0, 0, 0, 0.9);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 61;
 }
 
 /* Rotation Handle */
@@ -4031,43 +4044,176 @@ body.rv-zen-mode-active .rv-view-enter {
 }
 
 .rv-canvas-group-container {
-  border: 1.5px dashed var(--accent-border);
+  --group-color: var(--accent);
+  border: 1.5px dashed color-mix(in srgb, var(--group-color) 45%, transparent);
   border-radius: 0px !important;
-  background: var(--accent-muted);
+  background: color-mix(in srgb, var(--group-color) 6%, transparent);
   pointer-events: none;
   transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
 }
 
-.rv-canvas-group-container:hover {
-  border-color: var(--accent);
-  background: var(--accent-muted);
+.rv-canvas-group-container:hover,
+.rv-group-selected {
+  border-color: var(--group-color);
+  background: color-mix(in srgb, var(--group-color) 9%, transparent);
+}
+
+.rv-group-collapsed {
+  border: none;
+  background: transparent;
 }
 
 .rv-canvas-group-header {
   position: absolute;
-  top: -30px;
+  bottom: calc(100% + 2px);
   left: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 8px;
+  gap: 6px;
+  padding: 3px 6px 3px 3px;
   border-radius: 0px !important;
   background: var(--surface-3);
-  border: 1px solid var(--accent-border);
-  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--group-color) 55%, transparent);
+  color: var(--group-color);
   font-size: 12px;
   font-weight: var(--weight-medium);
   cursor: move;
   pointer-events: auto;
   box-shadow: var(--shadow-sm);
   user-select: none;
+  white-space: nowrap;
+}
+
+.rv-group-collapsed .rv-canvas-group-header {
+  bottom: auto;
+  top: 0;
 }
 
 .rv-group-icon {
-  color: var(--accent);
+  color: var(--group-color);
   flex-shrink: 0;
   width: 14px;
   height: 14px;
+}
+
+.rv-group-title {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.01em;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rv-group-icon-btn,
+.rv-group-swatch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0 !important;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.rv-group-icon-btn:hover,
+.rv-group-swatch-btn:hover {
+  background: var(--surface-4);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.rv-group-swatch-btn > span {
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.rv-group-icon-btn:focus-visible,
+.rv-group-swatch-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Multi-selection bounding box */
+
+.rv-selection-bounds {
+  position: absolute;
+  border-style: dashed;
+  border-color: var(--accent);
+  border-radius: 0 !important;
+  pointer-events: none;
+  z-index: 9997;
+}
+
+.rv-selection-bounds-handle {
+  position: absolute;
+  background: var(--surface-0, #0b0c10);
+  border-style: solid;
+  border-color: var(--accent);
+  border-radius: 0 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.rv-selection-bounds-handle:hover {
+  background: var(--accent);
+}
+
+.rv-selection-bounds-handle::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+/* Snap spacing readouts */
+
+.rv-snap-gap-segment {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+}
+
+.rv-snap-gap-label {
+  padding: 1px 5px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Drop preview ghost */
+
+.rv-canvas-drop-preview {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  border-style: dashed;
+  border-color: var(--accent);
+  border-radius: 0 !important;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.rv-canvas-drop-preview-label {
+  margin: 6px;
+  padding: 2px 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform-origin: top left;
 }
 
 .rv-group-title-input {
@@ -5775,6 +5921,396 @@ body.rv-zen-mode-active .rv-view-enter {
 [data-stylus-mode="true"] .rv-size-swatch {
   min-width: 30px !important;
   min-height: 30px !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CANVAS CHROME v2 — shared menus, tool rail, floating selection toolbar
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Shared menu primitives (header menus, toolbar overflow, context menu) */
+
+.rv-cmenu-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.rv-cmenu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-default);
+  border-radius: 0 !important;
+  box-shadow: var(--shadow-lg);
+  outline: none;
+  user-select: none;
+}
+
+.rv-cmenu-dropdown {
+  position: absolute;
+  z-index: 220;
+}
+
+.rv-cmenu-down {
+  top: calc(100% + 6px);
+}
+
+.rv-cmenu-up {
+  bottom: calc(100% + 6px);
+}
+
+.rv-cmenu-align-start {
+  left: 0;
+}
+
+.rv-cmenu-align-end {
+  right: 0;
+}
+
+.rv-cmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 0 !important;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+
+/* Items take focus on hover, so :focus doubles as the hover state. */
+.rv-cmenu-item:focus,
+.rv-cmenu-item-open {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.rv-cmenu-item:focus-visible {
+  border-color: var(--accent-border);
+}
+
+.rv-cmenu-item[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rv-cmenu-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-item:focus .rv-cmenu-item-icon,
+.rv-cmenu-item[aria-checked="true"] .rv-cmenu-item-icon {
+  color: var(--accent);
+}
+
+.rv-cmenu-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-cmenu-item-shortcut {
+  margin-left: 12px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.rv-cmenu-item-chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-item-danger {
+  color: var(--danger, #f43f5e);
+}
+
+.rv-cmenu-item-danger:focus {
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--danger, #f43f5e);
+}
+
+.rv-cmenu-item-danger .rv-cmenu-item-icon {
+  color: inherit;
+}
+
+.rv-cmenu-sep {
+  height: 1px;
+  margin: 3px 0;
+  background: var(--border-subtle);
+}
+
+.rv-cmenu-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-label-aside {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.rv-cmenu-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.rv-cmenu-board-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rv-cmenu-board-count {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-empty {
+  padding: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.rv-cmenu-hint svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.rv-cmenu-glyph {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.rv-cmenu-swatches {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 6px;
+}
+
+.rv-cmenu-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0 !important;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.1s ease;
+}
+
+.rv-cmenu-swatch > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.rv-cmenu-swatch:hover,
+.rv-cmenu-swatch:focus-visible {
+  border-color: var(--border-strong);
+}
+
+.rv-cmenu-swatch-active {
+  border-color: var(--accent) !important;
+}
+
+.rv-cmenu .rv-board-search-wrapper {
+  margin: 2px -4px 4px;
+}
+
+/* Context menu */
+
+.rv-cmenu-context {
+  min-width: 224px;
+  max-width: 288px;
+}
+
+.rv-cmenu-sub-anchor {
+  position: relative;
+}
+
+.rv-cmenu-submenu {
+  position: absolute;
+  top: -5px;
+  left: calc(100% + 4px);
+  z-index: 1;
+  min-width: 220px;
+}
+
+.rv-cmenu-submenu-flip {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+/* Left tool rail */
+
+.rv-tool-rail {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-default);
+  border-radius: 0 !important;
+  box-shadow: var(--shadow-md);
+}
+
+.rv-tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 0 !important;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.rv-tool-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.rv-tool-btn-active,
+.rv-tool-btn-active:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.rv-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.rv-tool-rail-sep {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--border-subtle);
+}
+
+.rv-tool-btn:focus-visible,
+.rv-bar-btn:focus-visible,
+.rv-canvas-board-pill-btn:focus-visible,
+.rv-zoom-display-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Floating selection toolbar */
+
+.rv-sel-toolbar {
+  position: absolute;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-default);
+  border-radius: 0 !important;
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+  pointer-events: auto;
+  user-select: none;
+}
+
+/* Panels open away from the nearest edge; motion owns `transform`, so position by edges only. */
+.rv-sel-toolbar .rv-sel-panel-up,
+.rv-sel-toolbar .rv-sel-panel-down {
+  position: absolute;
+  z-index: 220;
+  transform: none;
+}
+
+.rv-sel-toolbar .rv-sel-panel-up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.rv-sel-toolbar .rv-sel-panel-down {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.rv-sel-toolbar .rv-sel-panel-align-center {
+  left: 0;
+  right: auto;
+}
+
+.rv-sel-toolbar .rv-sel-panel-align-end {
+  left: auto;
+  right: 0;
+}
+
+.rv-sel-more-menu {
+  min-width: 232px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-cmenu-item,
+  .rv-tool-btn,
+  .rv-cmenu-swatch {
+    transition: none;
+  }
 }
 
 

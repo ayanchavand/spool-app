@@ -1,25 +1,45 @@
-import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState } from "react";
+import { motion } from "framer-motion";
 import {
   LayoutGrid,
   Plus,
   Trash2,
   ZoomIn,
   ZoomOut,
-  Maximize2,
-  Check,
-  Magnet,
-  Pipette,
   Undo2,
   Redo2,
   ChevronDown,
   Keyboard,
-  Eye,
   Search,
+  StickyNote,
+  Pin,
+  Timer,
+  Layers,
+  SlidersHorizontal,
+  Maximize2,
+  Scan,
+  Eraser,
+  ClipboardPaste,
 } from "lucide-react";
-import type { CanvasBoard, CanvasBoardInfo, CanvasViewport } from "@reference-vault/shared";
+import type { CanvasBoard, CanvasBoardInfo } from "@reference-vault/shared";
+import { useLiveViewport, type CanvasNavMode, type ViewportStore } from "./useCanvasViewport";
+import { shortcutLabel, withShortcut } from "./canvasCommands";
+import {
+  CanvasDropdown,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  focusFirstItem,
+} from "./CanvasMenu";
 
 export type CanvasTheme = "charcoal" | "oled" | "neutral" | "slate";
+
+export const CANVAS_THEME_OPTIONS: { id: CanvasTheme; label: string; bg: string }[] = [
+  { id: "charcoal", label: "Studio Charcoal", bg: "#14151b" },
+  { id: "oled", label: "OLED Black", bg: "#000000" },
+  { id: "neutral", label: "Mid-Grey", bg: "#242731" },
+  { id: "slate", label: "Slate Deep", bg: "#131722" },
+];
 
 export interface CanvasHeaderBarProps {
   boards: CanvasBoardInfo[];
@@ -28,99 +48,57 @@ export interface CanvasHeaderBarProps {
   onCreateBoard: () => void;
   onDeleteBoard: () => void;
   onClearCanvas: () => void;
-  onAddTextNote?: () => void;
-  onOpenPinterestModal?: () => void;
-  onNavigateToPractice?: () => void;
-  onAutoPack: () => void;
-  isSnappingEnabled: boolean;
-  onToggleSnapping: () => void;
-  isEyedropperActive: boolean;
-  onToggleEyedropper: () => void;
+  // Add menu
+  onAddTextNote: () => void;
+  onOpenPinterestModal: () => void;
+  onNavigateToPractice: () => void;
+  onOpenMediaDrawer: () => void;
+  hasMediaItems: boolean;
+  // History
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  viewport: CanvasViewport;
+  // Camera (live store: the zoom readout follows every frame without re-rendering the canvas)
+  viewportStore: ViewportStore;
+  zoomBounds: { min: number; max: number };
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
   onFitSelectedOrAll: () => void;
   onFitAll: () => void;
-  isSaving: boolean;
-  saveSuccess: boolean;
+  // View toggles
+  onAutoPack: () => void;
+  isSnappingEnabled: boolean;
+  onToggleSnapping: () => void;
+  isMiniMapOpen: boolean;
+  onToggleMiniMap: () => void;
   isZenMode: boolean;
   onToggleZenMode: () => void;
-  onOpenShortcuts: () => void;
   canvasTheme: CanvasTheme;
   onChangeCanvasTheme: (theme: CanvasTheme) => void;
-  hasMediaItems: boolean;
+  navMode: CanvasNavMode;
+  onChangeNavMode: (mode: CanvasNavMode) => void;
+  onOpenShortcuts: () => void;
+  // Save state
+  isSaving: boolean;
+  saveSuccess: boolean;
 }
 
-export function CanvasHeaderBar({
-  boards,
-  currentBoard,
-  onSelectBoard,
-  onCreateBoard,
-  onDeleteBoard,
-  onClearCanvas,
-  isSnappingEnabled,
-  onToggleSnapping,
-  isEyedropperActive,
-  onToggleEyedropper,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  viewport,
-  onZoomIn,
-  onZoomOut,
-  onResetZoom,
-  onFitSelectedOrAll,
-  isSaving,
-  saveSuccess,
-  isZenMode,
-  onToggleZenMode,
-  onOpenShortcuts,
-  canvasTheme,
-  onChangeCanvasTheme,
-}: CanvasHeaderBarProps) {
-  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
-  const [boardSearch, setBoardSearch] = useState("");
-  const boardMenuRef = useRef<HTMLDivElement>(null);
-
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const themeMenuRef = useRef<HTMLDivElement>(null);
-
-  // Close menus on outside click
-  useEffect(() => {
-    function handlePointerDownOutside(e: PointerEvent) {
-      if (boardMenuRef.current && !boardMenuRef.current.contains(e.target as Node)) {
-        setBoardMenuOpen(false);
-      }
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
-        setThemeMenuOpen(false);
-      }
-    }
-    window.addEventListener("pointerdown", handlePointerDownOutside);
-    return () => window.removeEventListener("pointerdown", handlePointerDownOutside);
-  }, []);
-
-  const filteredBoards = boards.filter((b) =>
-    b.name.toLowerCase().includes(boardSearch.toLowerCase())
-  );
-
-  const themeOptions: { id: CanvasTheme; label: string; bg: string }[] = [
-    { id: "charcoal", label: "Studio Charcoal", bg: "#14151b" },
-    { id: "oled", label: "OLED Pure Black", bg: "#000000" },
-    { id: "neutral", label: "18% Mid-Grey", bg: "#363840" },
-    { id: "slate", label: "Slate Deep", bg: "#171b26" },
-  ];
-
-  const syncTooltip = isSaving
-    ? "Saving board layout..."
-    : saveSuccess
-    ? "All changes saved"
-    : "Board auto-saved";
+/**
+ * Slim top bar: board switcher (+ board management), history, Add menu,
+ * zoom stepper, View menu, shortcuts. Tools live in the left rail; selection
+ * actions in the floating selection toolbar.
+ */
+export function CanvasHeaderBar(props: CanvasHeaderBarProps) {
+  const {
+    canUndo,
+    canRedo,
+    onUndo,
+    onRedo,
+    isZenMode,
+    onOpenShortcuts,
+  } = props;
 
   return (
     <motion.header
@@ -136,134 +114,17 @@ export function CanvasHeaderBar({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="rv-canvas-header-pill" role="toolbar" aria-label="Canvas workspace toolbar">
-        {/* Segment 1: Board Switcher + Integrated Sync Status */}
-        <div className="relative" ref={boardMenuRef}>
-          <button
-            type="button"
-            className={`rv-canvas-board-pill-btn ${boardMenuOpen ? "rv-bar-btn-open" : ""}`}
-            onClick={() => setBoardMenuOpen((prev) => !prev)}
-            title={`Switch or Manage Boards • ${syncTooltip}`}
-            aria-expanded={boardMenuOpen}
-          >
-            <span
-              className={`rv-board-sync-dot ${
-                isSaving ? "rv-board-sync-saving" : "rv-board-sync-synced"
-              }`}
-              title={syncTooltip}
-            />
-            <span className="rv-board-name-truncate">
-              {currentBoard?.name || "Main Board"}
-            </span>
-            <span className="rv-board-count-badge font-mono">
-              {currentBoard?.nodes.length || 0}
-            </span>
-            <ChevronDown
-              size={12}
-              className={`rv-board-chevron ${boardMenuOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          <AnimatePresence>
-            {boardMenuOpen && (
-              <motion.div
-                className="rv-canvas-board-popover"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: 0.12 }}
-              >
-                <div className="rv-popover-section-header">
-                  <span>Moodboards ({boards.length})</span>
-                  <span className="rv-popover-sync-label font-mono">
-                    {isSaving ? "Saving…" : saveSuccess ? "Saved" : "Synced"}
-                  </span>
-                </div>
-
-                {boards.length > 4 && (
-                  <div className="rv-board-search-wrapper">
-                    <Search size={12} className="text-[var(--text-tertiary)] shrink-0" />
-                    <input
-                      autoFocus
-                      type="text"
-                      className="rv-board-search-input"
-                      placeholder="Filter boards..."
-                      value={boardSearch}
-                      onChange={(e) => setBoardSearch(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                <div className="rv-board-popover-list">
-                  {filteredBoards.map((b) => {
-                    const isSelected = b.id === currentBoard?.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        className={`rv-board-popover-item ${
-                          isSelected ? "rv-board-item-selected" : ""
-                        }`}
-                        onClick={() => {
-                          onSelectBoard(b.id);
-                          setBoardMenuOpen(false);
-                        }}
-                      >
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <LayoutGrid
-                            size={12}
-                            className={isSelected ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}
-                          />
-                          <span className="truncate">{b.name}</span>
-                        </div>
-                        <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
-                          {b.nodeCount}
-                        </span>
-                        {isSelected && <Check size={12} className="text-[var(--accent)] shrink-0 ml-1" />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="rv-board-popover-footer">
-                  <button
-                    type="button"
-                    className="rv-board-action-btn rv-action-new"
-                    onClick={() => {
-                      setBoardMenuOpen(false);
-                      onCreateBoard();
-                    }}
-                  >
-                    <Plus size={12} />
-                    <span>New Board</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="rv-board-action-btn rv-action-delete"
-                    onClick={() => {
-                      setBoardMenuOpen(false);
-                      onDeleteBoard();
-                    }}
-                    title="Delete current board"
-                  >
-                    <Trash2 size={12} />
-                    <span>Delete</span>
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        <BoardMenu {...props} />
 
         <div className="rv-header-divider" />
 
-        {/* Segment 2: History Undo / Redo */}
         <div className="rv-bar-segment">
           <button
             type="button"
             className="rv-bar-btn rv-bar-btn-icon"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Undo (Ctrl+Z)"
+            title={withShortcut("Undo", "undo")}
             aria-label="Undo"
           >
             <Undo2 size={13} />
@@ -273,7 +134,7 @@ export function CanvasHeaderBar({
             className="rv-bar-btn rv-bar-btn-icon"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Redo (Ctrl+Y)"
+            title={withShortcut("Redo", "redo")}
             aria-label="Redo"
           >
             <Redo2 size={13} />
@@ -282,167 +143,410 @@ export function CanvasHeaderBar({
 
         <div className="rv-header-divider" />
 
-        {/* Segment 3: Magnetic Snapping & Eyedropper */}
-        <div className="rv-bar-segment">
-          <button
-            type="button"
-            className={`rv-bar-btn rv-bar-btn-icon ${isSnappingEnabled ? "rv-bar-btn-active" : ""}`}
-            title={`Magnetic Snapping (S): ${isSnappingEnabled ? "ON" : "OFF"}`}
-            aria-pressed={isSnappingEnabled}
-            onClick={onToggleSnapping}
-          >
-            <Magnet size={13} />
-          </button>
+        <AddMenu {...props} />
 
-          <button
-            type="button"
-            className={`rv-bar-btn rv-bar-btn-icon ${isEyedropperActive ? "rv-bar-btn-active" : ""}`}
-            title={`Color Eyedropper (I): ${isEyedropperActive ? "ACTIVE" : "READY"}`}
-            aria-pressed={isEyedropperActive}
-            onClick={onToggleEyedropper}
-          >
-            <Pipette size={13} />
-          </button>
+        <div className="rv-header-divider" />
+
+        <div className="rv-bar-segment">
+          <ZoomStepper {...props} />
+          <ViewMenu {...props} />
         </div>
 
         <div className="rv-header-divider" />
 
-        {/* Segment 4: Camera & Viewport Stepper */}
-        <div className="rv-bar-segment">
-          <div className="rv-bar-stepper">
-            <button
-              type="button"
-              className="rv-bar-btn rv-bar-btn-icon"
-              title="Zoom Out"
-              aria-label="Zoom Out"
-              onClick={onZoomOut}
-            >
-              <ZoomOut size={12} />
-            </button>
-            <button
-              type="button"
-              className="rv-zoom-display-btn font-mono"
-              title="Reset to 100% Zoom"
-              onClick={onResetZoom}
-            >
-              {Math.round(viewport.zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="rv-bar-btn rv-bar-btn-icon"
-              title="Zoom In"
-              aria-label="Zoom In"
-              onClick={onZoomIn}
-            >
-              <ZoomIn size={12} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="rv-bar-btn rv-bar-btn-icon"
-            title="Frame Selected (F) / Fit All (Shift+F)"
-            aria-label="Frame Selected or Fit All"
-            onClick={onFitSelectedOrAll}
-          >
-            <Maximize2 size={13} />
-          </button>
-        </div>
-
-        <div className="rv-header-divider" />
-
-        {/* Segment 5: Workspace Tone, Zen Mode, Shortcuts & Clear */}
-        <div className="rv-bar-segment">
-          {/* Canvas Tone Switcher */}
-          <div className="relative" ref={themeMenuRef}>
-            <button
-              type="button"
-              className={`rv-bar-btn rv-bar-btn-icon ${themeMenuOpen ? "rv-bar-btn-open" : ""}`}
-              title="Canvas Background Tone"
-              aria-label="Canvas Background Tone"
-              aria-expanded={themeMenuOpen}
-              onClick={() => setThemeMenuOpen((p) => !p)}
-            >
-              <span
-                className="rv-tone-swatch-indicator"
-                style={{
-                  backgroundColor:
-                    themeOptions.find((t) => t.id === canvasTheme)?.bg || "#14151b",
-                }}
-              />
-            </button>
-            <AnimatePresence>
-              {themeMenuOpen && (
-                <motion.div
-                  className="rv-theme-popover"
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 4 }}
-                  transition={{ duration: 0.12 }}
-                >
-                  <div className="rv-popover-section-header">
-                    <span>Canvas Surface</span>
-                  </div>
-                  {themeOptions.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`rv-theme-item ${canvasTheme === t.id ? "rv-theme-selected" : ""}`}
-                      onClick={() => {
-                        onChangeCanvasTheme(t.id);
-                        setThemeMenuOpen(false);
-                      }}
-                    >
-                      <span
-                        className="rv-tone-swatch-indicator"
-                        style={{ backgroundColor: t.bg }}
-                      />
-                      <span className="text-xs font-medium">{t.label}</span>
-                      {canvasTheme === t.id && (
-                        <Check size={12} className="text-[var(--accent)] ml-auto" />
-                      )}
-                    </button>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Zen / Fullscreen Mode */}
-          <button
-            type="button"
-            className={`rv-bar-btn rv-bar-btn-icon ${isZenMode ? "rv-bar-btn-active" : ""}`}
-            title="Zen Mode: Borderless Reference Canvas (Tab)"
-            aria-label="Toggle Zen Mode"
-            aria-pressed={isZenMode}
-            onClick={onToggleZenMode}
-          >
-            <Eye size={13} />
-          </button>
-
-          {/* Keyboard Shortcuts Cheat Sheet */}
-          <button
-            type="button"
-            className="rv-bar-btn rv-bar-btn-icon"
-            title="Keyboard Shortcuts Cheat Sheet (?)"
-            aria-label="Keyboard Shortcuts"
-            onClick={onOpenShortcuts}
-          >
-            <Keyboard size={13} />
-          </button>
-
-          {/* Clear Canvas */}
-          <button
-            type="button"
-            className="rv-bar-btn rv-bar-btn-icon rv-bar-btn-danger"
-            title="Clear all canvas items"
-            aria-label="Clear canvas"
-            onClick={onClearCanvas}
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="rv-bar-btn rv-bar-btn-icon"
+          title={`Keyboard Shortcuts (${shortcutLabel("toggleShortcuts")}) • All commands: Ctrl+K`}
+          aria-label="Keyboard shortcuts"
+          onClick={onOpenShortcuts}
+        >
+          <Keyboard size={13} />
+        </button>
       </div>
     </motion.header>
+  );
+}
+
+// ── Zoom stepper (subscribes to the live camera) ────────────────────────────
+
+function ZoomStepper({ viewportStore, zoomBounds, onZoomIn, onZoomOut, onResetZoom }: CanvasHeaderBarProps) {
+  const { zoom } = useLiveViewport(viewportStore);
+  const pct = Math.round(zoom * 100);
+  return (
+    <div className="rv-bar-stepper">
+      <button
+        type="button"
+        className="rv-bar-btn rv-bar-btn-icon"
+        title={withShortcut("Zoom Out", "zoomOut")}
+        aria-label="Zoom out"
+        onClick={onZoomOut}
+        disabled={zoom <= zoomBounds.min + 0.001}
+      >
+        <ZoomOut size={12} />
+      </button>
+      <button
+        type="button"
+        className="rv-zoom-display-btn font-mono"
+        title={withShortcut("Reset to 100%", "zoomReset")}
+        aria-label={`Zoom ${pct}%, reset to 100%`}
+        onClick={onResetZoom}
+      >
+        {pct}%
+      </button>
+      <button
+        type="button"
+        className="rv-bar-btn rv-bar-btn-icon"
+        title={withShortcut("Zoom In", "zoomIn")}
+        aria-label="Zoom in"
+        onClick={onZoomIn}
+        disabled={zoom >= zoomBounds.max - 0.001}
+      >
+        <ZoomIn size={12} />
+      </button>
+    </div>
+  );
+}
+
+// ── Board switcher & management ──────────────────────────────────────────
+
+function BoardMenu({
+  boards,
+  currentBoard,
+  onSelectBoard,
+  onCreateBoard,
+  onDeleteBoard,
+  onClearCanvas,
+  isSaving,
+  saveSuccess,
+}: CanvasHeaderBarProps) {
+  const [search, setSearch] = useState("");
+  const filtered = boards.filter((b) => b.name.toLowerCase().includes(search.toLowerCase()));
+  const syncText = isSaving ? "Saving…" : saveSuccess ? "Saved" : "Synced";
+  const nodeCount = currentBoard?.nodes.length || 0;
+
+  return (
+    <CanvasDropdown
+      label="Boards"
+      width={264}
+      manageFocus={boards.length <= 4}
+      trigger={({ open, triggerProps }) => (
+        <button
+          type="button"
+          {...triggerProps}
+          className={`rv-canvas-board-pill-btn ${open ? "rv-bar-btn-open" : ""}`}
+          title={`Switch or manage boards • ${syncText}`}
+        >
+          <span
+            className={`rv-board-sync-dot ${isSaving ? "rv-board-sync-saving" : "rv-board-sync-synced"}`}
+            aria-label={syncText}
+          />
+          <span className="rv-board-name-truncate">{currentBoard?.name || "Main Board"}</span>
+          <span className="rv-board-count-badge font-mono">{nodeCount}</span>
+          <ChevronDown size={12} className={`rv-board-chevron ${open ? "rotate-180" : ""}`} />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel aside={<span className="font-mono">{syncText}</span>}>
+            Boards ({boards.length})
+          </MenuLabel>
+          {boards.length > 4 && (
+            <div className="rv-board-search-wrapper">
+              <Search size={12} className="text-[var(--text-tertiary)] shrink-0" />
+              <input
+                autoFocus
+                type="text"
+                className="rv-board-search-input"
+                placeholder="Filter boards…"
+                aria-label="Filter boards"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    close();
+                  } else if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    focusFirstItem(e.currentTarget.closest('[role="menu"]') as HTMLElement | null);
+                  }
+                }}
+              />
+            </div>
+          )}
+          <div className="rv-cmenu-scroll">
+            {filtered.map((b) => (
+              <MenuItem
+                key={b.id}
+                checked={b.id === currentBoard?.id}
+                radio
+                label={
+                  <span className="rv-cmenu-board-row">
+                    <span className="truncate">{b.name}</span>
+                    <span className="rv-cmenu-board-count font-mono">{b.nodeCount}</span>
+                  </span>
+                }
+                onSelect={() => {
+                  onSelectBoard(b.id);
+                  close();
+                }}
+              />
+            ))}
+            {filtered.length === 0 && <div className="rv-cmenu-empty">No boards match</div>}
+          </div>
+          <MenuSeparator />
+          <MenuItem
+            icon={<Plus size={13} />}
+            label="New Board…"
+            onSelect={() => {
+              close();
+              onCreateBoard();
+            }}
+          />
+          <MenuSeparator />
+          <MenuItem
+            icon={<Eraser size={13} />}
+            label="Clear Canvas…"
+            danger
+            disabled={nodeCount === 0}
+            onSelect={() => {
+              close();
+              onClearCanvas();
+            }}
+          />
+          <MenuItem
+            icon={<Trash2 size={13} />}
+            label="Delete Board…"
+            danger
+            disabled={!currentBoard}
+            onSelect={() => {
+              close();
+              onDeleteBoard();
+            }}
+          />
+        </>
+      )}
+    </CanvasDropdown>
+  );
+}
+
+// ── Add menu ────────────────────────────────────────────────────────────────
+
+function AddMenu({
+  onAddTextNote,
+  onOpenPinterestModal,
+  onNavigateToPractice,
+  onOpenMediaDrawer,
+  hasMediaItems,
+}: CanvasHeaderBarProps) {
+  return (
+    <CanvasDropdown
+      label="Add to board"
+      width={236}
+      trigger={({ open, triggerProps }) => (
+        <button
+          type="button"
+          {...triggerProps}
+          className={`rv-bar-btn ${open ? "rv-bar-btn-open" : ""}`}
+          title="Add notes and references"
+        >
+          <Plus size={13} />
+          <span>Add</span>
+          <ChevronDown size={11} className={open ? "rotate-180" : ""} />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuItem
+            icon={<StickyNote size={13} />}
+            label="Text Note"
+            shortcut={shortcutLabel("addNote")}
+            onSelect={() => {
+              close();
+              onAddTextNote();
+            }}
+          />
+          <MenuItem
+            icon={<Layers size={13} />}
+            label="From Media Library…"
+            onSelect={() => {
+              close();
+              onOpenMediaDrawer();
+            }}
+          />
+          <MenuItem
+            icon={<Pin size={13} />}
+            label="Import from Pinterest…"
+            onSelect={() => {
+              close();
+              onOpenPinterestModal();
+            }}
+          />
+          <div className="rv-cmenu-hint" role="presentation">
+            <ClipboardPaste size={12} aria-hidden="true" />
+            <span>Paste images or text anywhere with Ctrl+V, or drop files onto the canvas.</span>
+          </div>
+          <MenuSeparator />
+          <MenuItem
+            icon={<Timer size={13} />}
+            label="Practice This Board"
+            disabled={!hasMediaItems}
+            title={hasMediaItems ? undefined : "Add images to this board to practice with it"}
+            onSelect={() => {
+              close();
+              onNavigateToPractice();
+            }}
+          />
+        </>
+      )}
+    </CanvasDropdown>
+  );
+}
+
+// ── View menu ───────────────────────────────────────────────────────────────
+
+function ViewMenu({
+  onFitSelectedOrAll,
+  onFitAll,
+  onResetZoom,
+  onAutoPack,
+  isSnappingEnabled,
+  onToggleSnapping,
+  isMiniMapOpen,
+  onToggleMiniMap,
+  isZenMode,
+  onToggleZenMode,
+  canvasTheme,
+  onChangeCanvasTheme,
+  navMode,
+  onChangeNavMode,
+  currentBoard,
+}: CanvasHeaderBarProps) {
+  const hasNodes = (currentBoard?.nodes.length || 0) > 0;
+  const activeTone = CANVAS_THEME_OPTIONS.find((t) => t.id === canvasTheme);
+
+  return (
+    <CanvasDropdown
+      label="View options"
+      align="end"
+      width={252}
+      trigger={({ open, triggerProps }) => (
+        <button
+          type="button"
+          {...triggerProps}
+          className={`rv-bar-btn ${open ? "rv-bar-btn-open" : ""}`}
+          title="View, snapping and canvas surface"
+        >
+          <SlidersHorizontal size={13} />
+          <span>View</span>
+          <ChevronDown size={11} className={open ? "rotate-180" : ""} />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel>Camera</MenuLabel>
+          <MenuItem
+            icon={<Scan size={13} />}
+            label="Frame Selection"
+            shortcut={shortcutLabel("frameSelected")}
+            onSelect={() => {
+              close();
+              onFitSelectedOrAll();
+            }}
+          />
+          <MenuItem
+            icon={<Maximize2 size={13} />}
+            label="Fit All"
+            shortcut={shortcutLabel("fitAll")}
+            onSelect={() => {
+              close();
+              onFitAll();
+            }}
+          />
+          <MenuItem
+            icon={<span className="rv-cmenu-glyph font-mono">1:1</span>}
+            label="Zoom to 100%"
+            shortcut={shortcutLabel("zoomReset")}
+            onSelect={() => {
+              close();
+              onResetZoom();
+            }}
+          />
+          <MenuSeparator />
+          <MenuLabel>Layout</MenuLabel>
+          <MenuItem
+            icon={<LayoutGrid size={13} />}
+            label="Auto-Pack Board"
+            shortcut={shortcutLabel("autoPack")}
+            disabled={!hasNodes}
+            onSelect={() => {
+              close();
+              onAutoPack();
+            }}
+          />
+          <MenuItem
+            label="Magnetic Snapping"
+            shortcut={shortcutLabel("toggleSnapping")}
+            checked={isSnappingEnabled}
+            onSelect={onToggleSnapping}
+          />
+          <MenuSeparator />
+          <MenuLabel>Interface</MenuLabel>
+          <MenuItem
+            label="Mini-Map"
+            shortcut={shortcutLabel("toggleMinimap")}
+            checked={isMiniMapOpen}
+            onSelect={onToggleMiniMap}
+          />
+          <MenuItem
+            label="Zen Mode"
+            shortcut={shortcutLabel("toggleZen")}
+            checked={isZenMode}
+            onSelect={() => {
+              close();
+              onToggleZenMode();
+            }}
+          />
+          <MenuSeparator />
+          <MenuLabel>Navigation</MenuLabel>
+          <MenuItem
+            label="Mouse — wheel zooms"
+            radio
+            checked={navMode === "mouse"}
+            title="Wheel zooms at the cursor • Shift+wheel pans sideways • right-drag or Space+drag pans"
+            onSelect={() => onChangeNavMode("mouse")}
+          />
+          <MenuItem
+            label="Trackpad — scroll pans"
+            radio
+            checked={navMode === "trackpad"}
+            title="Two-finger scroll pans • pinch zooms at the cursor"
+            onSelect={() => onChangeNavMode("trackpad")}
+          />
+          <MenuSeparator />
+          <MenuLabel aside={activeTone?.label}>Canvas Surface</MenuLabel>
+          <div className="rv-cmenu-swatches" role="group" aria-label="Canvas surface tone">
+            {CANVAS_THEME_OPTIONS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={canvasTheme === t.id}
+                tabIndex={-1}
+                className={`rv-cmenu-swatch ${canvasTheme === t.id ? "rv-cmenu-swatch-active" : ""}`}
+                title={t.label}
+                aria-label={t.label}
+                onClick={() => onChangeCanvasTheme(t.id)}
+              >
+                <span style={{ backgroundColor: t.bg }} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </CanvasDropdown>
   );
 }

@@ -1,95 +1,44 @@
-import { useEffect, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Keyboard, Navigation, History, LayoutGrid, Sliders } from "lucide-react";
+import {
+  X,
+  Keyboard,
+  Navigation,
+  History,
+  LayoutGrid,
+  Sliders,
+  MousePointer2,
+  PenTool,
+  Folder,
+} from "lucide-react";
+import { getShortcutSections, type ShortcutSectionData } from "./canvasCommands";
+import { useEscapeLayer } from "./useEscapeLayer";
 
 export interface CanvasShortcutModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-interface ShortcutItem {
-  keys: string[];
-  description: string;
-}
-
-interface ShortcutSection {
-  title: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
-  items: ShortcutItem[];
-}
-
-const SHORTCUT_SECTIONS: ShortcutSection[] = [
-  {
-    title: "Navigation & View",
-    icon: Navigation,
-    items: [
-      { keys: ["RMB", "Drag"], description: "Pan canvas camera" },
-      { keys: ["Space", "LMB Drag"], description: "Pan canvas camera" },
-      { keys: ["H"], description: "Toggle Hand / Pan tool (stylus friendly)" },
-      { keys: ["2-Finger Drag"], description: "Pan and pinch-to-zoom canvas" },
-      { keys: ["Wheel"], description: "Zoom centered at cursor" },
-      { keys: ["F"], description: "Frame selected (or fit all)" },
-      { keys: ["Shift", "F"], description: "Fit all nodes to screen" },
-      { keys: ["Ctrl", "F"], description: "Toggle App Fullscreen mode" },
-      { keys: ["Tab"], description: "Toggle Zen / Canvas mode" },
-      { keys: ["M"], description: "Toggle Radar Mini-Map" },
-      { keys: ["?"], description: "Open shortcut cheatsheet" },
-    ],
-  },
-  {
-    title: "History & Clipboard",
-    icon: History,
-    items: [
-      { keys: ["Ctrl", "Z"], description: "Undo last canvas action" },
-      { keys: ["Ctrl", "Y"], description: "Redo action (or Ctrl+Shift+Z)" },
-      { keys: ["Ctrl", "V"], description: "Paste image / text from clipboard at cursor" },
-      { keys: ["Ctrl", "D"], description: "Duplicate selection (+24px offset)" },
-      { keys: ["Alt", "Drag"], description: "Clone & drag duplicate" },
-      { keys: ["Del"], description: "Delete selected elements" },
-    ],
-  },
-  {
-    title: "Layout & Grouping",
-    icon: LayoutGrid,
-    items: [
-      { keys: ["Ctrl", "P"], description: "Auto-Pack layout neatly" },
-      { keys: ["S"], description: "Toggle magnetic alignment snapping" },
-      { keys: ["G"], description: "Group selection into labeled frame" },
-      { keys: ["Shift", "G"], description: "Ungroup selected elements" },
-      { keys: ["Arrow Keys"], description: "Nudge selected 1px (Shift: 10px)" },
-    ],
-  },
-  {
-    title: "Transforms & Artist Checks",
-    icon: Sliders,
-    items: [
-      { keys: ["E"], description: "Crop & Trim mode (drag handles/image)" },
-      { keys: ["R"], description: "Rotate 90° clockwise" },
-      { keys: ["[", "]"], description: "Rotate 15° step (Shift: 90°)" },
-      { keys: ["H"], description: "Flip horizontal" },
-      { keys: ["V"], description: "Flip vertical" },
-      { keys: ["Alt", "G"], description: "Toggle grayscale value check" },
-      { keys: ["Alt", "C"], description: "Toggle high contrast value check" },
-      { keys: ["Alt", "I"], description: "Toggle invert color check" },
-      { keys: ["I"], description: "Color Eyedropper (sample hex)" },
-      { keys: ["Ctrl", "Alt", "P"], description: "Extract harmonic color palette card" },
-    ],
-  },
-];
+const SECTION_ICONS: Record<
+  ShortcutSectionData["section"],
+  React.ComponentType<{ size?: number; className?: string }>
+> = {
+  view: Navigation,
+  pointer: MousePointer2,
+  history: History,
+  insert: PenTool,
+  layout: LayoutGrid,
+  transform: Sliders,
+  board: Folder,
+};
 
 export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
+  // Generated from the command registry, so the sheet can't drift from real bindings.
+  const sections = useMemo(() => getShortcutSections().filter((s) => s.items.length > 0), []);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && open) {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  useEscapeLayer(open, onClose);
 
   if (typeof document === "undefined") return null;
 
@@ -121,8 +70,8 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
                   <Keyboard size={18} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-wide">PureRef Keyboard Shortcuts</h3>
-                  <p className="text-[11px] text-[var(--text-tertiary)]">Essential controls and rapid shortcuts for reference workflows</p>
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-wide">Canvas Keyboard Shortcuts</h3>
+                  <p className="text-[11px] text-[var(--text-tertiary)]">Every canvas action is also searchable from the command palette (Ctrl+K)</p>
                 </div>
               </div>
               <button
@@ -137,8 +86,8 @@ export function CanvasShortcutModal({ open, onClose }: CanvasShortcutModalProps)
 
             {/* Grid of Sections */}
             <div className="rv-shortcuts-grid">
-              {SHORTCUT_SECTIONS.map((sec) => {
-                const Icon = sec.icon;
+              {sections.map((sec) => {
+                const Icon = SECTION_ICONS[sec.section];
                 return (
                   <div key={sec.title} className="rv-shortcuts-section rounded-none">
                     <div className="rv-shortcuts-section-title">

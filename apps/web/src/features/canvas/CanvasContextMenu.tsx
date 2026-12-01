@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -7,29 +7,43 @@ import {
   Trash2,
   Lock,
   Unlock,
-  ArrowUp,
-  ArrowDown,
+  ArrowUpToLine,
+  ArrowDownToLine,
   Palette,
-  Sparkles,
   FlipHorizontal,
   FlipVertical,
   Contrast,
   SunMedium,
   Eclipse,
-  Sliders,
   Crop,
   RotateCw,
   LayoutGrid,
   Pipette,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
   AlignJustify,
   Maximize2,
+  Layers,
+  Shapes,
+  Sliders,
+  Eraser,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
 import type { AlignmentType, DistributionType, NormalizeDimensionType } from "./canvasLayout";
+import { shortcutLabel, type CanvasCommandId } from "./canvasCommands";
+import { useEscapeLayer } from "./useEscapeLayer";
+import {
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  focusFirstItem,
+  handleMenuNavKey,
+} from "./CanvasMenu";
 
 export interface ContextMenuPosition {
   x: number; // Screen X
@@ -46,6 +60,7 @@ export interface CanvasContextMenuProps {
   onAddTextNode: (canvasX: number, canvasY: number) => void;
   onResetView: () => void;
   onClearBoard: () => void;
+  /** @deprecated Board deletion lives in the board menu; kept for API compatibility. */
   onDeleteBoard?: () => void;
   onDeleteNode: (nodeId: string) => void;
   onToggleLockNode: (nodeId: string) => void;
@@ -73,23 +88,111 @@ export interface CanvasContextMenuProps {
 }
 
 const COLOR_OPTIONS = [
-  { name: "Amber Sticky", hex: "#fbbf24" },
-  { name: "Emerald Note", hex: "#34d399" },
-  { name: "Cyan Spark", hex: "#38bdf8" },
+  { name: "Amber", hex: "#fbbf24" },
+  { name: "Emerald", hex: "#34d399" },
+  { name: "Cyan", hex: "#38bdf8" },
   { name: "Slate Teal", hex: "#7fb0bf" },
-  { name: "Rose Detail", hex: "#f43f5e" },
+  { name: "Rose", hex: "#f43f5e" },
   { name: "Slate Dark", hex: "#334155" },
 ];
 
-export function CanvasContextMenu({
-  position,
+const VIEWPORT_MARGIN = 8;
+
+type SubmenuId = "arrange" | "transform" | "checks";
+
+export function CanvasContextMenu(props: CanvasContextMenuProps) {
+  const { position, targetNode, selectedCount = 0, onClose } = props;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [placed, setPlaced] = useState<{ left: number; top: number } | null>(null);
+  const [openSub, setOpenSub] = useState<SubmenuId | null>(null);
+
+  // Close on outside pointer-down.
+  useEffect(() => {
+    if (!position) return;
+    function handlePointerDownOutside(e: PointerEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose();
+    }
+    window.addEventListener("pointerdown", handlePointerDownOutside, true);
+    return () => window.removeEventListener("pointerdown", handlePointerDownOutside, true);
+  }, [position, onClose]);
+
+  // Escape: open submenu first, then the menu.
+  useEscapeLayer(Boolean(position), onClose);
+  useEscapeLayer(Boolean(position) && openSub !== null, () => setOpenSub(null));
+
+  // Measure and clamp into the window; reset on every reopen.
+  useLayoutEffect(() => {
+    setOpenSub(null);
+    if (!position) {
+      setPlaced(null);
+      return;
+    }
+    const el = menuRef.current;
+    const w = el?.offsetWidth ?? 240;
+    const h = el?.offsetHeight ?? 320;
+    setPlaced({
+      left: Math.max(VIEWPORT_MARGIN, Math.min(position.x, window.innerWidth - w - VIEWPORT_MARGIN)),
+      top: Math.max(VIEWPORT_MARGIN, Math.min(position.y, window.innerHeight - h - VIEWPORT_MARGIN)),
+    });
+    el?.focus({ preventScroll: true });
+  }, [position]);
+
+  const act = (fn: () => void) => () => {
+    fn();
+    onClose();
+  };
+
+  return createPortal(
+    <AnimatePresence>
+      {position && (
+        <motion.div
+          ref={menuRef}
+          role="menu"
+          aria-label={targetNode ? "Item actions" : "Canvas actions"}
+          tabIndex={-1}
+          className="rv-cmenu rv-cmenu-context"
+          style={{
+            position: "fixed",
+            left: placed?.left ?? position.x,
+            top: placed?.top ?? position.y,
+            visibility: placed ? "visible" : "hidden",
+            zIndex: 99999,
+          }}
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
+          transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => handleMenuNavKey(e, menuRef.current)}
+        >
+          {targetNode ? (
+            <NodeMenu
+              {...props}
+              targetNode={targetNode}
+              selectedCount={selectedCount}
+              openSub={openSub}
+              setOpenSub={setOpenSub}
+              act={act}
+            />
+          ) : (
+            <CanvasMenuItems {...props} position={position} act={act} closeSub={() => setOpenSub(null)} />
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}
+
+// ── Node menu ──────────────────────────────────────────────────────────────
+
+function NodeMenu({
   targetNode,
-  selectedCount = 0,
-  onClose,
-  onAddTextNode,
-  onResetView,
-  onClearBoard,
-  onDeleteBoard,
+  selectedCount,
+  openSub,
+  setOpenSub,
+  act,
   onDeleteNode,
   onToggleLockNode,
   onBringToFront,
@@ -112,530 +215,427 @@ export function CanvasContextMenu({
   onDistribute,
   onNormalize,
   onExtractPalette,
-  onToggleEyedropper,
-}: CanvasContextMenuProps) {
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handlePointerDownOutside(e: PointerEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    window.addEventListener("pointerdown", handlePointerDownOutside);
-    return () => window.removeEventListener("pointerdown", handlePointerDownOutside);
-  }, [onClose]);
-
-  const isMediaNode = position && targetNode && (targetNode.type === "image" || targetNode.type === "video");
-  const hasAdjustments =
-    position && targetNode &&
-    (targetNode.flipH ||
+}: CanvasContextMenuProps & {
+  targetNode: CanvasNode;
+  selectedCount: number;
+  openSub: SubmenuId | null;
+  setOpenSub: (id: SubmenuId | null) => void;
+  act: (fn: () => void) => () => void;
+}) {
+  const isMedia = targetNode.type === "image" || targetNode.type === "video";
+  const multi = selectedCount > 1;
+  const hasAdjustments = Boolean(
+    targetNode.flipH ||
       targetNode.flipV ||
       targetNode.grayscale ||
       targetNode.invert ||
       (targetNode.rotation && targetNode.rotation !== 0) ||
       targetNode.crop ||
-      (targetNode.contrast && targetNode.contrast !== 100));
+      (targetNode.contrast && targetNode.contrast !== 100)
+  );
+  const sc = (id: CanvasCommandId) => shortcutLabel(id) || undefined;
+  const closeSub = () => setOpenSub(null);
+  const id = targetNode.id;
 
-  return createPortal(
-    <AnimatePresence>
-      {position && (
-        <motion.div
-          ref={menuRef}
-          className="rv-canvas-context-menu rounded-none"
-          style={{
-            position: "fixed",
-            left: `${Math.max(10, Math.min(position.x, window.innerWidth - 260))}px`,
-            top: `${Math.max(10, Math.min(position.y, window.innerHeight - 520))}px`,
-            zIndex: 99999,
-          }}
-          initial={{ opacity: 0, scale: 0.96, y: -4 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: -4 }}
-          transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
+  const title = multi
+    ? `${selectedCount} items selected`
+    : targetNode.type === "text"
+      ? "Note"
+      : targetNode.type === "video"
+        ? "Video"
+        : "Image";
+
+  return (
+    <>
+      <MenuLabel>{title}</MenuLabel>
+
+      {isMedia && onStartCrop && !multi && (
+        <MenuItem
+          icon={<Crop size={13} />}
+          label="Crop"
+          shortcut={sc("toggleCrop")}
+          onMouseEnter={closeSub}
+          onSelect={act(() => onStartCrop(id))}
+        />
+      )}
+      {isMedia && !multi && onExtractPalette && (
+        <MenuItem
+          icon={<Palette size={13} />}
+          label="Extract Palette"
+          shortcut={sc("extractPalette")}
+          onMouseEnter={closeSub}
+          onSelect={act(() => onExtractPalette(targetNode))}
+        />
+      )}
+      {isMedia && !multi && onSendToBlender && targetNode.relativePath && (
+        <MenuItem
+          icon={<BlenderIcon size={13} />}
+          label="Send to Blender"
+          onMouseEnter={closeSub}
+          onSelect={act(() => onSendToBlender(targetNode))}
+        />
+      )}
+
+      <Submenu
+        id="arrange"
+        icon={<Layers size={13} />}
+        label="Arrange"
+        openSub={openSub}
+        setOpenSub={setOpenSub}
+      >
+        <MenuItem
+          icon={<ArrowUpToLine size={13} />}
+          label="Bring to Front"
+          shortcut={sc("bringToFront")}
+          onSelect={act(() => onBringToFront(id))}
+        />
+        <MenuItem
+          icon={<ArrowDownToLine size={13} />}
+          label="Send to Back"
+          shortcut={sc("sendToBack")}
+          onSelect={act(() => onSendToBack(id))}
+        />
+        {multi && onAlign && (
+          <>
+            <MenuSeparator />
+            <MenuLabel>Align</MenuLabel>
+            <MenuItem icon={<AlignStartVertical size={13} />} label="Left Edges" onSelect={act(() => onAlign("left"))} />
+            <MenuItem icon={<AlignCenterVertical size={13} />} label="Horizontal Centers" onSelect={act(() => onAlign("centerX"))} />
+            <MenuItem icon={<AlignEndVertical size={13} />} label="Right Edges" onSelect={act(() => onAlign("right"))} />
+            <MenuItem icon={<AlignStartHorizontal size={13} />} label="Top Edges" onSelect={act(() => onAlign("top"))} />
+            <MenuItem icon={<AlignCenterHorizontal size={13} />} label="Vertical Centers" onSelect={act(() => onAlign("centerY"))} />
+            <MenuItem icon={<AlignEndHorizontal size={13} />} label="Bottom Edges" onSelect={act(() => onAlign("bottom"))} />
+          </>
+        )}
+        {multi && (onDistribute || onNormalize || onAutoPack) && (
+          <>
+            <MenuSeparator />
+            <MenuLabel>Layout</MenuLabel>
+            {onDistribute && (
+              <>
+                <MenuItem
+                  icon={<AlignJustify size={13} className="rotate-90" />}
+                  label="Distribute Horizontally"
+                  shortcut={sc("distributeH")}
+                  disabled={selectedCount < 3}
+                  title={selectedCount < 3 ? "Needs 3 or more items" : undefined}
+                  onSelect={act(() => onDistribute("horizontal"))}
+                />
+                <MenuItem
+                  icon={<AlignJustify size={13} />}
+                  label="Distribute Vertically"
+                  shortcut={sc("distributeV")}
+                  disabled={selectedCount < 3}
+                  title={selectedCount < 3 ? "Needs 3 or more items" : undefined}
+                  onSelect={act(() => onDistribute("vertical"))}
+                />
+              </>
+            )}
+            {onNormalize && (
+              <>
+                <MenuItem icon={<Maximize2 size={13} />} label="Match Width" onSelect={act(() => onNormalize("matchWidth"))} />
+                <MenuItem icon={<Maximize2 size={13} />} label="Match Height" onSelect={act(() => onNormalize("matchHeight"))} />
+              </>
+            )}
+            {onAutoPack && (
+              <MenuItem
+                icon={<LayoutGrid size={13} />}
+                label="Auto-Pack Selection"
+                shortcut={sc("autoPack")}
+                onSelect={act(onAutoPack)}
+              />
+            )}
+          </>
+        )}
+      </Submenu>
+
+      {isMedia && (
+        <Submenu
+          id="transform"
+          icon={<RotateCw size={13} />}
+          label="Transform"
+          openSub={openSub}
+          setOpenSub={setOpenSub}
         >
-          {targetNode ? (
+          <MenuItem
+            icon={<RotateCw size={13} />}
+            label="Rotate 90° Clockwise"
+            shortcut={sc("rotateCW")}
+            onSelect={act(() => onRotateClockwise?.(id))}
+          />
+          <MenuItem
+            icon={<RotateCcw size={13} />}
+            label="Rotate 90° Counter-CW"
+            shortcut={sc("rotate90CCW")}
+            onSelect={act(() => onRotateCounterClockwise?.(id))}
+          />
+          <MenuSeparator />
+          <MenuItem
+            icon={<FlipHorizontal size={13} />}
+            label="Flip Horizontal"
+            shortcut={sc("flipH")}
+            onSelect={act(() => onFlipHorizontal?.(id))}
+          />
+          <MenuItem
+            icon={<FlipVertical size={13} />}
+            label="Flip Vertical"
+            shortcut={sc("flipV")}
+            onSelect={act(() => onFlipVertical?.(id))}
+          />
+        </Submenu>
+      )}
+
+      {isMedia && (
+        <Submenu
+          id="checks"
+          icon={<Sliders size={13} />}
+          label="Artist Checks"
+          openSub={openSub}
+          setOpenSub={setOpenSub}
+        >
+          <MenuItem
+            label="Mirror (Flip Horizontal)"
+            shortcut={sc("flipH")}
+            checked={Boolean(targetNode.flipH)}
+            onSelect={act(() => onFlipHorizontal?.(id))}
+          />
+          <MenuItem
+            label="Grayscale"
+            shortcut={sc("toggleGrayscale")}
+            checked={Boolean(targetNode.grayscale)}
+            onSelect={act(() => onToggleGrayscale?.(id))}
+          />
+          <MenuItem
+            label="High Contrast"
+            shortcut={sc("toggleHighContrast")}
+            checked={(targetNode.contrast || 100) > 120}
+            onSelect={act(() => onToggleHighContrast?.(id))}
+          />
+          <MenuItem
+            label="Invert Colors"
+            shortcut={sc("toggleInvert")}
+            checked={Boolean(targetNode.invert)}
+            onSelect={act(() => onToggleInvert?.(id))}
+          />
+          {hasAdjustments && onResetAdjustments && (
             <>
-              <div className="rv-context-menu-header">
-                <span className="rv-context-menu-title">
-                  {selectedCount > 1
-                    ? `${selectedCount} Items Selected`
-                    : targetNode.type === "text"
-                    ? "Note Element"
-                    : targetNode.type === "video"
-                    ? "Video Media"
-                    : "Image Media"}
-                </span>
-              </div>
-
-              {/* Extract Palette & Send to Blender workspace */}
-              {isMediaNode && onExtractPalette && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onExtractPalette(targetNode);
-                    onClose();
-                  }}
-                >
-                  <Palette size={14} className="text-[var(--accent)]" /> Extract Palette (Ctrl+Alt+P)
-                </button>
-              )}
-
-              {onSendToBlender && isMediaNode && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onSendToBlender(targetNode);
-                    onClose();
-                  }}
-                >
-                  <BlenderIcon size={14} /> Send to Blender
-                </button>
-              )}
-
-              {/* Layout & Alignment Tools */}
-              {selectedCount >= 2 && (
-                <div className="rv-context-menu-section rounded-none">
-                  <div className="rv-context-menu-sublabel">
-                    <LayoutGrid size={12} /> Align & Layout
-                  </div>
-
-                  {onAutoPack && (
-                    <button
-                      type="button"
-                      className="rv-context-menu-item rounded-none"
-                      onClick={() => {
-                        onAutoPack();
-                        onClose();
-                      }}
-                    >
-                      <LayoutGrid size={14} className="text-[var(--accent)]" /> Auto-Pack Selected (Ctrl+P)
-                    </button>
-                  )}
-
-                  <div className="rv-context-menu-btn-row">
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Left"
-                      onClick={() => {
-                        onAlign?.("left");
-                        onClose();
-                      }}
-                    >
-                      <AlignLeft size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Center X"
-                      onClick={() => {
-                        onAlign?.("centerX");
-                        onClose();
-                      }}
-                    >
-                      <AlignCenter size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Right"
-                      onClick={() => {
-                        onAlign?.("right");
-                        onClose();
-                      }}
-                    >
-                      <AlignRight size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Top"
-                      onClick={() => {
-                        onAlign?.("top");
-                        onClose();
-                      }}
-                    >
-                      <span className="text-[11px] font-bold">Top</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Center Y"
-                      onClick={() => {
-                        onAlign?.("centerY");
-                        onClose();
-                      }}
-                    >
-                      <span className="text-[11px] font-bold">Mid</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn rounded-none"
-                      title="Align Bottom"
-                      onClick={() => {
-                        onAlign?.("bottom");
-                        onClose();
-                      }}
-                    >
-                      <span className="text-[11px] font-bold">Btm</span>
-                    </button>
-                  </div>
-
-                  <div className="rv-context-menu-btn-row" style={{ marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn flex-1 rounded-none"
-                      title="Distribute Horizontally (Shift+H)"
-                      onClick={() => {
-                        onDistribute?.("horizontal");
-                        onClose();
-                      }}
-                    >
-                      <AlignJustify size={12} className="rotate-90" /> Distribute H
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn flex-1 rounded-none"
-                      title="Distribute Vertically (Shift+V)"
-                      onClick={() => {
-                        onDistribute?.("vertical");
-                        onClose();
-                      }}
-                    >
-                      <AlignJustify size={12} /> Distribute V
-                    </button>
-                  </div>
-
-                  <div className="rv-context-menu-btn-row" style={{ marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn flex-1 rounded-none"
-                      title="Match Width"
-                      onClick={() => {
-                        onNormalize?.("matchWidth");
-                        onClose();
-                      }}
-                    >
-                      <Maximize2 size={12} /> Match Width
-                    </button>
-                    <button
-                      type="button"
-                      className="rv-context-mini-btn flex-1 rounded-none"
-                      title="Match Height"
-                      onClick={() => {
-                        onNormalize?.("matchHeight");
-                        onClose();
-                      }}
-                    >
-                      <Maximize2 size={12} /> Match Height
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Transform & Crop Tools */}
-              {isMediaNode && (
-                <div className="rv-context-menu-section rounded-none">
-                  <div className="rv-context-menu-sublabel">
-                    <Sliders size={12} /> Transform & Crop
-                  </div>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${targetNode.crop ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onStartCrop?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <Crop size={14} /> Crop Media (E)
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rv-context-menu-item rounded-none"
-                    onClick={() => {
-                      onRotateClockwise?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <RotateCw size={14} /> Rotate 90° Clockwise
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rv-context-menu-item rounded-none"
-                    onClick={() => {
-                      onRotateCounterClockwise?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <RotateCcw size={14} /> Rotate 90° Counter-CW
-                  </button>
-                </div>
-              )}
-
-              {/* Artist Inspection & Checks */}
-              {isMediaNode && (
-                <div className="rv-context-menu-section rounded-none">
-                  <div className="rv-context-menu-sublabel">
-                    <Sliders size={12} /> Artist Checks
-                  </div>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${targetNode.flipH ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onFlipHorizontal?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <FlipHorizontal size={14} /> Flip Horizontal (H)
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${targetNode.flipV ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onFlipVertical?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <FlipVertical size={14} /> Flip Vertical (V)
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${targetNode.grayscale ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onToggleGrayscale?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <Contrast size={14} /> Toggle Grayscale (Alt+G)
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${(targetNode.contrast || 100) > 120 ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onToggleHighContrast?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <SunMedium size={14} /> High Contrast Check (Alt+C)
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`rv-context-menu-item rounded-none ${targetNode.invert ? "rv-context-item-active" : ""}`}
-                    onClick={() => {
-                      onToggleInvert?.(targetNode.id);
-                      onClose();
-                    }}
-                  >
-                    <Eclipse size={14} /> Invert Colors (Alt+I)
-                  </button>
-
-                  {hasAdjustments && (
-                    <button
-                      type="button"
-                      className="rv-context-menu-item rounded-none"
-                      onClick={() => {
-                        onResetAdjustments?.(targetNode.id);
-                        onClose();
-                      }}
-                    >
-                      <RotateCcw size={14} /> Reset Adjustments
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {targetNode.type === "text" && (
-                <div className="rv-context-menu-section rounded-none">
-                  <div className="rv-context-menu-sublabel">
-                    <Palette size={12} /> Color Style
-                  </div>
-                  <div className="rv-context-color-grid">
-                    {COLOR_OPTIONS.map((c) => (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        className="rv-context-color-dot rounded-none"
-                        style={{ backgroundColor: c.hex }}
-                        title={c.name}
-                        onClick={() => {
-                          onChangeColor(targetNode.id, c.hex);
-                          onClose();
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                className="rv-context-menu-item rounded-none"
-                onClick={() => {
-                  onBringToFront(targetNode.id);
-                  onClose();
-                }}
-              >
-                <ArrowUp size={14} /> Bring to Front
-              </button>
-
-              <button
-                type="button"
-                className="rv-context-menu-item rounded-none"
-                onClick={() => {
-                  onSendToBack(targetNode.id);
-                  onClose();
-                }}
-              >
-                <ArrowDown size={14} /> Send to Back
-              </button>
-
-              <button
-                type="button"
-                className="rv-context-menu-item rounded-none"
-                onClick={() => {
-                  onToggleLockNode(targetNode.id);
-                  onClose();
-                }}
-              >
-                {targetNode.locked ? <Unlock size={14} /> : <Lock size={14} />}
-                {targetNode.locked ? "Unlock Position" : "Lock Position"}
-              </button>
-
-              {onGroupSelection && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onGroupSelection();
-                    onClose();
-                  }}
-                >
-                  <Sparkles size={14} /> Group Items (G)
-                </button>
-              )}
-
-              {onUngroupSelection && targetNode.groupId && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onUngroupSelection();
-                    onClose();
-                  }}
-                >
-                  <RotateCcw size={14} /> Ungroup Items (Shift+G)
-                </button>
-              )}
-
-              <div className="rv-context-menu-divider" />
-
-              <button
-                type="button"
-                className="rv-context-menu-item rv-context-menu-danger rounded-none"
-                onClick={() => {
-                  onDeleteNode(targetNode.id);
-                  onClose();
-                }}
-              >
-                <Trash2 size={14} />{" "}
-                {selectedCount > 1 ? `Delete ${selectedCount} Items (Del)` : "Delete Item (Del)"}
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="rv-context-menu-header">Canvas Tools</div>
-
-              <button
-                type="button"
-                className="rv-context-menu-item rounded-none"
-                onClick={() => {
-                  onAddTextNode(position.canvasX, position.canvasY);
-                  onClose();
-                }}
-              >
-                <FileText size={14} /> Add Sticky Text Note
-              </button>
-
-              {onAutoPack && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onAutoPack();
-                    onClose();
-                  }}
-                >
-                  <LayoutGrid size={14} className="text-[var(--accent)]" /> Auto-Pack All Items (Ctrl+P)
-                </button>
-              )}
-
-              {onToggleEyedropper && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rounded-none"
-                  onClick={() => {
-                    onToggleEyedropper();
-                    onClose();
-                  }}
-                >
-                  <Pipette size={14} className="text-[var(--accent)]" /> Color Eyedropper (I)
-                </button>
-              )}
-
-              <button
-                type="button"
-                className="rv-context-menu-item rounded-none"
-                onClick={() => {
-                  onResetView();
-                  onClose();
-                }}
-              >
-                <RotateCcw size={14} /> Reset View (100% Zoom)
-              </button>
-
-              <div className="rv-context-menu-divider" />
-
-              <button
-                type="button"
-                className="rv-context-menu-item rv-context-menu-danger rounded-none"
-                onClick={() => {
-                  onClearBoard();
-                  onClose();
-                }}
-              >
-                <Trash2 size={14} /> Clear Canvas
-              </button>
-
-              {onDeleteBoard && (
-                <button
-                  type="button"
-                  className="rv-context-menu-item rv-context-menu-danger rounded-none"
-                  onClick={() => {
-                    onDeleteBoard();
-                    onClose();
-                  }}
-                >
-                  <Trash2 size={14} /> Delete Moodboard
-                </button>
-              )}
+              <MenuSeparator />
+              <MenuItem
+                icon={<RotateCcw size={13} />}
+                label="Reset All Adjustments"
+                onSelect={act(() => onResetAdjustments(id))}
+              />
             </>
           )}
-        </motion.div>
+        </Submenu>
       )}
-    </AnimatePresence>,
-    document.body
+
+      {targetNode.type === "text" && (
+        <>
+          <MenuSeparator />
+          <MenuLabel>Note Color</MenuLabel>
+          <div className="rv-cmenu-swatches" role="group" aria-label="Note color">
+            {COLOR_OPTIONS.map((c) => (
+              <button
+                key={c.hex}
+                type="button"
+                role="menuitemradio"
+                aria-checked={targetNode.color === c.hex}
+                tabIndex={-1}
+                className={`rv-cmenu-swatch ${targetNode.color === c.hex ? "rv-cmenu-swatch-active" : ""}`}
+                title={c.name}
+                aria-label={c.name}
+                onMouseEnter={closeSub}
+                onClick={act(() => onChangeColor(id, c.hex))}
+              >
+                <span style={{ backgroundColor: c.hex }} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <MenuSeparator />
+      <MenuItem
+        icon={targetNode.locked ? <Unlock size={13} /> : <Lock size={13} />}
+        label={targetNode.locked ? "Unlock Position" : "Lock Position"}
+        shortcut={sc("toggleLock")}
+        onMouseEnter={closeSub}
+        onSelect={act(() => onToggleLockNode(id))}
+      />
+      {onGroupSelection && multi && (
+        <MenuItem
+          icon={<Shapes size={13} />}
+          label="Group"
+          shortcut={sc("group")}
+          onMouseEnter={closeSub}
+          onSelect={act(onGroupSelection)}
+        />
+      )}
+      {onUngroupSelection && targetNode.groupId && (
+        <MenuItem
+          icon={<Shapes size={13} />}
+          label="Ungroup"
+          shortcut={sc("ungroup")}
+          onMouseEnter={closeSub}
+          onSelect={act(onUngroupSelection)}
+        />
+      )}
+      <MenuSeparator />
+      <MenuItem
+        icon={<Trash2 size={13} />}
+        label={multi ? `Delete ${selectedCount} Items` : "Delete"}
+        shortcut={sc("delete")}
+        danger
+        onMouseEnter={closeSub}
+        onSelect={act(() => onDeleteNode(id))}
+      />
+    </>
+  );
+}
+
+// ── Empty-canvas menu ──────────────────────────────────────────────────────
+
+function CanvasMenuItems({
+  position,
+  act,
+  closeSub,
+  onAddTextNode,
+  onAutoPack,
+  onToggleEyedropper,
+  onResetView,
+  onClearBoard,
+}: CanvasContextMenuProps & {
+  position: ContextMenuPosition;
+  act: (fn: () => void) => () => void;
+  closeSub: () => void;
+}) {
+  return (
+    <>
+      <MenuLabel>Canvas</MenuLabel>
+      <MenuItem
+        icon={<FileText size={13} />}
+        label="Add Text Note Here"
+        shortcut={shortcutLabel("addNote") || undefined}
+        onMouseEnter={closeSub}
+        onSelect={act(() => onAddTextNode(position.canvasX, position.canvasY))}
+      />
+      {onAutoPack && (
+        <MenuItem
+          icon={<LayoutGrid size={13} />}
+          label="Auto-Pack All Items"
+          shortcut={shortcutLabel("autoPack") || undefined}
+          onSelect={act(onAutoPack)}
+        />
+      )}
+      {onToggleEyedropper && (
+        <MenuItem
+          icon={<Pipette size={13} />}
+          label="Color Eyedropper"
+          shortcut={shortcutLabel("toggleEyedropper") || undefined}
+          onSelect={act(onToggleEyedropper)}
+        />
+      )}
+      <MenuItem
+        icon={<span className="rv-cmenu-glyph font-mono">1:1</span>}
+        label="Zoom to 100%"
+        shortcut={shortcutLabel("zoomReset") || undefined}
+        onSelect={act(onResetView)}
+      />
+      <MenuSeparator />
+      <MenuItem icon={<Eraser size={13} />} label="Clear Canvas…" danger onSelect={act(onClearBoard)} />
+    </>
+  );
+}
+
+// ── Submenu ────────────────────────────────────────────────────────────────
+
+function Submenu({
+  id,
+  icon,
+  label,
+  openSub,
+  setOpenSub,
+  children,
+}: {
+  id: SubmenuId;
+  icon: ReactNode;
+  label: string;
+  openSub: SubmenuId | null;
+  setOpenSub: (id: SubmenuId | null) => void;
+  children: ReactNode;
+}) {
+  const open = openSub === id;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const focusOnOpenRef = useRef(false);
+  const [flip, setFlip] = useState<{ x: boolean; dy: number }>({ x: false, dy: 0 });
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setFlip({ x: false, dy: 0 });
+      return;
+    }
+    const panel = panelRef.current;
+    const trigger = triggerRef.current;
+    if (!panel || !trigger) return;
+    const t = trigger.getBoundingClientRect();
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const flipX = t.right + w + VIEWPORT_MARGIN > window.innerWidth;
+    const overflowY = t.top + h + VIEWPORT_MARGIN - window.innerHeight;
+    setFlip({ x: flipX, dy: overflowY > 0 ? -overflowY : 0 });
+    if (focusOnOpenRef.current) {
+      focusOnOpenRef.current = false;
+      focusFirstItem(panel);
+    }
+  }, [open]);
+
+  const openWithFocus = () => {
+    focusOnOpenRef.current = true;
+    if (open) focusFirstItem(panelRef.current);
+    else setOpenSub(id);
+  };
+
+  return (
+    <div className="rv-cmenu-sub-anchor">
+      <MenuItem
+        ref={triggerRef}
+        icon={icon}
+        label={label}
+        hasSubmenu
+        submenuOpen={open}
+        onMouseEnter={() => setOpenSub(id)}
+        onSelect={openWithFocus}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            openWithFocus();
+          }
+        }}
+      />
+      {open && (
+        <div
+          ref={panelRef}
+          role="menu"
+          aria-label={label}
+          className={`rv-cmenu rv-cmenu-submenu ${flip.x ? "rv-cmenu-submenu-flip" : ""}`}
+          style={{ transform: flip.dy ? `translateY(${flip.dy}px)` : undefined }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpenSub(null);
+              triggerRef.current?.focus();
+              return;
+            }
+            handleMenuNavKey(e, panelRef.current);
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
   );
 }

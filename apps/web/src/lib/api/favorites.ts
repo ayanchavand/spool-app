@@ -6,7 +6,7 @@ import type {
   SetFavoritesRequest,
   SetFavoritesResponse,
 } from "@reference-vault/shared";
-import { ApiError } from "./client";
+import { ApiError, apiUrl } from "./client";
 
 /**
  * Fetches the list of favorites stored on disk in the project's .vault/favorites.json
@@ -15,7 +15,7 @@ export async function fetchProjectFavorites(
   rootPath: string,
   options?: { signal?: AbortSignal }
 ): Promise<GetFavoritesResponse> {
-  const url = `/api/media/favorites?rootPath=${encodeURIComponent(rootPath)}`;
+  const url = apiUrl(`/api/media/favorites?rootPath=${encodeURIComponent(rootPath)}`);
   const response = await fetch(url, {
     method: "GET",
     signal: options?.signal,
@@ -36,7 +36,7 @@ export async function toggleProjectFavorite(
   mediaPath: string,
   favorite?: boolean
 ): Promise<ToggleFavoriteResponse> {
-  const response = await fetch("/api/media/favorites/toggle", {
+  const response = await fetch(apiUrl("/api/media/favorites/toggle"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ rootPath, mediaPath, favorite } as ToggleFavoriteRequest),
@@ -56,7 +56,7 @@ export async function setProjectFavorites(
   rootPath: string,
   favorites: string[]
 ): Promise<SetFavoritesResponse> {
-  const response = await fetch("/api/media/favorites/set", {
+  const response = await fetch(apiUrl("/api/media/favorites/set"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ rootPath, favorites } as SetFavoritesRequest),

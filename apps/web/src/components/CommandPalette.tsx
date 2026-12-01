@@ -32,6 +32,7 @@ import { useToast } from "./ui/ToastProvider";
 import { useTheme, MONO_PROFILES, type MonoProfile } from "../lib/themeContext";
 import { modalOverlayVariants, modalContentVariants, motionPhysics } from "../lib/motionTokens";
 import { formatShortcut } from "../lib/utils";
+import { useContextCommands } from "../lib/contextCommands";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -57,6 +58,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const isDesktop = isTauri();
   const { data: systemConfig } = useSystemConfig();
   const updateConfigMutation = useUpdateSystemConfig();
+  const contextCommands = useContextCommands();
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -83,7 +85,27 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     item.action();
   }, []);
 
-  const items = useMemo<CommandItem[]>(() => [
+  // Commands contributed by the currently mounted view (e.g. canvas), listed first.
+  const contextItems = useMemo<CommandItem[]>(
+    () =>
+      contextCommands
+        .filter((c) => c.enabled !== false)
+        .map((c) => ({
+          id: `ctx-${c.id}`,
+          label: c.label,
+          icon: LayoutGrid,
+          shortcut: c.shortcut,
+          group: c.group,
+          accentVar: "var(--accent-emerald)",
+          action: () => {
+            onClose();
+            c.run();
+          },
+        })),
+    [contextCommands, onClose]
+  );
+
+  const staticItems = useMemo<CommandItem[]>(() => [
     {
       id: "nav-library",
       label: "Go to Videos",
@@ -391,6 +413,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         ]
       : []),
   ], [navigate, onClose, isDesktop, systemConfig?.lastLibraryRoot, updateConfigMutation, showToast, monoMode, setMonoMode, cycleMonoMode, monoProfile, setMonoProfile]);
+
+  const items = useMemo(() => [...contextItems, ...staticItems], [contextItems, staticItems]);
 
   const filtered = useMemo(() => {
     if (!query.trim()) {

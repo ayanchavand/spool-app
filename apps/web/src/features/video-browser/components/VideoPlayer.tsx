@@ -215,20 +215,20 @@ export function VideoPlayer({
     return Math.floor((effectiveDuration || 0) * parsedFps);
   }, [effectiveDuration, parsedFps]);
 
-  // Compact timecode: drops the hours field for videos shorter than an hour.
+  // Clock time (MM:SS, or H:MM:SS for videos an hour or longer), computed from
+  // real seconds. Frame-level position lives in the frame-count mode; a trailing
+  // frames field here read as HH:MM:SS and drifted on fractional frame rates.
   const formatCompactTimecode = useCallback(
     (sec: number) => {
-      const fpsInt = Math.max(1, Math.round(parsedFps));
-      const totalFrames = Math.floor(Math.max(0, sec) * parsedFps + 1e-3);
-      const hrs = Math.floor(totalFrames / (3600 * fpsInt));
-      const mins = Math.floor((totalFrames % (3600 * fpsInt)) / (60 * fpsInt));
-      const secs = Math.floor((totalFrames % (60 * fpsInt)) / fpsInt);
-      const frames = totalFrames % fpsInt;
+      const total = Math.floor(Math.max(0, Number.isFinite(sec) ? sec : 0) + 1e-3);
+      const hrs = Math.floor(total / 3600);
+      const mins = Math.floor((total % 3600) / 60);
+      const secs = total % 60;
       const pad = (n: number) => n.toString().padStart(2, '0');
-      const base = `${pad(mins)}:${pad(secs)}:${pad(frames)}`;
-      return duration >= 3600 ? `${pad(hrs)}:${base}` : base;
+      const base = `${pad(mins)}:${pad(secs)}`;
+      return effectiveDuration >= 3600 || hrs > 0 ? `${hrs}:${base}` : base;
     },
-    [parsedFps, duration]
+    [effectiveDuration]
   );
 
   function toggleTimeDisplay() {

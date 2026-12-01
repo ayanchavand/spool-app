@@ -15,6 +15,9 @@ import {
   deleteMedia,
   getFolderMeta,
   updateFolderMeta,
+  fetchProjectFavorites,
+  toggleProjectFavorite,
+  setProjectFavorites,
   ApiError,
   apiUrl,
 } from "../../lib/api";
@@ -181,29 +184,63 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [paletteModalItem, setPaletteModalItem] = useState<FeedMediaItem | null>(null);
-  const [favorites, setFavorites] = useState<Set<string>>(() => {
-    try {
-      const saved = localStorage.getItem("rv_clip_feed_favorites");
-      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
-    } catch {
-      return new Set<string>();
-    }
-  });
+  // Favorites live on the server (.vault/favorites.json), shared with the Media Wall.
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set<string>());
 
-  const handleToggleFavorite = useCallback((id: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+  useEffect(() => {
+    if (!rootPath) return;
+    const controller = new AbortController();
+    (async () => {
       try {
-        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
-      } catch {}
-      return next;
-    });
-  }, []);
+        const res = await fetchProjectFavorites(rootPath, { signal: controller.signal });
+        let list = res.favorites || [];
+        // One-time migration of the legacy localStorage favorites.
+        try {
+          const legacyRaw = localStorage.getItem("rv_clip_feed_favorites");
+          if (legacyRaw) {
+            const parsed = JSON.parse(legacyRaw) as string[];
+            if (list.length === 0 && Array.isArray(parsed) && parsed.length > 0) {
+              const legacyPaths = parsed.map((p) => p.replace(/^media-|^clip-/, "")).filter(Boolean);
+              if (legacyPaths.length > 0) {
+                await setProjectFavorites(rootPath, legacyPaths);
+                list = legacyPaths;
+              }
+            }
+            localStorage.removeItem("rv_clip_feed_favorites");
+          }
+        } catch {}
+        if (!controller.signal.aborted) setFavorites(new Set(list));
+      } catch {
+        // Offline/aborted: keep the empty set; toggles still try the server.
+      }
+    })();
+    return () => controller.abort();
+  }, [rootPath]);
+
+  const handleToggleFavorite = useCallback(
+    (id: string) => {
+      if (!rootPath || !id) return;
+      let isNowFav = false;
+      setFavorites((prev) => {
+        const next = new Set(prev);
+        isNowFav = !next.has(id);
+        if (isNowFav) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+      toggleProjectFavorite(rootPath, id, isNowFav).catch(() => {
+        // Revert the optimistic update when the server rejects it.
+        setFavorites((prev) => {
+          const reverted = new Set(prev);
+          if (isNowFav) reverted.delete(id);
+          else reverted.add(id);
+          return reverted;
+        });
+        showToast({ type: "error", title: "Favorite not saved", message: "Could not update favorites on the server." });
+      });
+    },
+    [rootPath, showToast]
+  );
 
   // ─── Load Data ─────────────────────────────────────────────────────────────
   const loadData = useCallback(async (force = false) => {

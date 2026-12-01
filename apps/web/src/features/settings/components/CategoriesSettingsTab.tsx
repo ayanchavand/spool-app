@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { Button, Input, Badge, Dialog, useToast } from "../../../components/ui";
 import { ApiError, putLibraryConfig, rebuildSidecars, scanMedia } from "../../../lib/api";
+import { useLibraryConfig } from "../../../lib/queries";
 import { PRESET_GROUP_PACKS, PRESET_SCHEMAS } from "../constants";
 import { FieldCategoryRow } from "./FieldCategoryRow";
 import type { LibraryConfig, LibraryConfigField, AttributeGroup } from "@reference-vault/shared";
@@ -69,6 +70,11 @@ export function CategoriesSettingsTab({
   onUpdateLibraryConfig,
 }: CategoriesSettingsTabProps) {
   const { showToast } = useToast();
+
+  // Saving replaces the whole stored config, so never allow it until the real
+  // config has loaded; otherwise a failed load would overwrite it with one entry.
+  const configQuery = useLibraryConfig(videoLibraryPath || null);
+  const configReady = !videoLibraryPath || configQuery.isSuccess;
 
   // Field Edit State
   const [editingField, setEditingField] = useState<LibraryConfigField | null>(null);
@@ -144,7 +150,7 @@ export function CategoriesSettingsTab({
 
   const handleSaveField = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (!editingField) return;
+    if (!editingField || !configReady) return;
     const name = editingField.name.trim();
     if (!name) {
       setFieldError("Field category name is required.");
@@ -208,6 +214,7 @@ export function CategoriesSettingsTab({
   };
 
   const handleDeleteField = async (fieldName: string): Promise<void> => {
+    if (!configReady) return;
     if (
       !window.confirm(
         `Are you sure you want to delete the category "${fieldName}"? This will hide it from the tag and detail editors, but values already stored in files will remain intact.`
@@ -267,7 +274,7 @@ export function CategoriesSettingsTab({
   };
 
   const handleToggleGroupEnabled = async (group: AttributeGroup) => {
-    if (!videoLibraryPath) return;
+    if (!videoLibraryPath || !configReady) return;
     const currentEnabled = group.enabled !== false;
     const nextEnabled = !currentEnabled;
 
@@ -298,6 +305,7 @@ export function CategoriesSettingsTab({
   };
 
   const handleDeleteGroup = async (group: AttributeGroup) => {
+    if (!configReady) return;
     if (
       !window.confirm(
         `Are you sure you want to delete the Attribute Group "${group.name}"? Categories in this group will become ungrouped.`
@@ -336,7 +344,7 @@ export function CategoriesSettingsTab({
 
   const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingGroup || !videoLibraryPath) return;
+    if (!editingGroup || !videoLibraryPath || !configReady) return;
 
     const name = editingGroup.name.trim();
     if (!name) {
@@ -385,7 +393,7 @@ export function CategoriesSettingsTab({
 
   // ── Preset Pack Quick Seeder ───────────────────────────────────────────────
   const handleAddPresetPack = async (pack: PresetGroupPack): Promise<void> => {
-    if (!videoLibraryPath) return;
+    if (!videoLibraryPath || !configReady) return;
     setIsSeedingPresets(true);
 
     try {
@@ -496,6 +504,23 @@ export function CategoriesSettingsTab({
 
   return (
     <div className="space-y-4">
+      {videoLibraryPath && configQuery.isError && (
+        <div className="flex items-center justify-between gap-2 rounded-none bg-red-500/10 p-2.5 text-xs font-mono text-red-300 border border-red-500/30">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+            Could not load this library&apos;s categories. Editing is disabled so nothing gets overwritten.
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void configQuery.refetch()}
+            className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       {videoLibraryPath && !editingField && (
         <div className="flex items-center justify-between gap-2 border border-[var(--border-default)] bg-[var(--surface-1)] p-3">
           <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -506,6 +531,7 @@ export function CategoriesSettingsTab({
               variant="secondary"
               size="sm"
               onClick={handleOpenNewGroup}
+              disabled={!configReady}
               className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5 mr-1 text-emerald-400" />
@@ -516,6 +542,7 @@ export function CategoriesSettingsTab({
               variant="primary"
               size="sm"
               onClick={() => handleStartAdd()}
+              disabled={!configReady}
               className="rounded-none h-7 px-2.5 text-xs font-mono cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5 mr-1" />
@@ -579,7 +606,7 @@ export function CategoriesSettingsTab({
                           size="sm"
                           variant={isInstalled ? "ghost" : "secondary"}
                           onClick={() => handleAddPresetPack(pack)}
-                          disabled={isSeedingPresets}
+                          disabled={isSeedingPresets || !configReady}
                           className={`text-[10px] font-mono py-0.5 h-6 rounded-none cursor-pointer ${isInstalled ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]" : "text-[var(--accent)] border-[var(--accent-border)]"}`}
                         >
                           {isInstalled ? "Re-sync" : "+ Install"}

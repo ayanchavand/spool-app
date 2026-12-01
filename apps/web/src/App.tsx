@@ -646,6 +646,14 @@ function AppContent() {
                     libraryRoot={activeRootPath}
                     videos={scanResult?.videos || []}
                     boardIdParam={activeRoute.boardId}
+                    onToast={(msg, type) => {
+                      showToast({
+                        title: type === "error" ? "Error" : "Canvas",
+                        message: msg,
+                        type: type || "info",
+                        duration: type === "error" ? 5000 : 2500,
+                      });
+                    }}
                   />
                 </div>
               )}

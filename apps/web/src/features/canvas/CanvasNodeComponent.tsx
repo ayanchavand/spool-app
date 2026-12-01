@@ -11,17 +11,40 @@ export interface CanvasNodeComponentProps {
   zoom: number;
   isSelected: boolean;
   isCropping?: boolean;
-  onToggleCrop?: (cropping: boolean) => void;
-  onSelect: (e: React.MouseEvent) => void;
+  onToggleCrop?: (cropping: boolean, nodeId: string) => void;
+  /** Receives the node id so the parent can pass one stable callback for every node. */
+  onSelect: (e: React.MouseEvent, nodeId: string) => void;
   onUpdate: (updatedNode: CanvasNode) => void;
   onDelete: (nodeId: string) => void;
   onContextMenu: (e: React.MouseEvent, node: CanvasNode) => void;
   onDragDelta?: (deltaX: number, deltaY: number, e?: React.PointerEvent) => void;
   onDragEnd?: () => void;
-  onDoubleClickNode?: (e: React.MouseEvent) => void;
+  onDoubleClickNode?: (e: React.MouseEvent, nodeId: string) => void;
+  /** Show per-node resize/rotate handles (false while part of a multi-selection). */
+  showTransformHandles?: boolean;
+  /**
+   * Far outside the viewport: render an empty placeholder (media unloaded). The
+   * component stays mounted so no exit/enter animation plays while panning.
+   */
+  culled?: boolean;
 }
 
 type CropHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw" | "pan" | null;
+type ResizeHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw";
+
+const RESIZE_HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const RESIZE_CURSORS: Record<ResizeHandle, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+};
+const MIN_NODE_W = 40;
+const MIN_NODE_H = 30;
 
 export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   node,
@@ -37,6 +60,8 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   onDragDelta,
   onDragEnd,
   onDoubleClickNode,
+  showTransformHandles = true,
+  culled = false,
 }: CanvasNodeComponentProps) {
   const prefersReducedMotion = useReducedMotion();
   const nodeVariants: { initial: any; animate: any; exit: any } = {
@@ -75,7 +100,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   const setIsCropping = (val: boolean | ((prev: boolean) => boolean)) => {
     const nextVal = typeof val === "function" ? val(isCropping) : val;
     setIsCroppingLocal(nextVal);
-    onToggleCrop?.(nextVal);
+    onToggleCrop?.(nextVal, node.id);
   };
 
   // Crop Trimming State
@@ -109,11 +134,22 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     initialX: 0,
     initialY: 0,
   });
-  const resizeStartRef = useRef<{ mouseX: number; mouseY: number; initialWidth: number; initialHeight: number }>({
+  const resizeStartRef = useRef<{
+    mouseX: number;
+    mouseY: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    handle: ResizeHandle;
+  }>({
     mouseX: 0,
     mouseY: 0,
-    initialWidth: 0,
-    initialHeight: 0,
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    handle: "se",
   });
   const [localPos, setLocalPos] = useState({
     x: node.x,
@@ -166,7 +202,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     if (node.locked || isEditingText || isCropping) return;
 
     e.stopPropagation();
-    onSelect(e);
+    onSelect(e, node.id);
 
     setIsDragging(true);
     dragStartRef.current = {
@@ -196,19 +232,66 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       }
     } else if (isResizing) {
       e.stopPropagation();
-      const deltaX = (e.clientX - resizeStartRef.current.mouseX) / zoom;
-      const initialW = resizeStartRef.current.initialWidth;
-      const initialH = resizeStartRef.current.initialHeight;
-      const newWidth = Math.max(40, Math.round(initialW + deltaX));
-      const scaleFactor = newWidth / initialW;
-      const newHeight = Math.max(30, Math.round(initialH * scaleFactor));
-
-      setLocalPos((prev) => ({
-        ...prev,
-        width: newWidth,
-        height: newHeight,
-      }));
+      setLocalPos(computeResize(e));
     }
+  };
+
+  /**
+   * Resize from any of the 8 handles in the node's own (rotated) frame, keeping the
+   * opposite edge/corner fixed in world space. Media keeps its aspect ratio by
+   * default and notes resize freely; holding Shift inverts that.
+   */
+  const computeResize = (e: React.PointerEvent) => {
+    const s = resizeStartRef.current;
+    const dxw = (e.clientX - s.mouseX) / zoom;
+    const dyw = (e.clientY - s.mouseY) / zoom;
+    const theta = ((node.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+    // World delta → node-local delta
+    const ldx = dxw * cos + dyw * sin;
+    const ldy = -dxw * sin + dyw * cos;
+
+    const hx = s.handle.includes("e") ? 1 : s.handle.includes("w") ? -1 : 0;
+    const hy = s.handle.includes("s") ? 1 : s.handle.includes("n") ? -1 : 0;
+
+    let w = s.w + hx * ldx;
+    let h = s.h + hy * ldy;
+
+    const lockByDefault = node.type !== "text";
+    const lockAspect = e.shiftKey ? !lockByDefault : lockByDefault;
+    if (lockAspect && s.w > 0 && s.h > 0) {
+      const ratio = s.w / s.h;
+      if (hx !== 0 && hy !== 0) {
+        const scale = Math.max(w / s.w, h / s.h);
+        w = s.w * scale;
+        h = s.h * scale;
+      } else if (hx !== 0) {
+        h = w / ratio;
+      } else {
+        w = h * ratio;
+      }
+      const k = Math.max(1, MIN_NODE_W / w, MIN_NODE_H / h);
+      w *= k;
+      h *= k;
+    } else {
+      w = Math.max(MIN_NODE_W, w);
+      h = Math.max(MIN_NODE_H, h);
+    }
+
+    // Keep the anchor (opposite side; centre on the free axis) fixed in world space.
+    const rot = (vx: number, vy: number) => ({ x: vx * cos - vy * sin, y: vx * sin + vy * cos });
+    const a0 = rot((-hx * s.w) / 2, (-hy * s.h) / 2);
+    const a1 = rot((-hx * w) / 2, (-hy * h) / 2);
+    const cx = s.x + s.w / 2 + a0.x - a1.x;
+    const cy = s.y + s.h / 2 + a0.y - a1.y;
+
+    return {
+      x: Math.round(cx - w / 2),
+      y: Math.round(cy - h / 2),
+      width: Math.round(w),
+      height: Math.round(h),
+    };
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -225,19 +308,26 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
         onDragEnd();
       }
       if (wasResizing || !onDragEnd) {
+        const next = localPosRef.current;
+        const s = resizeStartRef.current;
+        // Keep the uncropped source size in step with the new frame so crops stay valid.
+        const scaleW = wasResizing && s.w > 0 ? next.width / s.w : 1;
+        const scaleH = wasResizing && s.h > 0 ? next.height / s.h : 1;
         onUpdate({
           ...node,
-          x: localPosRef.current.x,
-          y: localPosRef.current.y,
-          width: localPosRef.current.width,
-          height: localPosRef.current.height,
+          x: next.x,
+          y: next.y,
+          width: next.width,
+          height: next.height,
+          ...(wasResizing && node.origWidth ? { origWidth: Math.round(node.origWidth * scaleW) } : {}),
+          ...(wasResizing && node.origHeight ? { origHeight: Math.round(node.origHeight * scaleH) } : {}),
         });
       }
     }
   };
 
   // Handle Resize Drag (Scales Node & Content)
-  const handleResizePointerDown = (e: React.PointerEvent) => {
+  const handleResizePointerDown = (e: React.PointerEvent, handle: ResizeHandle) => {
     if (e.button !== 0 || node.locked || isCropping) return;
 
     e.stopPropagation();
@@ -245,8 +335,11 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     resizeStartRef.current = {
       mouseX: e.clientX,
       mouseY: e.clientY,
-      initialWidth: localPos.width,
-      initialHeight: localPos.height,
+      x: localPos.x,
+      y: localPos.y,
+      w: localPos.width,
+      h: localPos.height,
+      handle,
     };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -536,6 +629,13 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   const currentRotation = isRotating ? localRotation : node.rotation || 0;
   const uiScale = Math.min(2.5, Math.max(1, 1 / zoom));
 
+  // Once a node has been culled, it re-appears without the spring pop-in.
+  const skipEnterAnimationRef = useRef(false);
+  if (culled) {
+    skipEnterAnimationRef.current = true;
+    return <div className="rv-canvas-node-culled" aria-hidden="true" style={{ display: "none" }} />;
+  }
+
   return (
     <motion.div
       ref={nodeRef}
@@ -552,7 +652,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
         rotate: currentRotation,
       }}
       variants={nodeVariants}
-      initial="initial"
+      initial={skipEnterAnimationRef.current ? false : "initial"}
       animate="animate"
       exit="exit"
       transition={nodeTransition}
@@ -562,11 +662,11 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       onContextMenu={(e) => onContextMenu(e, node)}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        onDoubleClickNode?.(e);
+        onDoubleClickNode?.(e, node.id);
       }}
     >
       {/* Rotation Handle (visible when selected & not locked & not cropping) */}
-      {isSelected && !node.locked && !isCropping && (
+      {isSelected && showTransformHandles && !node.locked && !isCropping && (
         <div
           className="rv-canvas-rotation-handle-group"
           style={{
@@ -656,7 +756,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
                   title="Double click to rename palette"
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    onDoubleClickNode?.(e);
+                    onDoubleClickNode?.(e, node.id);
                     if (!node.locked) setIsEditingText(true);
                   }}
                 >
@@ -764,7 +864,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                onDoubleClickNode?.(e);
+                onDoubleClickNode?.(e, node.id);
                 if (!node.locked) setIsEditingText(true);
               }}
             >
@@ -923,25 +1023,48 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
         </>
       )}
 
-      {/* Resize Handle (visible when selected & not locked & not cropping) */}
-      {isSelected && !node.locked && !isCropping && (
-        <div
-          className="rv-canvas-resize-handle"
-          style={{
-            transform: `scale(${uiScale})`,
-            transformOrigin: "bottom right",
-          }}
-          onPointerDown={handleResizePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          title="Drag to resize"
-        />
+      {/* Resize Handles — 8 directions (visible when selected alone, not locked, not cropping) */}
+      {isSelected && showTransformHandles && !node.locked && !isCropping && (
+        <>
+          {RESIZE_HANDLES.map((h) => {
+            const size = 9 * uiScale;
+            const half = size / 2;
+            const left = h.includes("w") ? -half : h.includes("e") ? undefined : `calc(50% - ${half}px)`;
+            const right = h.includes("e") ? -half : undefined;
+            const top = h.includes("n") ? -half : h.includes("s") ? undefined : `calc(50% - ${half}px)`;
+            const bottom = h.includes("s") ? -half : undefined;
+            return (
+              <div
+                key={h}
+                className={`rv-canvas-resize-handle ${h.length === 1 ? "rv-canvas-resize-handle-edge" : ""}`}
+                style={{ left, right, top, bottom, width: size, height: size, cursor: RESIZE_CURSORS[h] }}
+                onPointerDown={(e) => handleResizePointerDown(e, h)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                title={
+                  node.type === "text"
+                    ? "Drag to resize • Shift keeps proportions"
+                    : "Drag to resize • Shift resizes freely"
+                }
+              />
+            );
+          })}
+          {isResizing && (
+            <div
+              className="rv-canvas-resize-readout font-mono"
+              style={{ transform: `translateX(-50%) scale(${uiScale})`, bottom: `${-26 * uiScale}px` }}
+            >
+              {Math.round(localPos.width)} × {Math.round(localPos.height)}
+            </div>
+          )}
+        </>
       )}
     </motion.div>
   );
 }, (prev, next) => {
   return (
     prev.node.id === next.node.id &&
+    prev.node.groupId === next.node.groupId &&
     prev.node.x === next.node.x &&
     prev.node.y === next.node.y &&
     prev.node.width === next.node.width &&
@@ -966,6 +1089,10 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     prev.node.loading === next.node.loading &&
     prev.isSelected === next.isSelected &&
     prev.isCropping === next.isCropping &&
+    prev.showTransformHandles === next.showTransformHandles &&
+    prev.culled === next.culled &&
+    prev.node.origWidth === next.node.origWidth &&
+    prev.node.origHeight === next.node.origHeight &&
     prev.zoom === next.zoom &&
     prev.libraryRoot === next.libraryRoot &&
     prev.onSelect === next.onSelect &&

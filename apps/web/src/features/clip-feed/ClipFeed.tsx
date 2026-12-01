@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { deleteMedia, deleteClip, deleteVideo, updateMediaTags, ApiError } from "../../lib/api";
+import { deleteMedia, deleteClip, updateMediaTags, ApiError } from "../../lib/api";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { TagInput, getTagColorClass } from "../../components/ui/TagInput";
 import { Dialog } from "../../components/ui/Dialog";
@@ -201,9 +201,9 @@ export function ClipFeed({ rootPath }: ClipFeedProps) {
               clipMediaPath: item.mediaPath,
             });
           }
-        } else if (item.mediaType === "video") {
-          await deleteVideo({ rootPath, videoRelativePath: item.mediaPath });
         } else {
+          // Images, GIFs and loose media-tree videos are plain media files; the
+          // video-folder endpoint is only for library video folders (main.mp4).
           await deleteMedia({ rootPath, mediaRelativePath: item.mediaPath });
         }
       } catch (err) {

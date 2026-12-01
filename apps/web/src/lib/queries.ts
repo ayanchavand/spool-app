@@ -89,14 +89,13 @@ export function useVideoDetail(rootPath: string | null, videoPath: string | null
 export function useLibraryConfig(rootPath: string | null) {
   return useQuery({
     queryKey: queryKeys.config(rootPath),
+    // A failed load must surface as an error (not an empty config), so callers
+    // can refuse to save a config built on top of a config that never loaded.
     queryFn: async () => {
-      try {
-        const res = await getLibraryConfig({ rootPath: rootPath! });
-        return res.config;
-      } catch {
-        return { fields: [] };
-      }
+      const res = await getLibraryConfig({ rootPath: rootPath! });
+      return res.config;
     },
+    retry: 1,
     enabled: !!rootPath,
   });
 }

@@ -1,33 +1,52 @@
 # Architecture
 
-## Non-negotiable rule
+## Core rule
 
-The selected reference-library directory is the sole source of truth for media and metadata. Reference Vault must not introduce a SQL database, NoSQL database, sidecar application index, or metadata cache that can become authoritative.
+The user's library folder is the source of truth. Videos, clips, media, boards, and their tags, ratings and notes live as plain files and JSON sidecars. Nothing is uploaded anywhere.
 
-Each video owns its `metadata.json`, thumbnail, and clip files. Each clip owns the corresponding JSON metadata file alongside its media. Reads use those files directly; edits are written atomically back to the relevant JSON file.
+A SQLite cache (`<library>/.vault/cache.db`, WAL mode, pure-Go `modernc.org/sqlite`) exists as a **derived index** for fast listing and search. It is never authoritative: it is filled by scanning the filesystem (`services/scanner.go`) and can be deleted and rebuilt at any time. Writes always go to the files first (atomically, via temp file + rename), then the cache is refreshed.
 
 ## Repository boundaries
 
 | Area | Responsibility | Must not do |
 | --- | --- | --- |
-| `apps/web` | React UI, browser preference, API client, media presentation | Read or write the local library directly |
-| `apps/server` | Fastify API, filesystem validation, scanning, watching, indexing, JSON writes | Maintain an authoritative copy of library metadata |
-| `packages/shared` | TypeScript types and validation schemas shared by the API contract | Perform filesystem or browser work |
-| `docs/api` | Versioned endpoint contracts agreed before UI implementation | Contain endpoint implementations |
+| `apps/server` | Go (chi) HTTP API: path validation, scanning, ffmpeg/ffprobe, JSON writes, SQLite cache | Keep library metadata that is not also on disk |
+| `apps/web` | React 19 + Vite + TanStack Query SPA | Read or write the library directly |
+| `apps/desktop` | Tauri v2 shell; reuses a server on `127.0.0.1:4320` or spawns the bundled Go sidecar | Contain app logic |
+| `packages/shared` | TypeScript types shared by the web app (source, no build step) | Do filesystem or browser work |
+| `apps/refvault_blender`, `apps/blender-addon` | Blender add-on that talks to `blender_routes.go` | |
+
+Keep shared request/response types in `packages/shared` in sync with `apps/server/pkg/models/types.go`.
+
+## Server layout
+
+`cmd/server/main.go` → `pkg/routes` (thin handlers, shared helpers in `routes.go`) → `pkg/services` (logic), with `pkg/db` (SQLite) and `pkg/models` (types).
+
+- There is no global library. Every request carries a `rootPath`, resolved by `resolveAndValidateLibraryRoot`.
+- Any user-supplied path or name must be checked with `isContained` (symlink-aware) and, for comparisons, `samePath`. Invalid input is rejected with a 400, not sanitized.
+- Files are written with `services.WriteFileAtomic` (or `WriteJSONFile`); uploads go through `saveUploadAtomic`.
+
+## Library layout
+
+```
+<library>/
+  refvault_videos/<name>/{main.mp4, metadata.json, clips.json, clips/}
+  refvault_media/**            media files plus hidden sidecars (.photo.jpg.json)
+  boards/*.json                canvas boards
+  .vault/{favorites.json, thumbs/, cache.db}
+```
 
 ## Library-root selection
 
-The frontend may remember the last selected root path in browser `localStorage` as a convenience only. The server does not persist the root path. Each operation requiring a root receives it through the API and validates it before accessing the filesystem.
+The web app remembers the last selected root in browser `localStorage` as a convenience only. The server does not persist it. If it is missing or invalid, the user selects a library folder again.
 
-This preference is not library metadata and must never be treated as authoritative. If it is missing or invalid, the user selects a library folder again.
+## Runtime modes
 
-## Future search index
-
-Fuse.js indexes are process-memory, derived structures generated from the current filesystem scan. They are discarded and rebuilt as needed; they are not persisted as a database or metadata cache. Chokidar invalidates or refreshes that derived index after filesystem changes.
+Browser dev (Vite on :5173 proxying `/api` to :4320), Docker (`PORT=4310`, binds `0.0.0.0`), and Tauri desktop (sidecar bound to `127.0.0.1`). `apps/web/src/lib/desktop.ts` (`isTauri()`) gates native features, and all API calls go through `apiUrl()` so they also work inside the desktop webview.
 
 ## Development sequence
 
-1. Define an API contract in `docs/api`.
-2. Implement the Fastify endpoint and filesystem behavior.
-3. Add focused frontend support for that contract.
-4. Verify that the original JSON file reflects every metadata edit.
+1. Define or update the endpoint in `pkg/routes` and the types in `pkg/models` and `packages/shared`.
+2. Add a Go test for the behavior (`cd apps/server && go test ./...`).
+3. Add the frontend support via `lib/api/*` and `lib/queries.ts`.
+4. Check that the files on disk reflect every edit.

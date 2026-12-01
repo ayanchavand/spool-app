@@ -126,7 +126,6 @@ Reference Vault isn't trying to own your content — it's just here to help you 
 
 - React
 - TypeScript
-- Fastify
+- Go (chi) with a SQLite cache
 - FFmpeg
-
-Planning to move to Tauri eventually for a proper native desktop app.
+- Tauri (desktop app)

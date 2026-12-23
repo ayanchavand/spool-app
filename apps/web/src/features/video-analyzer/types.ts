@@ -6,9 +6,13 @@ import type {
   VideoAnnotationsData,
   PoseArchetype,
   SavedLoopRegion,
+  MotionTrack,
+  MotionTrackPoint,
 } from "@reference-vault/shared";
 
 export type {
+  MotionTrack,
+  MotionTrackPoint,
   VideoDrawingPoint,
   VideoDrawingStroke,
   VideoDrawingTool,
@@ -62,18 +66,78 @@ export const POSE_ARCHETYPES: Record<PoseArchetype, PoseArchetypeMeta> = {
   },
 };
 
+/** The pose a frame counts as. Sketching or noting a frame makes it a key unless told otherwise. */
+export function poseOf(ann: VideoFrameAnnotation | undefined): PoseArchetype | undefined {
+  if (!ann) return undefined;
+  if (ann.archetype && POSE_ARCHETYPES[ann.archetype]) return ann.archetype;
+  if (ann.unmarked) return undefined;
+  return ann.strokes?.length || ann.note?.trim() ? "key" : undefined;
+}
+
 export type PlaybackCadence = 1 | 2 | 3;
+
+export type LetterboxRatio = "off" | "2.39" | "1.85" | "1.33" | "1" | "0.5625";
 
 export interface CompositionGuidesConfig {
   centerCrosshair: boolean;
   ruleOfThirds: boolean;
   horizonLine: boolean;
   horizonY: number; // 0..1 relative to video height
+  goldenRatio?: boolean;
+  goldenSpiral?: boolean;
+  /** Quarter turns (0-3) applied to the golden spiral. */
+  spiralRotation?: number;
+  diagonals?: boolean;
+  letterbox?: LetterboxRatio;
 }
+
+export const LETTERBOX_OPTIONS: { value: LetterboxRatio; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "2.39", label: "2.39 Scope" },
+  { value: "1.85", label: "1.85 Flat" },
+  { value: "1.33", label: "4:3" },
+  { value: "1", label: "1:1" },
+  { value: "0.5625", label: "9:16" },
+];
+
+/** Non-destructive "look" adjustments applied to the video layer only. */
+export interface ViewFilters {
+  flipH: boolean;
+  flipV: boolean;
+  /** "color" = untouched; others are value studies. */
+  mode: "color" | "gray" | "posterize" | "notan";
+  /** Number of value bands for posterize (2-8). */
+  posterizeLevels: number;
+  /** Notan threshold 0..1 (luminance). */
+  notanThreshold: number;
+  saturation: number; // 0..2, 1 = normal
+  contrast: number; // 0.5..2, 1 = normal
+  brightness: number; // 0.5..1.5, 1 = normal
+  invert: boolean;
+}
+
+export const DEFAULT_VIEW_FILTERS: ViewFilters = {
+  flipH: false,
+  flipV: false,
+  mode: "color",
+  posterizeLevels: 4,
+  notanThreshold: 0.5,
+  saturation: 1,
+  contrast: 1,
+  brightness: 1,
+  invert: false,
+};
+
+export type InspectorTab = "frame" | "loops" | "view";
+
+/** Drawing tools of the analyzer: the shared stroke tools plus the motion "track" tool. */
+export type AnalyzerTool = VideoDrawingTool | "track";
 
 export interface OnionSkinConfig {
   enabled: boolean;
   mode?: "frames" | "keyframes"; // Ghost adjacent frames or adjacent annotated keyframes
+  /** Also ghost the real neighbouring video frames (light table), not just strokes. */
+  ghostVideo?: boolean;
   prevFrames: number; // Number of previous frames/keyframes to ghost (1 to 5)
   nextFrames: number; // Number of next frames/keyframes to ghost (1 to 5)
   prevColor: string; // Default "#f43f5e" (warm rose/red)
@@ -118,10 +182,16 @@ export const ANALYZER_STROKE_SIZES = [
 
 export const COMMON_FPS_PRESETS = [
   { label: "12 fps (Animation 2s)", value: 12 },
-  { label: "23.976 fps", value: 23.976 },
+  { label: "23.976 fps", value: 24000 / 1001 },
   { label: "24 fps (Cinema)", value: 24 },
   { label: "25 fps (PAL)", value: 25 },
-  { label: "29.97 fps", value: 29.97 },
+  { label: "29.97 fps", value: 30000 / 1001 },
   { label: "30 fps (Standard)", value: 30 },
   { label: "60 fps (High Speed)", value: 60 },
 ];
+
+export const ONION_MAX_FRAMES = 5;
+
+export const POSE_ARCHETYPE_ORDER: PoseArchetype[] = ["key", "breakdown", "anticipation", "contact"];
+
+export const TRACK_COLOR_PALETTE = ["#fbbf24", "#f472b6", "#34d399", "#60a5fa", "#f97316", "#a78bfa"];

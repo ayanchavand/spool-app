@@ -1,31 +1,10 @@
 import { useState, useCallback } from "react";
 import { useToast } from "../components/ui/ToastProvider";
-import { ApiError } from "../lib/api/client";
+import type { TrimLoopSendRequest } from "@reference-vault/shared";
+import { sendAnalyzedToBlender } from "../lib/api";
+import { describeAnalysis } from "../lib/blenderAnalysis";
 
-export interface TrimLoopSendRequest {
-  rootPath: string;
-  mediaPath: string;
-  startTime: number;
-  endTime: number;
-  fps?: number;
-  includeAnnotations?: boolean;
-  holdKeyframes?: boolean;
-  overlays?: Record<number, string>;
-}
-
-async function trimLoopAndSendToBlenderApi(req: TrimLoopSendRequest): Promise<{ success: boolean; connectedClients: number; message?: string }> {
-  const response = await fetch("/api/blender/trim-loop-send", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(req),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const error = payload as { message?: string };
-    throw new ApiError(error.message || "Failed to trim and send loop clip to Blender.");
-  }
-  return payload as { success: boolean; connectedClients: number; message?: string };
-}
+export type { TrimLoopSendRequest };
 
 export function useSendLoopToBlender() {
   const { showToast } = useToast();
@@ -34,21 +13,23 @@ export function useSendLoopToBlender() {
   const sendLoopClip = useCallback(
     async (params: TrimLoopSendRequest) => {
       setIsSendingLoop(true);
-      const loopDuration = (params.endTime - params.startTime).toFixed(2);
+      const isLoop = params.endTime !== undefined;
+      const what = isLoop ? "Loop" : "Video";
       try {
-        const res = await trimLoopAndSendToBlenderApi(params);
+        const res = await sendAnalyzedToBlender(params);
+        const details = describeAnalysis(res.item);
         if (res.connectedClients > 0) {
           showToast({
             type: "success",
-            title: "Loop Sent to Blender",
-            message: `Loop clip (${loopDuration}s) delivered to your Blender workspace!`,
+            title: `${what} Sent to Blender`,
+            message: `Delivered to your Blender workspace: ${details}.`,
             duration: 3500,
           });
         } else {
           showToast({
             type: "info",
-            title: "Loop Queued for Blender",
-            message: `Loop clip (${loopDuration}s) queued. Open Blender with the addon to import.`,
+            title: `${what} Queued for Blender`,
+            message: `Open Blender with the add-on to import it: ${details}.`,
             duration: 4500,
           });
         }
@@ -56,8 +37,8 @@ export function useSendLoopToBlender() {
       } catch (err: any) {
         showToast({
           type: "error",
-          title: "Send Loop Failed",
-          message: err?.message || "Failed to trim and send loop clip to Blender.",
+          title: `Send ${what} Failed`,
+          message: err?.message || "Failed to send the video to Blender.",
           duration: 5000,
         });
         throw err;

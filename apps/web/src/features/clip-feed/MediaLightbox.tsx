@@ -27,13 +27,18 @@ import {
   Folder,
   Pencil,
   ScanLine,
+  Pause,
+  Play,
+  Loader2,
 } from "lucide-react";
 import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
 import { splitFolderAndCustomTags } from "./utils";
 import { GestureGridOverlay } from "../gesture-drawing/GestureGridOverlay";
 import type { GridOverlayType } from "../gesture-drawing/types";
-import { fetchBoards, fetchBoard, saveBoard } from "../../lib/api";
+import { convertGifToMp4, fetchBoards, fetchBoard, saveBoard } from "../../lib/api";
+import { PausableGif } from "../../components/media/PausableGif";
+import { useToast } from "../../components/ui/ToastProvider";
 import type { CanvasBoard, CanvasNode } from "@reference-vault/shared";
 import { HudTooltip } from "../../components/ui/HudTooltip";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
@@ -84,10 +89,13 @@ export function MediaLightbox({
 }: MediaLightboxProps) {
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
   const navigate = useVaultNavigate();
+  const { showToast } = useToast();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const activeMediaPath = item.mediaPath;
+  /** Per-item key for sketches. */
+  const drawingKey = item.mediaPath || item.id;
   const activeMediaUrl = item.mediaUrl;
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -123,11 +131,39 @@ export function MediaLightbox({
 
   const isVideoOrClip = item.mediaType === "video" || item.mediaType === "clip";
   const isImage = item.mediaType === "image" || item.mediaType === "gif";
+  const isGif = item.mediaType === "gif";
+
+  // GIF playback: pause freezes the current frame; Analyze converts to MP4 first.
+  const [gifPaused, setGifPaused] = useState(false);
+  const [gifAnalyzeOpen, setGifAnalyzeOpen] = useState(false);
+  const [gifFps, setGifFps] = useState("");
+  const [gifConverting, setGifConverting] = useState(false);
 
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setGifPaused(false);
+    setGifAnalyzeOpen(false);
   }, [item.mediaPath, item.mediaUrl]);
+
+  const analyzeGif = async () => {
+    if (gifConverting) return;
+    const fps = parseFloat(gifFps);
+    setGifConverting(true);
+    try {
+      const res = await convertGifToMp4({
+        rootPath,
+        mediaPath: item.mediaPath,
+        fps: Number.isFinite(fps) && fps > 0 ? fps : undefined,
+      });
+      onClose();
+      navigate({ view: "ANALYZE_VIDEO", mediaPath: res.mediaPath, backView: "CLIP_FEED", framerate: res.fps });
+    } catch (err) {
+      showToast({ type: "error", title: "Could not convert the GIF", message: (err as Error).message });
+    } finally {
+      setGifConverting(false);
+    }
+  };
 
   const { folderBreadcrumbs, customTags } = splitFolderAndCustomTags(item.mediaPath, item.tags);
 
@@ -281,6 +317,9 @@ export function MediaLightbox({
       } else if (isDrawMode && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         setDrawTool("pen");
+      } else if (isGif && (e.key === "k" || e.key === "K" || e.key === " ")) {
+        e.preventDefault();
+        setGifPaused((prev) => !prev);
       } else if (e.key === "ArrowLeft") {
         resetZoom();
         onPrev();
@@ -355,6 +394,7 @@ export function MediaLightbox({
     resetZoom,
     isDrawMode,
     isImage,
+    isGif,
   ]);
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -690,6 +730,16 @@ export function MediaLightbox({
                 playsInline
                 className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-none pointer-events-auto transition-all duration-150"
               />
+            ) : isGif ? (
+              <PausableGif
+                key={activeMediaUrl}
+                src={activeMediaUrl}
+                alt={item.title}
+                draggable={false}
+                paused={gifPaused}
+                className="max-h-[82vh] max-w-[90vw] object-contain shadow-2xl rounded-none select-none block pointer-events-auto"
+                frozenClassName="absolute inset-0 h-full w-full object-contain pointer-events-none"
+              />
             ) : (
               <img
                 key={activeMediaUrl}
@@ -706,13 +756,13 @@ export function MediaLightbox({
               color={drawColor}
               size={drawSize}
               isVisible={isSketchVisible}
-              initialStrokes={drawingsMap.current.get(activeMediaPath) || []}
+              initialStrokes={drawingsMap.current.get(drawingKey) || []}
               onHistoryChange={(undo, redo) => {
                 setCanUndo(undo);
                 setCanRedo(redo);
               }}
               onStrokesUpdate={(strokes) => {
-                drawingsMap.current.set(activeMediaPath, strokes);
+                drawingsMap.current.set(drawingKey, strokes);
               }}
             />
           </div>
@@ -921,6 +971,71 @@ export function MediaLightbox({
               <Pencil className="h-3.5 w-3.5" />
             </button>
           </HudTooltip>
+
+          {/* GIF play/pause (K / Space) */}
+          {isGif && (
+            <HudTooltip label={gifPaused ? "Play GIF (K)" : "Pause GIF (K)"}>
+              <button
+                type="button"
+                onClick={() => setGifPaused((prev) => !prev)}
+                aria-label={gifPaused ? "Play GIF" : "Pause GIF"}
+                aria-pressed={gifPaused}
+                className="flex items-center justify-center h-7 w-7 rounded-none bg-white/5 border border-white/8 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:border-[var(--accent-border)] transition cursor-pointer"
+              >
+                {gifPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              </button>
+            </HudTooltip>
+          )}
+
+          {/* Analyze a GIF: converted to an MP4 at its real timing, then opened in the analyzer */}
+          {isGif && (
+            <div className="relative">
+              <HudTooltip label="Analyze GIF frame by frame">
+                <button
+                  type="button"
+                  onClick={() => setGifAnalyzeOpen((prev) => !prev)}
+                  aria-label="Analyze GIF"
+                  aria-expanded={gifAnalyzeOpen}
+                  className="flex items-center justify-center h-7 w-7 rounded-none bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] transition cursor-pointer shadow-sm"
+                >
+                  <ScanLine className="h-3.5 w-3.5" />
+                </button>
+              </HudTooltip>
+              {gifAnalyzeOpen && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void analyzeGif();
+                  }}
+                  className="absolute right-0 top-full mt-2 z-10 flex items-center gap-2 bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] p-2 backdrop-blur-xl shadow-lg"
+                >
+                  <label className="flex items-center gap-1.5 text-[11px] font-mono text-white/70 whitespace-nowrap">
+                    FPS
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      step="any"
+                      value={gifFps}
+                      onChange={(e) => setGifFps(e.target.value)}
+                      placeholder="Auto"
+                      aria-label="Frames per second (empty uses the GIF's own timing)"
+                      className="w-16 h-6 px-1.5 bg-white/5 border border-white/10 text-white outline-none focus:border-[var(--accent)]"
+                      autoFocus
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={gifConverting}
+                    className="flex items-center gap-1.5 h-6 px-2 bg-[var(--accent)] text-[var(--accent-text)] text-[11px] font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {gifConverting ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanLine className="h-3 w-3" />}
+                    Analyze
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Analyze Video Studio for Videos and Clips */}
           {isVideoOrClip && (

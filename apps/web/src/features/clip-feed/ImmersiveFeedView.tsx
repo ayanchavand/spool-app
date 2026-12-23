@@ -22,6 +22,7 @@ import { getTagColorClass } from "../../components/ui/TagInput";
 import type { FeedMediaItem } from "./types";
 import { splitFolderAndCustomTags } from "./utils";
 import { motionPhysics } from "../../lib/motionTokens";
+import { PausableGif } from "../../components/media/PausableGif";
 
 const railButton =
   "flex h-9 w-9 items-center justify-center rounded-full text-white/85 hover:bg-white/15 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
@@ -57,6 +58,7 @@ export function ImmersiveFeedView({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [showPlaySplash, setShowPlaySplash] = useState(false);
+  const [gifPaused, setGifPaused] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [showControls, setShowControls] = useState(true);
@@ -86,6 +88,7 @@ export function ImmersiveFeedView({
 
   useEffect(() => {
     setShowMore(false);
+    setGifPaused(false);
   }, [activeIndex]);
 
   const total = items.length;
@@ -107,7 +110,14 @@ export function ImmersiveFeedView({
   const handleNext = useCallback(() => paginate(1), [paginate]);
   const handlePrev = useCallback(() => paginate(-1), [paginate]);
 
+  const isGif = currentItem?.mediaType === "gif";
+
   const togglePlayPause = useCallback(() => {
+    // GIFs freeze in place; no splash over the frame.
+    if (isGif) {
+      setGifPaused((prev) => !prev);
+      return;
+    }
     if (!videoRef.current) return;
     if (isPlaying) {
       videoRef.current.pause();
@@ -118,7 +128,7 @@ export function ImmersiveFeedView({
     }
     setShowPlaySplash(true);
     setTimeout(() => setShowPlaySplash(false), 700);
-  }, [isPlaying]);
+  }, [isPlaying, isGif]);
 
   // Keep activeIndex within bounds if items are removed/deleted
   useEffect(() => {
@@ -238,6 +248,15 @@ export function ImmersiveFeedView({
               onLoadedMetadata={(e) => {
                 setVideoDuration(e.currentTarget.duration);
               }}
+              onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
+            />
+          ) : isGif ? (
+            <PausableGif
+              src={currentItem.mediaUrl}
+              alt={currentItem.title}
+              paused={gifPaused}
+              className="w-full h-full object-contain"
+              frozenClassName="absolute inset-0 w-full h-full object-contain"
               onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
             />
           ) : (

@@ -14,7 +14,7 @@ pkgrel=1
 pkgdesc="Self-hosted, filesystem-first reference manager (videos, clips, images, canvas boards)"
 arch=('x86_64')
 url="https://github.com/ayanchavand/ref-vault"
-license=('custom')
+license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'ffmpeg' 'hicolor-icon-theme')
 makedepends=('go' 'rust' 'cargo' 'nodejs' 'npm' 'git')
 options=('!lto' '!debug')
@@ -64,6 +64,7 @@ build() {
 package() {
   cd "$srcdir/ref-vault/apps/desktop/src-tauri"
 
+  install -Dm644 ../../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm755 target/release/SPOOL "$pkgdir/usr/lib/spool/SPOOL"
   install -Dm755 resources/bin/server "$pkgdir/usr/lib/spool/resources/bin/server"
   install -dm755 "$pkgdir/usr/bin"

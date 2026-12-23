@@ -204,4 +204,8 @@ Zip a project and send it, or open the app from another device on your network o
 
 React, TypeScript, Go, SQLite, FFmpeg, and Tauri. The [architecture notes](docs/architecture.md) explain how it fits together.
 
+## License
+
+[MIT](LICENSE). The Blender add-ons in `apps/blender-addon` and `apps/refvault_blender` are GPL-3.0-or-later.
+
 The screenshots use CC0 artwork and film. [See the credits](docs/screenshots/README.md).

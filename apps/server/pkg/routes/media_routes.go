@@ -2,9 +2,11 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +57,50 @@ func registerMediaRoutes(r chi.Router) {
 			})
 		})
 
+		// POST /api/media/gif-mp4
+		r.Post("/gif-mp4", func(w http.ResponseWriter, r *http.Request) {
+			var req models.GifToMP4Request
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.MediaPath) == "" {
+				sendError(w, http.StatusBadRequest, "INVALID_REQUEST", "rootPath and mediaPath are required.", "")
+				return
+			}
+			canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+			if apiErr != nil {
+				sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+				return
+			}
+			gifPath := filepath.Join(canonicalRoot, filepath.FromSlash(req.MediaPath))
+			if !isContained(canonicalRoot, gifPath) {
+				sendError(w, http.StatusBadRequest, "INVALID_PATH", "mediaPath must stay within the library root.", req.MediaPath)
+				return
+			}
+			if !strings.EqualFold(filepath.Ext(gifPath), ".gif") {
+				sendError(w, http.StatusBadRequest, "INVALID_MEDIA_TYPE", "Only GIF files can be converted.", req.MediaPath)
+				return
+			}
+			if fi, err := os.Stat(gifPath); err != nil || !fi.Mode().IsRegular() {
+				sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "GIF not found.", req.MediaPath)
+				return
+			}
+			rel, timing, fps, err := services.GifToMP4(r.Context(), canonicalRoot, gifPath, req.Fps)
+			if err != nil {
+				if errors.Is(err, services.ErrFFmpegUnavailable) {
+					sendError(w, http.StatusServiceUnavailable, "FFMPEG_UNAVAILABLE", err.Error(), "")
+					return
+				}
+				sendError(w, http.StatusInternalServerError, "GIF_CONVERT_FAILED", err.Error(), req.MediaPath)
+				return
+			}
+			sendJSON(w, http.StatusOK, models.GifToMP4Response{
+				MediaPath:  rel,
+				Fps:        fps,
+				NativeFps:  timing.NativeFps,
+				Uniform:    timing.Uniform,
+				FrameCount: timing.FrameCount,
+				DurationS:  timing.DurationS,
+			})
+		})
+
 		// POST /api/media/upload
 		r.Post("/upload", func(w http.ResponseWriter, r *http.Request) {
 			rootPath := r.URL.Query().Get("rootPath")
@@ -78,36 +124,24 @@ func registerMediaRoutes(r chi.Router) {
 				return
 			}
 
-			// Ensure refvault_media folder inside canonicalRoot
-			mBase := filepath.Join(canonicalRoot, "refvault_media")
-			if _, err := os.Stat(mBase); os.IsNotExist(err) {
-				altMBase := filepath.Join(canonicalRoot, "refVault_Media")
-				if info, err := os.Stat(altMBase); err == nil && info.IsDir() {
-					mBase = altMBase
-				} else {
-					_ = os.MkdirAll(mBase, 0755)
-				}
-			}
-
-			customFolder := strings.Trim(filepath.ToSlash(r.URL.Query().Get("folder")), "/")
-			customFolder = strings.TrimPrefix(strings.TrimPrefix(customFolder, "refvault_media/"), "refVault_Media/")
-			var targetDir string
-			if customFolder != "" && customFolder != "." {
-				targetDir = filepath.Join(mBase, customFolder)
-			} else {
-				targetDir = mBase
-			}
-			if !isContained(canonicalRoot, targetDir) {
-				sendError(w, http.StatusBadRequest, "INVALID_FOLDER", "folder must stay within the library root.", customFolder)
+			// Uploads always land in the media folder (or a subfolder of it).
+			mBase := services.GetMediaBaseDir(canonicalRoot)
+			customFolder := r.URL.Query().Get("folder")
+			targetDir, resolveErr := services.ResolveMediaTargetDir(mBase, customFolder)
+			if resolveErr != nil || !isContained(mBase, targetDir) {
+				sendError(w, http.StatusBadRequest, "INVALID_FOLDER", "folder must stay within the library media folder.", customFolder)
 				return
 			}
-			_ = os.MkdirAll(targetDir, 0755)
+			if err := os.MkdirAll(targetDir, 0755); err != nil {
+				sendError(w, http.StatusInternalServerError, "MEDIA_WRITE_FAILED", "Could not create the destination folder: "+err.Error(), customFolder)
+				return
+			}
 
 			r.Body = http.MaxBytesReader(w, r.Body, 1024*1024*1024)
 
 			// Never overwrite an existing file: pick a free name instead.
-			targetFile := getUniqueDestPath(targetDir, fileName, "")
-			if err := saveUploadAtomic(targetFile, r.Body); err != nil {
+			targetFile, err := saveUploadUnique(targetDir, fileName, r.Body)
+			if err != nil {
 				if strings.Contains(err.Error(), "request body too large") {
 					sendError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size (1GB).", fileName)
 					return
@@ -116,9 +150,18 @@ func registerMediaRoutes(r chi.Router) {
 				return
 			}
 
-			_ = services.SyncMediaCache(canonicalRoot)
+			// One new file: add its cache row instead of rescanning the library.
+			if err := services.CacheMediaFile(canonicalRoot, targetFile); err != nil {
+				services.TriggerBackgroundMediaSync(canonicalRoot)
+			}
 
-			sendJSON(w, http.StatusOK, map[string]bool{"success": true})
+			// Return where the file actually landed: the name may have been
+			// changed to avoid overwriting an existing file.
+			relativePath := ""
+			if rel, err := filepath.Rel(canonicalRoot, targetFile); err == nil {
+				relativePath = filepath.ToSlash(rel)
+			}
+			sendJSON(w, http.StatusOK, map[string]interface{}{"success": true, "relativePath": relativePath})
 		})
 
 		// POST /api/media/import-url
@@ -185,17 +228,43 @@ func registerMediaRoutes(r chi.Router) {
 			isVideoFolderMain := strings.ToLower(fileName) == "main.mp4" &&
 				!samePath(parentDir, canonicalRoot) &&
 				parentRel != "" && parentRel != "." && !strings.HasPrefix(parentRel, "..") &&
-				!isMediaTreeRel(parentRel)
+				!isMediaTreeRel(parentRel) && isVideoFolder(canonicalRoot, parentDir)
+
+			// Anything else must be a single file inside the media folder: never
+			// a folder, a board, library config or a file of a video folder.
+			if !isVideoFolderMain {
+				mBase := services.GetMediaBaseDir(canonicalRoot)
+				info, statErr := os.Lstat(targetPath)
+				if samePath(targetPath, mBase) || !isContained(mBase, targetPath) {
+					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "mediaRelativePath must identify a file inside the media folder.", req.MediaRelativePath)
+					return
+				}
+				if statErr != nil {
+					sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "The requested media file was not found.", req.MediaRelativePath)
+					return
+				}
+				if info.IsDir() {
+					sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "mediaRelativePath must identify a file, not a folder.", req.MediaRelativePath)
+					return
+				}
+			}
 
 			if isVideoFolderMain {
-				_ = services.RobustRemoveAll(parentDir)
+				if err := services.RobustRemoveAll(parentDir); err != nil {
+					sendError(w, http.StatusInternalServerError, "MEDIA_DELETE_FAILED", "The video folder could not be fully deleted (a file may be open in another program).", req.MediaRelativePath)
+					return
+				}
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					database.Exec("DELETE FROM clips WHERE video_relative_path = ?", filepath.ToSlash(parentRel))
 					database.Exec("DELETE FROM videos WHERE relative_path = ?", filepath.ToSlash(parentRel))
 				}
 			} else {
-				_ = services.RobustRemove(targetPath)
+				if err := services.RobustRemove(targetPath); err != nil {
+					sendError(w, http.StatusInternalServerError, "MEDIA_DELETE_FAILED", "The file could not be deleted (it may be open in another program).", req.MediaRelativePath)
+					return
+				}
 				_ = services.RemoveSidecar(targetPath)
+				_ = services.RemoveFavoritePaths(canonicalRoot, []string{req.MediaRelativePath}, nil)
 
 				if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 					database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(req.MediaRelativePath))
@@ -239,16 +308,7 @@ func registerMediaRoutes(r chi.Router) {
 				return
 			}
 
-			// Ensure refvault_media folder inside canonicalRoot
-			mBase := filepath.Join(canonicalRoot, "refvault_media")
-			if _, err := os.Stat(mBase); os.IsNotExist(err) {
-				altMBase := filepath.Join(canonicalRoot, "refVault_Media")
-				if info, err := os.Stat(altMBase); err == nil && info.IsDir() {
-					mBase = altMBase
-				} else {
-					_ = os.MkdirAll(mBase, 0755)
-				}
-			}
+			mBase := services.GetMediaBaseDir(canonicalRoot)
 
 			srcPath := filepath.Join(canonicalRoot, req.MediaRelativePath)
 			if !isContained(canonicalRoot, srcPath) {
@@ -261,7 +321,7 @@ func registerMediaRoutes(r chi.Router) {
 			effectiveMediaRel := req.MediaRelativePath
 			if err != nil || srcInfo.IsDir() {
 				// Fallback 1: Try inside mBase
-				relNoPrefix := strings.TrimPrefix(strings.TrimPrefix(req.MediaRelativePath, "refvault_media/"), "refVault_Media/")
+				relNoPrefix := services.StripMediaPrefix(req.MediaRelativePath)
 				fallbackPath := filepath.Join(mBase, relNoPrefix)
 				if fbInfo, fbErr := os.Stat(fallbackPath); fbErr == nil && !fbInfo.IsDir() {
 					srcPath = fallbackPath
@@ -292,6 +352,13 @@ func registerMediaRoutes(r chi.Router) {
 				}
 			}
 
+			// Only files already in the media folder can be categorized. Pulling a
+			// video's main.mp4, a board or library.json in would break them.
+			if samePath(srcPath, mBase) || !isContained(mBase, srcPath) || srcInfo == nil || !srcInfo.Mode().IsRegular() {
+				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Only files inside the media folder can be categorized.", req.MediaRelativePath)
+				return
+			}
+
 			filename := filepath.Base(srcPath)
 			ext := strings.ToLower(filepath.Ext(filename))
 
@@ -300,34 +367,22 @@ func registerMediaRoutes(r chi.Router) {
 				destCategory = strings.TrimSpace(*req.Category)
 			}
 
-			destCategoryNormalized := filepath.ToSlash(destCategory)
-			destCategoryClean := strings.TrimPrefix(strings.TrimPrefix(destCategoryNormalized, "refvault_media/"), "refVault_Media/")
-			destCategoryClean = strings.Trim(destCategoryClean, "/")
-
-			var destDir string
-			if destCategoryClean == "" || destCategoryClean == "." {
-				destDir = mBase
-			} else {
-				destDir = filepath.Join(mBase, destCategoryClean)
-			}
-
-			if !isContained(canonicalRoot, destDir) {
-				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Target category path must stay within the library root.", destCategory)
+			destDir, resolveErr := services.ResolveMediaTargetDir(mBase, destCategory)
+			if resolveErr != nil || !isContained(mBase, destDir) {
+				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Target category path must stay within the library media folder.", destCategory)
 				return
 			}
 
-			_ = os.MkdirAll(destDir, 0755)
-			destPath := getUniqueDestPath(destDir, filename, srcPath)
-
-			if srcPath != destPath {
-				if err := os.Rename(srcPath, destPath); err != nil {
-					if err := copyFile(srcPath, destPath); err == nil {
-						_ = os.Remove(srcPath)
-					} else {
-						sendError(w, http.StatusBadRequest, "CATEGORIZE_FAILED", "Failed to move file.", req.MediaRelativePath)
-						return
-					}
-				}
+			if err := os.MkdirAll(destDir, 0755); err != nil {
+				sendError(w, http.StatusInternalServerError, "CATEGORIZE_FAILED", "Could not create the destination folder.", destCategory)
+				return
+			}
+			destPath, moveErr := services.MoveFileUnique(srcPath, destDir, filename)
+			if moveErr != nil {
+				sendError(w, http.StatusBadRequest, "CATEGORIZE_FAILED", "Failed to move file.", req.MediaRelativePath)
+				return
+			}
+			if destPath != srcPath {
 				_ = services.RenameSidecar(srcPath, destPath)
 			}
 
@@ -337,10 +392,8 @@ func registerMediaRoutes(r chi.Router) {
 			if err == nil && sidecarMeta != nil {
 				tags = sidecarMeta.Tags
 			} else {
+				// Folder-derived tags are recomputed on demand; no sidecar needed.
 				tags = services.ExtractTagsFromPath(filepath.ToSlash(relNew))
-				_ = services.WriteSidecar(destPath, &services.SidecarMetadata{
-					Tags: tags,
-				})
 			}
 
 			// Update SQLite cache
@@ -365,10 +418,13 @@ func registerMediaRoutes(r chi.Router) {
 			}
 
 			// Update moodboards / Canvas boards
-			_, _ = services.UpdateBoardsMediaPaths(canonicalRoot, map[string]string{
+			movedPaths := map[string]string{
 				filepath.ToSlash(req.MediaRelativePath): filepath.ToSlash(relNew),
 				filepath.ToSlash(effectiveMediaRel):     filepath.ToSlash(relNew),
-			})
+			}
+			_, _ = services.UpdateBoardsMediaPaths(canonicalRoot, movedPaths)
+			_ = services.RewriteFavoritePaths(canonicalRoot, movedPaths, nil)
+			services.MoveFileAnnotations(canonicalRoot, canonicalRoot, movedPaths)
 
 			sendJSON(w, http.StatusOK, models.CategorizeMediaResponse{
 				Success:         true,
@@ -409,13 +465,24 @@ func registerMediaRoutes(r chi.Router) {
 			}
 
 			meta, _ := services.ReadSidecar(fullMediaPath)
+			hadSidecar := meta != nil
 			if meta == nil {
 				meta = &services.SidecarMetadata{}
 			}
-			meta.Tags = req.Tags
-			if meta.Tags == nil {
-				meta.Tags = []string{}
+			newTags := req.Tags
+			if newTags == nil {
+				newTags = []string{}
 			}
+			if hadSidecar && slices.Equal(meta.Tags, newTags) {
+				// Unchanged: skip the sidecar and cache writes.
+				sendJSON(w, http.StatusOK, models.UpdateMediaTagsResponse{
+					Success:      true,
+					RelativePath: filepath.ToSlash(req.MediaRelativePath),
+					Tags:         meta.Tags,
+				})
+				return
+			}
+			meta.Tags = newTags
 
 			if err := services.WriteSidecar(fullMediaPath, meta); err != nil {
 				sendError(w, http.StatusInternalServerError, "SIDECAR_WRITE_FAILED", "Failed to write sidecar metadata.", req.MediaRelativePath)

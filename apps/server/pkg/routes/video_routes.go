@@ -49,34 +49,23 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			if err := os.MkdirAll(targetAbs, 0755); err != nil {
-				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.TargetPath)
-				return
-			}
-
-			entries, _ := os.ReadDir(targetAbs)
-			isEmpty := true
-			for _, entry := range entries {
-				name := entry.Name()
-				if name != ".DS_Store" && name != "Thumbs.db" {
-					isEmpty = false
-					break
+			// A folder that is already a project, or an empty one, becomes the
+			// project itself. A folder holding other files gets the project in a
+			// "refvault" subfolder so user files are never mixed into it.
+			containerPath := targetAbs
+			if !services.IsProjectDir(targetAbs) {
+				entries, _ := os.ReadDir(targetAbs)
+				for _, entry := range entries {
+					name := entry.Name()
+					if name != ".DS_Store" && name != "Thumbs.db" {
+						containerPath = filepath.Join(targetAbs, "refvault")
+						break
+					}
 				}
 			}
 
-			containerPath := targetAbs
-			if !isEmpty {
-				containerPath = filepath.Join(targetAbs, "refvault")
-			}
-
-			videoPath := filepath.Join(containerPath, "refvault_videos")
-			mediaPath := filepath.Join(containerPath, "refvault_media")
-
-			if err := os.MkdirAll(videoPath, 0755); err != nil {
-				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.TargetPath)
-				return
-			}
-			if err := os.MkdirAll(mediaPath, 0755); err != nil {
+			videoPath, mediaPath, err := services.InitProject(containerPath)
+			if err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.TargetPath)
 				return
 			}
@@ -299,6 +288,13 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
+			// Only an existing video folder gets metadata. A stale or mistyped
+			// path used to create new folders anywhere in the library.
+			if !isVideoFolder(canonicalRoot, videoDir) {
+				sendError(w, http.StatusNotFound, "VIDEO_NOT_FOUND", "The requested video folder was not found.", req.VideoRelativePath)
+				return
+			}
+
 			metaPath := filepath.Join(videoDir, "metadata.json")
 			if err := services.WriteJSONFile(metaPath, req.Metadata); err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), metaPath)
@@ -340,17 +336,7 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			// Write split_plan.json
-			splitPlanPayload := map[string]interface{}{
-				"videoRelativePath": req.VideoRelativePath,
-				"mainVideoPath":     filepath.ToSlash(filepath.Join(req.VideoRelativePath, "main.mp4")),
-				"segments":          req.Segments,
-			}
 			splitPlanPath := filepath.Join(videoDir, "split_plan.json")
-			if err := services.WriteJSONFile(splitPlanPath, splitPlanPayload); err != nil {
-				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", "Split plan could not be saved.", req.VideoRelativePath)
-				return
-			}
 
 			// Create clips directory & chop video clips
 			clipsDir := filepath.Join(videoDir, "clips")
@@ -379,6 +365,37 @@ func registerVideoRoutes(r chi.Router) {
 				clipsMetadata = make(map[string]interface{})
 			}
 
+			// Previous batches stay in the split plan: each batch appends its
+			// segments, tagged with the clip they produced, so deleting a clip
+			// later removes the right segment.
+			var existingPlan map[string]interface{}
+			_ = services.ReadJSONFile(splitPlanPath, &existingPlan)
+			planSegments := []interface{}{}
+			if existingPlan != nil {
+				if segs, ok := existingPlan["segments"].([]interface{}); ok {
+					planSegments = segs
+				}
+			}
+
+			// Record everything that was cut, even if a later segment fails, so no
+			// clip file on disk is left without metadata.
+			persist := func() error {
+				splitPlanPayload := map[string]interface{}{
+					"videoRelativePath": req.VideoRelativePath,
+					"mainVideoPath":     filepath.ToSlash(filepath.Join(req.VideoRelativePath, "main.mp4")),
+					"segments":          planSegments,
+				}
+				if err := services.WriteJSONFile(clipsMetadataPath, clipsMetadata); err != nil {
+					return err
+				}
+				if err := services.WriteJSONFile(splitPlanPath, splitPlanPayload); err != nil {
+					return err
+				}
+				_ = services.SyncSingleVideoCache(canonicalRoot, req.VideoRelativePath)
+				services.TriggerBackgroundVaultSync(canonicalRoot)
+				return nil
+			}
+
 			for i, seg := range req.Segments {
 				clipIndex := startNum + i
 				clipName := fmt.Sprintf("scene_%02d", clipIndex)
@@ -387,13 +404,18 @@ func registerVideoRoutes(r chi.Router) {
 				mainStat, errStat := os.Stat(mainVideoPath)
 				if errStat == nil && mainStat.Size() > 0 {
 					if err := services.ChopVideoSegment(mainVideoPath, seg.Start, seg.End, outputFile); err != nil {
-						sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", fmt.Sprintf("ffmpeg chopping failed for segment %d: %v", i+1, err), req.VideoRelativePath)
+						_ = os.Remove(outputFile) // never leave a half-written clip behind
+						_ = persist()
+						sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", fmt.Sprintf("ffmpeg chopping failed for segment %d (earlier segments were saved): %v", i+1, err), req.VideoRelativePath)
 						return
 					}
 				}
 
 				segMeta := map[string]interface{}{
-					"tags": seg.Tags,
+					"tags":     seg.Tags,
+					"start":    seg.Start,
+					"end":      seg.End,
+					"duration": seg.End - seg.Start,
 				}
 				if seg.Notes != nil {
 					segMeta["notes"] = *seg.Notes
@@ -402,11 +424,26 @@ func registerVideoRoutes(r chi.Router) {
 					segMeta["rating"] = *seg.Rating
 				}
 				clipsMetadata[clipName] = segMeta
+
+				planSeg := map[string]interface{}{
+					"start": seg.Start,
+					"end":   seg.End,
+					"tags":  seg.Tags,
+					"clip":  clipName,
+				}
+				if seg.Notes != nil {
+					planSeg["notes"] = *seg.Notes
+				}
+				if seg.Rating != nil {
+					planSeg["rating"] = *seg.Rating
+				}
+				planSegments = append(planSegments, planSeg)
 			}
 
-			_ = services.WriteJSONFile(clipsMetadataPath, clipsMetadata)
-			_ = services.SyncSingleVideoCache(canonicalRoot, req.VideoRelativePath)
-			services.TriggerBackgroundVaultSync(canonicalRoot)
+			if err := persist(); err != nil {
+				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", "Clips were cut but their metadata could not be saved.", req.VideoRelativePath)
+				return
+			}
 
 			relPlan, _ := filepath.Rel(canonicalRoot, splitPlanPath)
 			sendJSON(w, http.StatusOK, models.SaveSplitPlanResponse{
@@ -434,36 +471,6 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			folderName := sanitizeDirectoryName(req.Title)
-			if folderName == "" {
-				folderName = "unnamed-video"
-			}
-
-			// Ensure refvault_videos folder inside canonicalRoot
-			vBase := filepath.Join(canonicalRoot, "refvault_videos")
-			if _, err := os.Stat(vBase); os.IsNotExist(err) {
-				altVBase := filepath.Join(canonicalRoot, "refVault_Videos")
-				if info, err := os.Stat(altVBase); err == nil && info.IsDir() {
-					vBase = altVBase
-				} else {
-					_ = os.MkdirAll(vBase, 0755)
-				}
-			}
-
-			finalName := folderName
-			counter := 1
-			for {
-				if _, err := os.Stat(filepath.Join(vBase, finalName)); os.IsNotExist(err) {
-					break
-				}
-				finalName = fmt.Sprintf("%s-%d", folderName, counter)
-				counter++
-			}
-
-			videoDir := filepath.Join(vBase, finalName)
-			_ = os.MkdirAll(videoDir, 0755)
-			_ = os.MkdirAll(filepath.Join(videoDir, "clips"), 0755)
-
 			tags := req.Tags
 			if tags == nil {
 				tags = []string{}
@@ -482,12 +489,14 @@ func registerVideoRoutes(r chi.Router) {
 				metadata["rating"] = *req.Rating
 			}
 
-			_ = services.WriteJSONFile(filepath.Join(videoDir, "metadata.json"), metadata)
-
-			relVideoPath, _ := filepath.Rel(canonicalRoot, videoDir)
+			relVideoPath, _, err := services.CreateVideoFolder(canonicalRoot, req.Title, metadata)
+			if err != nil {
+				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), "")
+				return
+			}
 			sendJSON(w, http.StatusOK, models.CreateVideoPlaceholderResponse{
 				Success:           true,
-				VideoRelativePath: filepath.ToSlash(relVideoPath),
+				VideoRelativePath: relVideoPath,
 			})
 		})
 
@@ -557,6 +566,12 @@ func registerVideoRoutes(r chi.Router) {
 				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "Path outside library root", req.VideoRelativePath)
 				return
 			}
+			// Only a real video folder may be removed here. Without this, paths
+			// like "refvault_videos", "refvault_media" or "boards" wiped whole trees.
+			if !isVideoFolder(canonicalRoot, targetDir) {
+				sendError(w, http.StatusBadRequest, "INVALID_VIDEO_PATH", "videoRelativePath must identify a video folder (one holding main.mp4 or clips/).", req.VideoRelativePath)
+				return
+			}
 
 			if req.DeleteMainVideoOnly {
 				mainVideoPath := filepath.Join(targetDir, "main.mp4")
@@ -584,9 +599,10 @@ func registerVideoRoutes(r chi.Router) {
 			if database, err := db.GetVaultDb(canonicalRoot); err == nil {
 				database.Exec("DELETE FROM clips WHERE video_relative_path = ?", normRel)
 				database.Exec("DELETE FROM videos WHERE relative_path = ?", normRel)
-				database.Exec("DELETE FROM media_items WHERE relative_path = ? OR relative_path LIKE ?", normRel, normRel+"/%")
+				lo, hi := services.MediaPrefixRange(normRel + "/")
+				database.Exec("DELETE FROM media_items WHERE relative_path = ? OR (relative_path >= ? AND relative_path < ?)", normRel, lo, hi)
 			}
-			_ = services.SyncVaultCache(canonicalRoot)
+			// The rows of the removed folder are gone above: no full rescan needed.
 
 			sendJSON(w, http.StatusOK, models.DeleteVideoResponse{Success: true})
 		})
@@ -616,24 +632,7 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
-			mediaDir := filepath.Join(canonicalRoot, "refvault_media")
-			if _, err := os.Stat(mediaDir); os.IsNotExist(err) {
-				altMediaDir := filepath.Join(canonicalRoot, "refVault_Media")
-				if info, err := os.Stat(altMediaDir); err == nil && info.IsDir() {
-					mediaDir = altMediaDir
-				} else {
-					_ = os.MkdirAll(mediaDir, 0755)
-				}
-			}
-
-			if req.MediaRootPath != nil && strings.TrimSpace(*req.MediaRootPath) != "" {
-				if mr, mrErr, _ := resolveAndValidateLibraryRoot(*req.MediaRootPath); mrErr == nil {
-					if isContained(canonicalRoot, mr) {
-						mediaDir = mr
-					}
-				}
-			}
-
+			mediaDir := resolveGeneratedMediaDir(canonicalRoot, req.MediaRootPath)
 			generatedDir := filepath.Join(mediaDir, "captures")
 			_ = os.MkdirAll(generatedDir, 0755)
 
@@ -649,6 +648,79 @@ func registerVideoRoutes(r chi.Router) {
 
 			relSaved, _ := filepath.Rel(canonicalRoot, outputPath)
 			sendJSON(w, http.StatusOK, models.CaptureFrameResponse{
+				Success:   true,
+				SavedPath: filepath.ToSlash(relSaved),
+			})
+		})
+
+		// POST /api/videos/create-gif
+		r.Post("/create-gif", func(w http.ResponseWriter, r *http.Request) {
+			var req models.CreateGifRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				sendError(w, http.StatusBadRequest, "GIF_EXPORT_FAILED", "Invalid request body", "")
+				return
+			}
+
+			canonicalRoot, apiErr, status := resolveAndValidateLibraryRoot(req.RootPath)
+			if apiErr != nil {
+				sendError(w, status, apiErr.Error, apiErr.Message, req.RootPath)
+				return
+			}
+
+			videoPath := filepath.Join(canonicalRoot, req.MediaPath)
+			if !isContained(canonicalRoot, videoPath) {
+				sendError(w, http.StatusBadRequest, "MEDIA_NOT_FOUND", "mediaPath must stay within the library root.", req.MediaPath)
+				return
+			}
+			if info, err := os.Stat(videoPath); err != nil || info.IsDir() {
+				sendError(w, http.StatusNotFound, "MEDIA_NOT_FOUND", "The requested video file was not found.", req.MediaPath)
+				return
+			}
+
+			duration := req.Duration
+			if duration <= 0 {
+				duration = services.GifDefaultDuration
+			}
+
+			gifDir := filepath.Join(resolveGeneratedMediaDir(canonicalRoot, req.MediaRootPath), "gifs")
+			if err := os.MkdirAll(gifDir, 0755); err != nil {
+				sendError(w, http.StatusInternalServerError, "GIF_EXPORT_FAILED", err.Error(), req.MediaPath)
+				return
+			}
+
+			// Name after the source video folder (or file) so GIFs are easy to trace back.
+			parent := filepath.Dir(videoPath)
+			stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
+			var source string
+			switch {
+			case strings.EqualFold(filepath.Base(videoPath), "main.mp4"):
+				source = filepath.Base(parent) // <video>/main.mp4
+			case strings.EqualFold(filepath.Base(parent), "clips"):
+				source = filepath.Base(filepath.Dir(parent)) + "-" + stem // <video>/clips/<clip>.mp4
+			default:
+				source = stem
+			}
+			source = services.SanitizeDirectoryName(source)
+			if len(source) > 60 {
+				source = strings.Trim(source[:60], "-")
+			}
+			if source == "" {
+				source = "clip"
+			}
+			saveName := fmt.Sprintf("%s_%s_%s.gif", source, formatTimecodeForFilename(req.Start), randomShortUUID())
+			outputPath := filepath.Join(gifDir, saveName)
+
+			if err := services.CreateGif(videoPath, req.Start, duration, req.Width, req.Fps, outputPath); err != nil {
+				sendError(w, http.StatusInternalServerError, "GIF_EXPORT_FAILED", err.Error(), req.MediaPath)
+				return
+			}
+			// Index it now so the GIF is in the media library as soon as the UI refetches.
+			if err := services.SyncMediaCache(canonicalRoot); err != nil {
+				services.TriggerBackgroundMediaSync(canonicalRoot)
+			}
+
+			relSaved, _ := filepath.Rel(canonicalRoot, outputPath)
+			sendJSON(w, http.StatusOK, models.CreateGifResponse{
 				Success:   true,
 				SavedPath: filepath.ToSlash(relSaved),
 			})
@@ -764,6 +836,14 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
+			// clips.json belongs to the clip's own video: the clip must sit in
+			// videoDir/clips, or another folder's clips.json would be written.
+			if !isVideoFolder(canonicalRoot, videoDir) ||
+				!samePath(filepath.Dir(clipPath), filepath.Join(videoDir, "clips")) {
+				sendError(w, http.StatusBadRequest, "INVALID_CLIP_PATH", "clipMediaPath must be a clip inside the video's clips folder.", req.ClipMediaPath)
+				return
+			}
+
 			clipsMetadataPath := filepath.Join(videoDir, "clips.json")
 			var clipsMetadata map[string]interface{}
 			_ = services.ReadJSONFile(clipsMetadataPath, &clipsMetadata)
@@ -816,6 +896,19 @@ func registerVideoRoutes(r chi.Router) {
 				return
 			}
 
+			// The clip must be a file directly inside this video's clips/ folder.
+			// Anything else (main.mp4, metadata, media images, boards, another
+			// video's clips) is not a clip of this video and must not be deleted.
+			if !isVideoFolder(canonicalRoot, videoDir) ||
+				!samePath(filepath.Dir(clipPath), filepath.Join(videoDir, "clips")) {
+				sendError(w, http.StatusBadRequest, "INVALID_CLIP_PATH", "clipMediaPath must be a clip inside the video's clips folder.", req.ClipMediaPath)
+				return
+			}
+			if info, err := os.Lstat(clipPath); err != nil || !info.Mode().IsRegular() {
+				sendError(w, http.StatusNotFound, "CLIP_NOT_FOUND", "The requested clip file was not found.", req.ClipMediaPath)
+				return
+			}
+
 			if err := services.ResequenceSceneClips(canonicalRoot, videoDir, req.VideoRelativePath, clipPath); err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), req.ClipMediaPath)
 				return
@@ -824,4 +917,17 @@ func registerVideoRoutes(r chi.Router) {
 			sendJSON(w, http.StatusOK, models.DeleteClipResponse{Success: true})
 		})
 	})
+}
+
+// resolveGeneratedMediaDir returns the media folder that generated captures and GIFs are
+// saved under: an explicit mediaRootPath inside the library, else refvault_media (or the
+// legacy refVault_Media spelling when that is what exists).
+func resolveGeneratedMediaDir(canonicalRoot string, mediaRootPath *string) string {
+	if mediaRootPath != nil && strings.TrimSpace(*mediaRootPath) != "" {
+		if mr, mrErr, _ := resolveAndValidateLibraryRoot(*mediaRootPath); mrErr == nil && isContained(canonicalRoot, mr) {
+			return mr
+		}
+	}
+	// Callers create the subfolder they write into (captures/, gifs/).
+	return services.GetMediaBaseDir(canonicalRoot)
 }

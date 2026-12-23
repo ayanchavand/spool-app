@@ -199,6 +199,39 @@ type CaptureFrameResponse struct {
 	SavedPath string `json:"savedPath"`
 }
 
+type CreateGifRequest struct {
+	RootPath      string  `json:"rootPath"`
+	MediaPath     string  `json:"mediaPath"`
+	Start         float64 `json:"start"`
+	Duration      float64 `json:"duration"`
+	Width         int     `json:"width,omitempty"`
+	Fps           int     `json:"fps,omitempty"`
+	MediaRootPath *string `json:"mediaRootPath,omitempty"`
+}
+
+type CreateGifResponse struct {
+	Success   bool   `json:"success"`
+	SavedPath string `json:"savedPath"`
+}
+
+// GifToMP4Request converts a library GIF to a constant-frame-rate MP4 that
+// keeps the GIF's real timing. Fps <= 0 uses the GIF's native rate.
+type GifToMP4Request struct {
+	RootPath  string  `json:"rootPath"`
+	MediaPath string  `json:"mediaPath"`
+	Fps       float64 `json:"fps,omitempty"`
+}
+
+type GifToMP4Response struct {
+	// MediaPath of the MP4, relative to the library root (under .vault/gif-mp4/).
+	MediaPath  string  `json:"mediaPath"`
+	Fps        float64 `json:"fps"`
+	NativeFps  float64 `json:"nativeFps"`
+	Uniform    bool    `json:"uniform"`
+	FrameCount int     `json:"frameCount"`
+	DurationS  float64 `json:"durationS"`
+}
+
 type AttributeGroup struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -271,6 +304,11 @@ type ProjectInfo struct {
 type GetProjectsResponse struct {
 	LibraryRoot string        `json:"libraryRoot"`
 	Projects    []ProjectInfo `json:"projects"`
+	// LastProject is the path of the listed project opened most recently.
+	LastProject string `json:"lastProject,omitempty"`
+	// Offline means the saved projects folder is on a disconnected drive and
+	// this is the local folder standing in for it.
+	Offline bool `json:"offline,omitempty"`
 }
 
 type CreateProjectRequest struct {
@@ -359,32 +397,38 @@ type CanvasCrop struct {
 }
 
 type CanvasNode struct {
-	ID           string      `json:"id"`
-	Type         string      `json:"type"` // "image", "video", "text", "palette"
-	RelativePath *string     `json:"relativePath,omitempty"`
-	Text         *string     `json:"text,omitempty"`
-	Colors       []string    `json:"colors,omitempty"`
-	X            float64     `json:"x"`
-	Y            float64     `json:"y"`
-	Width        float64     `json:"width"`
-	Height       float64     `json:"height"`
-	OrigWidth    *float64    `json:"origWidth,omitempty"`
-	OrigHeight   *float64    `json:"origHeight,omitempty"`
-	Rotation     *float64    `json:"rotation,omitempty"`
-	Crop         *CanvasCrop `json:"crop,omitempty"`
-	ZIndex       int         `json:"zIndex"`
-	FontSize     *int        `json:"fontSize,omitempty"`
-	Bold         *bool       `json:"bold,omitempty"`
-	Italic       *bool       `json:"italic,omitempty"`
-	Color        *string     `json:"color,omitempty"`
-	Locked       *bool       `json:"locked,omitempty"`
-	GroupID      *string     `json:"groupId,omitempty"`
-	FlipH        *bool       `json:"flipH,omitempty"`
-	FlipV        *bool       `json:"flipV,omitempty"`
-	Grayscale    *bool       `json:"grayscale,omitempty"`
-	Contrast     *float64    `json:"contrast,omitempty"`
-	Invert       *bool       `json:"invert,omitempty"`
-	Opacity      *float64    `json:"opacity,omitempty"`
+	ID           string                `json:"id"`
+	Type         string                `json:"type"` // "image", "video", "text", "palette", "checklist"
+	RelativePath *string               `json:"relativePath,omitempty"`
+	Text         *string               `json:"text,omitempty"`
+	Colors       []string              `json:"colors,omitempty"`
+	Items        []CanvasChecklistItem `json:"items,omitempty"`
+	X            float64               `json:"x"`
+	Y            float64               `json:"y"`
+	Width        float64               `json:"width"`
+	Height       float64               `json:"height"`
+	OrigWidth    *float64              `json:"origWidth,omitempty"`
+	OrigHeight   *float64              `json:"origHeight,omitempty"`
+	Rotation     *float64              `json:"rotation,omitempty"`
+	Crop         *CanvasCrop           `json:"crop,omitempty"`
+	ZIndex       int                   `json:"zIndex"`
+	FontSize     *int                  `json:"fontSize,omitempty"`
+	Bold         *bool                 `json:"bold,omitempty"`
+	Italic       *bool                 `json:"italic,omitempty"`
+	Color        *string               `json:"color,omitempty"`
+	Locked       *bool                 `json:"locked,omitempty"`
+	GroupID      *string               `json:"groupId,omitempty"`
+	FlipH        *bool                 `json:"flipH,omitempty"`
+	FlipV        *bool                 `json:"flipV,omitempty"`
+	Grayscale    *bool                 `json:"grayscale,omitempty"`
+	Contrast     *float64              `json:"contrast,omitempty"`
+	Invert       *bool                 `json:"invert,omitempty"`
+	Opacity      *float64              `json:"opacity,omitempty"`
+	PlaybackRate *float64              `json:"playbackRate,omitempty"`
+	LoopStart    *float64              `json:"loopStart,omitempty"`
+	LoopEnd      *float64              `json:"loopEnd,omitempty"`
+	Paused       *bool                 `json:"paused,omitempty"`
+	Muted        *bool                 `json:"muted,omitempty"`
 }
 
 type CanvasViewport struct {
@@ -409,6 +453,25 @@ type CanvasBoard struct {
 	Viewport  CanvasViewport `json:"viewport"`
 	Nodes     []CanvasNode   `json:"nodes"`
 	Groups    []CanvasGroup  `json:"groups,omitempty"`
+	Edges     []CanvasEdge   `json:"edges,omitempty"`
+}
+
+// CanvasChecklistItem is one row of a checklist node.
+type CanvasChecklistItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+// CanvasEdge is an arrow attached to two nodes by id; it follows them as they move.
+type CanvasEdge struct {
+	ID    string  `json:"id"`
+	From  string  `json:"from"`
+	To    string  `json:"to"`
+	Style *string `json:"style,omitempty"` // "straight" | "curved"
+	Heads *string `json:"heads,omitempty"` // "end" | "both" | "none"
+	Color *string `json:"color,omitempty"`
+	Label *string `json:"label,omitempty"`
 }
 
 type GetBoardsResponse struct {
@@ -703,6 +766,31 @@ type BlenderItem struct {
 	ImportMode string  `json:"importMode,omitempty"` // "PLANE", "EMPTY", "CAMERA", "IMAGE_EDITOR", "DEFAULT"
 	Scale      float64 `json:"scale,omitempty"`
 	Timestamp  int64   `json:"timestamp"`
+
+	BlenderAnalysis
+}
+
+// BlenderAnalysis is what the Video Analyzer adds to a video sent to Blender. The video
+// runs at Fps, so its frame n and marker frame n are the same picture.
+type BlenderAnalysis struct {
+	Fps        float64         `json:"fps,omitempty"`
+	FrameCount int             `json:"frameCount,omitempty"`
+	Markers    []BlenderMarker `json:"markers,omitempty"`
+	// Analyzed is set even when there are no markers, so Blender clears the old ones.
+	Analyzed bool `json:"analyzed,omitempty"`
+}
+
+// BlenderMarker becomes a timeline marker. Frame counts from 0 at the start of the clip.
+type BlenderMarker struct {
+	Frame int    `json:"frame"`
+	Name  string `json:"name"`
+}
+
+// BlenderFrameMark is one marked frame as the analyzer knows it.
+type BlenderFrameMark struct {
+	Archetype string `json:"archetype,omitempty"`
+	Note      string `json:"note,omitempty"`
+	Sketch    bool   `json:"sketch,omitempty"`
 }
 
 type BlenderSendRequest struct {
@@ -712,6 +800,9 @@ type BlenderSendRequest struct {
 	MediaType  string  `json:"mediaType,omitempty"`
 	ImportMode string  `json:"importMode,omitempty"`
 	Scale      float64 `json:"scale,omitempty"`
+
+	// Server-side only: clients go through /blender/trim-loop-send.
+	Analysis BlenderAnalysis `json:"-"`
 }
 
 type BlenderSendResponse struct {
@@ -827,6 +918,7 @@ type VideoFrameAnnotation struct {
 	Time       float64              `json:"time"`
 	Note       string               `json:"note,omitempty"`
 	Archetype  string               `json:"archetype,omitempty"`
+	Unmarked   bool                 `json:"unmarked,omitempty"` // the user cleared the implied "key"
 	Strokes    []VideoDrawingStroke `json:"strokes"`
 	UpdatedAt  string               `json:"updatedAt,omitempty"`
 }
@@ -840,6 +932,20 @@ type SavedLoopRegion struct {
 	CreatedAt string  `json:"createdAt,omitempty"`
 }
 
+type MotionTrackPoint struct {
+	FrameIndex int     `json:"frameIndex"`
+	NX         float64 `json:"nx"`
+	NY         float64 `json:"ny"`
+}
+
+type MotionTrack struct {
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	Color     string             `json:"color"`
+	Points    []MotionTrackPoint `json:"points"`
+	CreatedAt string             `json:"createdAt,omitempty"`
+}
+
 type VideoAnnotationsData struct {
 	MediaPath    string                          `json:"mediaPath"`
 	Framerate    *float64                        `json:"framerate,omitempty"`
@@ -848,6 +954,7 @@ type VideoAnnotationsData struct {
 	Frames       map[string]VideoFrameAnnotation `json:"frames"`
 	Loops        []SavedLoopRegion               `json:"loops,omitempty"`
 	ActiveLoopID string                          `json:"activeLoopId,omitempty"`
+	Tracks       []MotionTrack                   `json:"tracks,omitempty"`
 }
 
 type GetVideoAnnotationsRequest struct {
@@ -885,12 +992,14 @@ type DetectedVault struct {
 }
 
 type ConnectedDriveInfo struct {
-	DriveRoot   string        `json:"driveRoot"`
-	DriveLabel  string        `json:"driveLabel,omitempty"`
-	IsRemovable bool          `json:"isRemovable"`
-	HasVault    bool          `json:"hasVault"`
-	VaultPath   string        `json:"vaultPath,omitempty"`
-	Projects    []ProjectInfo `json:"projects,omitempty"`
+	DriveRoot   string `json:"driveRoot"`
+	DriveLabel  string `json:"driveLabel,omitempty"`
+	IsRemovable bool   `json:"isRemovable"`
+	HasVault    bool   `json:"hasVault"`
+	VaultPath   string `json:"vaultPath,omitempty"`
+	// WorkspaceRoot is the folder on this drive that holds its projects.
+	WorkspaceRoot string        `json:"workspaceRoot"`
+	Projects      []ProjectInfo `json:"projects,omitempty"`
 }
 
 type DriveStatusResponse struct {
@@ -898,6 +1007,8 @@ type DriveStatusResponse struct {
 	Drives          []string             `json:"drives"`
 	ConnectedDrives []ConnectedDriveInfo `json:"connectedDrives"`
 	DetectedVaults  []DetectedVault      `json:"detectedVaults"`
+	// LocalRoot is the workspace on this computer (not an external drive).
+	LocalRoot string `json:"localRoot"`
 }
 
 type DriveScanResponse struct {

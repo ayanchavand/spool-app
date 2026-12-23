@@ -6,6 +6,10 @@ export interface ProjectInfo {
 export interface GetProjectsResponse {
   libraryRoot: string;
   projects: ProjectInfo[];
+  /** Path of the listed project that was opened most recently. */
+  lastProject?: string;
+  /** The saved projects folder is on a disconnected drive; this is the local stand-in. */
+  offline?: boolean;
 }
 
 export interface CreateProjectRequest {

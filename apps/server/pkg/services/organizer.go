@@ -3,9 +3,11 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -14,16 +16,11 @@ import (
 	"reference-vault/server/pkg/models"
 )
 
-// GetMediaBaseDir returns the canonical path to refvault_media directory within libraryRoot.
+// GetMediaBaseDir returns the project's media folder (legacy spelling when
+// that is what exists). It does not create it: code that writes into it
+// creates the folders it needs.
 func GetMediaBaseDir(libraryRoot string) string {
-	mBase := filepath.Join(libraryRoot, "refvault_media")
-	if _, err := os.Stat(mBase); os.IsNotExist(err) {
-		altMBase := filepath.Join(libraryRoot, "refVault_Media")
-		if info, err := os.Stat(altMBase); err == nil && info.IsDir() {
-			return altMBase
-		}
-		_ = os.MkdirAll(mBase, 0755)
-	}
+	mBase, _ := MediaDirPath(libraryRoot)
 	return mBase
 }
 
@@ -39,10 +36,41 @@ func sanitizeFolderName(name string) string {
 	return cleaned
 }
 
+// resolveRealPath returns p with symlinks resolved in every existing directory
+// above it. The final element itself is not followed, so a symlink file inside
+// the library still counts as being where it sits (deleting it removes only
+// the link), while a symlinked folder that leads outside is caught.
+func resolveRealPath(p string) (string, error) {
+	abs, err := filepath.Abs(filepath.Clean(p))
+	if err != nil {
+		return "", err
+	}
+	dir, rest := filepath.Dir(abs), []string{filepath.Base(abs)}
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			parts := append([]string{real}, rest...)
+			return filepath.Join(parts...), nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return abs, nil
+		}
+		rest = append([]string{filepath.Base(dir)}, rest...)
+		dir = parent
+	}
+}
+
 // isContainedStrict verifies that target path resides strictly inside base directory and is not equal to base directory.
+// Symlinked folders on the way are resolved, so a link inside the library
+// pointing elsewhere does not count as inside.
 func isContainedStrict(baseDir, targetPath string) bool {
 	realBase, err1 := filepath.Abs(filepath.Clean(baseDir))
-	realTarget, err2 := filepath.Abs(filepath.Clean(targetPath))
+	if err1 == nil {
+		if r, err := filepath.EvalSymlinks(realBase); err == nil {
+			realBase = r
+		}
+	}
+	realTarget, err2 := resolveRealPath(targetPath)
 	if err1 != nil || err2 != nil {
 		return false
 	}
@@ -56,13 +84,53 @@ func isContainedStrict(baseDir, targetPath string) bool {
 	return true
 }
 
+// ResolveMediaTargetDir turns a client-supplied destination folder (e.g.
+// "concept/weapons" or "refvault_media/Concept Art") into an absolute
+// directory inside mBase. Nested folders and existing names (case, spaces) are
+// kept as given; each segment only loses characters that are invalid on disk.
+// An empty target resolves to mBase itself. ".." segments are rejected rather
+// than silently rewritten, so a path can never leave the media folder.
+func ResolveMediaTargetDir(mBase, rawTarget string) (string, error) {
+	cleaned := StripMediaPrefix(strings.ReplaceAll(strings.TrimSpace(rawTarget), "\\", "/"))
+
+	segments := make([]string, 0)
+	for _, seg := range strings.Split(cleaned, "/") {
+		seg = strings.TrimSpace(seg)
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			return "", fmt.Errorf("target folder must stay inside the library media folder")
+		}
+		segments = append(segments, sanitizeFolderName(seg))
+	}
+	if len(segments) == 0 {
+		return mBase, nil
+	}
+
+	targetDir := filepath.Join(append([]string{mBase}, segments...)...)
+	if !isContainedStrict(mBase, targetDir) {
+		return "", fmt.Errorf("target folder must stay inside the library media folder")
+	}
+	return targetDir, nil
+}
+
 // GetMediaFolderTree recursively scans refvault_media and returns the unified folder hierarchy.
+// Directories are listed from disk (the tree must show folders the cache has not
+// seen yet), but file sizes come from the SQLite media cache: stat-ing every file
+// made this endpoint O(files) syscalls on large libraries. A file missing from
+// the cache (new, not yet synced) is stat-ed as before.
 func GetMediaFolderTree(libraryRoot string) ([]models.MediaFolderNode, int, int64, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
 	entries, err := os.ReadDir(mBase)
 	if err != nil {
 		return nil, 0, 0, err
+	}
+
+	w := &folderTreeWalker{sizes: loadCachedMediaSizes(libraryRoot)}
+	if rel, relErr := filepath.Rel(libraryRoot, mBase); relErr == nil {
+		w.mBaseRel = filepath.ToSlash(rel)
 	}
 
 	var roots []models.MediaFolderNode
@@ -77,19 +145,16 @@ func GetMediaFolderTree(libraryRoot string) ([]models.MediaFolderNode, int, int6
 
 		fullChildPath := filepath.Join(mBase, name)
 		if entry.IsDir() {
-			node, fCount, bCount, err := scanFolderNode(mBase, fullChildPath, "", name)
+			node, fCount, bCount, err := w.scan(fullChildPath, "", name)
 			if err == nil {
 				roots = append(roots, node)
 				totalFiles += fCount
 				totalBytes += bCount
 			}
-		} else {
-			mType := inferMediaType(name)
-			if mType != "" {
-				if info, err := entry.Info(); err == nil {
-					totalFiles++
-					totalBytes += info.Size()
-				}
+		} else if inferMediaType(name) != "" {
+			if size, ok := w.fileSize(entry, name); ok {
+				totalFiles++
+				totalBytes += size
 			}
 		}
 	}
@@ -101,7 +166,57 @@ func GetMediaFolderTree(libraryRoot string) ([]models.MediaFolderNode, int, int6
 	return roots, totalFiles, totalBytes, nil
 }
 
-func scanFolderNode(mBase, currentAbsPath, mediaType, relPathFromMBase string) (models.MediaFolderNode, int, int64, error) {
+// loadCachedMediaSizes returns relative_path -> size_bytes from the media cache,
+// or nil when the cache cannot be read.
+func loadCachedMediaSizes(libraryRoot string) map[string]int64 {
+	database, err := db.GetVaultDb(libraryRoot)
+	if err != nil {
+		return nil
+	}
+	rows, err := database.Query("SELECT relative_path, size_bytes FROM media_items")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	sizes := make(map[string]int64)
+	for rows.Next() {
+		var rel string
+		var size int64
+		if rows.Scan(&rel, &size) == nil {
+			sizes[rel] = size
+		}
+	}
+	return sizes
+}
+
+type folderTreeWalker struct {
+	mBaseRel string           // media folder relative to the library root, slash-separated
+	sizes    map[string]int64 // cached sizes keyed by library-relative path
+	relDir   string           // library-relative dir of the folder being scanned
+}
+
+// fileSize returns the size of a media file in the folder being scanned,
+// preferring the cache over a stat. ok is false when the file is gone.
+func (w *folderTreeWalker) fileSize(entry os.DirEntry, name string) (int64, bool) {
+	if w.sizes != nil {
+		key := name
+		if w.relDir != "" {
+			key = w.relDir + "/" + name
+		} else if w.mBaseRel != "" && w.mBaseRel != "." {
+			key = w.mBaseRel + "/" + name
+		}
+		if size, ok := w.sizes[key]; ok {
+			return size, true
+		}
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
+func (w *folderTreeWalker) scan(currentAbsPath, mediaType, relPathFromMBase string) (models.MediaFolderNode, int, int64, error) {
 	entries, err := os.ReadDir(currentAbsPath)
 	if err != nil {
 		return models.MediaFolderNode{}, 0, 0, err
@@ -116,32 +231,43 @@ func scanFolderNode(mBase, currentAbsPath, mediaType, relPathFromMBase string) (
 		TotalSizeBytes: 0,
 	}
 
+	relDir := node.Path
+	if w.mBaseRel != "" && w.mBaseRel != "." {
+		relDir = w.mBaseRel + "/" + node.Path
+	}
+
 	var directFileCount int
 	var directSizeBytes int64
+	hasMetaFile := false
+	var subdirs []string
 
 	for _, entry := range entries {
 		name := entry.Name()
+		if strings.EqualFold(name, FolderMetaFilename) || strings.EqualFold(name, legacyFolderMetaFilename) {
+			hasMetaFile = true
+		}
 		if strings.HasPrefix(name, ".") || IsSidecarFile(name) {
 			continue
 		}
 
-		fullChildPath := filepath.Join(currentAbsPath, name)
 		if entry.IsDir() {
-			childRel := filepath.Join(relPathFromMBase, name)
-			childNode, cFiles, cBytes, err := scanFolderNode(mBase, fullChildPath, mediaType, childRel)
-			if err == nil {
-				node.Subfolders = append(node.Subfolders, childNode)
-				node.FileCount += cFiles
-				node.TotalSizeBytes += cBytes
+			subdirs = append(subdirs, name)
+		} else if inferMediaType(name) != "" {
+			w.relDir = relDir
+			if size, ok := w.fileSize(entry, name); ok {
+				directFileCount++
+				directSizeBytes += size
 			}
-		} else {
-			mType := inferMediaType(name)
-			if mType != "" {
-				if info, err := entry.Info(); err == nil {
-					directFileCount++
-					directSizeBytes += info.Size()
-				}
-			}
+		}
+	}
+
+	for _, name := range subdirs {
+		childRel := filepath.Join(relPathFromMBase, name)
+		childNode, cFiles, cBytes, err := w.scan(filepath.Join(currentAbsPath, name), mediaType, childRel)
+		if err == nil {
+			node.Subfolders = append(node.Subfolders, childNode)
+			node.FileCount += cFiles
+			node.TotalSizeBytes += cBytes
 		}
 	}
 
@@ -149,14 +275,16 @@ func scanFolderNode(mBase, currentAbsPath, mediaType, relPathFromMBase string) (
 	node.TotalSizeBytes += directSizeBytes
 	node.IsLeaf = len(node.Subfolders) == 0
 
-	// Read folder metadata if present
-	if meta, err := readFolderMetaFromDisk(currentAbsPath); err == nil && meta != nil {
-		if strings.TrimSpace(meta.Description) != "" || len(meta.Sources) > 0 || len(meta.Attributes) > 0 || len(meta.EnabledGroups) > 0 {
-			node.HasMetadata = true
-			node.Description = meta.Description
-			node.SourcesCount = len(meta.Sources)
-			node.Attributes = meta.Attributes
-			node.EnabledGroups = meta.EnabledGroups
+	// Read folder metadata only when the listing shows a metadata file.
+	if hasMetaFile {
+		if meta, err := readFolderMetaFromDisk(currentAbsPath); err == nil && meta != nil {
+			if strings.TrimSpace(meta.Description) != "" || len(meta.Sources) > 0 || len(meta.Attributes) > 0 || len(meta.EnabledGroups) > 0 {
+				node.HasMetadata = true
+				node.Description = meta.Description
+				node.SourcesCount = len(meta.Sources)
+				node.Attributes = meta.Attributes
+				node.EnabledGroups = meta.EnabledGroups
+			}
 		}
 	}
 
@@ -262,15 +390,11 @@ func WriteFolderMeta(libraryRoot, relFolderPath string, meta models.FolderMetada
 		return nil, fmt.Errorf("failed to serialize folder metadata: %w", err)
 	}
 
+	// WriteFileAtomic uses a unique temp name per call; a fixed ".tmp" name
+	// made concurrent saves rename each other's temp file away.
 	metaFilePath := filepath.Join(targetDir, FolderMetaFilename)
-	tmpPath := metaFilePath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return nil, fmt.Errorf("failed to write temporary metadata file: %w", err)
-	}
-
-	if err := os.Rename(tmpPath, metaFilePath); err != nil {
-		_ = os.Remove(tmpPath)
-		return nil, fmt.Errorf("failed to commit metadata file: %w", err)
+	if err := WriteFileAtomic(metaFilePath, data, 0644); err != nil {
+		return nil, fmt.Errorf("failed to write folder metadata file: %w", err)
 	}
 
 	return &meta, nil
@@ -286,8 +410,7 @@ func CreateMediaFolder(libraryRoot string, req models.CreateMediaFolderRequest) 
 	}
 
 	var relTarget string
-	cleanParent := strings.Trim(filepath.ToSlash(req.ParentFolder), "/")
-	cleanParent = strings.TrimPrefix(strings.TrimPrefix(cleanParent, "refvault_media/"), "refVault_Media/")
+	cleanParent := StripMediaPrefix(req.ParentFolder)
 
 	if cleanParent != "" && cleanParent != "." {
 		relTarget = filepath.Join(cleanParent, folderName)
@@ -315,8 +438,7 @@ func CreateMediaFolder(libraryRoot string, req models.CreateMediaFolderRequest) 
 func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) (string, string, int, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
-	cleanOldRel := strings.Trim(filepath.ToSlash(req.FolderPath), "/")
-	cleanOldRel = strings.TrimPrefix(strings.TrimPrefix(cleanOldRel, "refvault_media/"), "refVault_Media/")
+	cleanOldRel := StripMediaPrefix(req.FolderPath)
 
 	if cleanOldRel == "" || cleanOldRel == "." {
 		return "", "", 0, fmt.Errorf("cannot rename root media directory")
@@ -368,7 +490,8 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 		newDbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, newRel)) + "/"
 
 		// Find all media items matching the old prefix
-		rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height, mtime_ms FROM media_items WHERE relative_path LIKE ?", oldDbPrefix+"%")
+		lo, hi := mediaPrefixRange(oldDbPrefix)
+		rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height, mtime_ms FROM media_items WHERE relative_path >= ? AND relative_path < ?", lo, hi)
 		if err == nil {
 			type itemRecord struct {
 				oldRel string
@@ -392,43 +515,52 @@ func RenameMediaFolder(libraryRoot string, req models.RenameMediaFolderRequest) 
 			}
 			rows.Close()
 
-			tx, txErr := database.Begin()
-			if txErr == nil {
-				for _, item := range itemsToUpdate {
-					tx.Exec("DELETE FROM media_items WHERE relative_path = ?", item.oldRel)
-					tx.Exec(`
-						INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
-						VALUES (?, ?, ?, ?, ?, ?, ?)
-						ON CONFLICT(relative_path) DO UPDATE SET
-							type = excluded.type,
-							size_bytes = excluded.size_bytes,
-							tags_json = excluded.tags_json,
-							width = excluded.width,
-							height = excluded.height,
-							mtime_ms = excluded.mtime_ms
-					`, item.newRel, item.mType, item.size, item.tags, item.width, item.height, item.mtime)
-					movedCount++
-				}
-				_ = tx.Commit()
+			deletes := make([]string, 0, len(itemsToUpdate))
+			upserts := make([]mediaCacheRow, 0, len(itemsToUpdate))
+			for _, item := range itemsToUpdate {
+				deletes = append(deletes, item.oldRel)
+				upserts = append(upserts, mediaCacheRow{rel: item.newRel, mType: item.mType, size: item.size, tags: item.tags, width: item.width, height: item.height, mtime: item.mtime})
+				movedCount++
 			}
+			flushMediaCacheOps(database, deletes, upserts)
 		}
 	}
 
 	// Update moodboards / Canvas boards with the new folder prefix
 	_, _ = UpdateBoardsFolderPrefix(libraryRoot, cleanOldRel, newRel)
+	_ = RewriteFavoritePaths(libraryRoot, nil, map[string]string{cleanOldRel: newRel})
+	moveFolderAnnotations(libraryRoot, mBase, cleanOldRel, newRel)
 
 	return filepath.ToSlash(cleanOldRel), filepath.ToSlash(newRel), movedCount, nil
+}
+
+// moveFolderAnnotations carries analyzer annotations along when a media folder
+// moves. Folder paths are relative to the media folder.
+func moveFolderAnnotations(libraryRoot, mBase, oldRel, newRel string) {
+	mediaDir := filepath.Base(mBase)
+	folders := map[string]string{
+		filepath.ToSlash(filepath.Join(mediaDir, oldRel)): filepath.ToSlash(filepath.Join(mediaDir, newRel)),
+	}
+	if err := MoveAnnotations(libraryRoot, libraryRoot, nil, folders); err != nil {
+		log.Printf("[annotations] some did not follow a folder move in %s: %v", libraryRoot, err)
+	}
+}
+
+// MoveFileAnnotations carries analyzer annotations along when files move. The media
+// has already moved by then, so a failure is logged rather than undoing the move.
+func MoveFileAnnotations(srcRoot, dstRoot string, moves map[string]string) {
+	if err := MoveAnnotations(srcRoot, dstRoot, moves, nil); err != nil {
+		log.Printf("[annotations] some did not follow a move in %s: %v", srcRoot, err)
+	}
 }
 
 // MoveMediaFolder moves a folder (and its enclosed files/subfolders) into another target folder.
 func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (string, string, int, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
-	cleanSourceRel := strings.Trim(filepath.ToSlash(req.SourceFolderPath), "/")
-	cleanSourceRel = strings.TrimPrefix(strings.TrimPrefix(cleanSourceRel, "refvault_media/"), "refVault_Media/")
+	cleanSourceRel := StripMediaPrefix(req.SourceFolderPath)
 
-	cleanTargetRel := strings.Trim(filepath.ToSlash(req.TargetFolderPath), "/")
-	cleanTargetRel = strings.TrimPrefix(strings.TrimPrefix(cleanTargetRel, "refvault_media/"), "refVault_Media/")
+	cleanTargetRel := StripMediaPrefix(req.TargetFolderPath)
 
 	if cleanSourceRel == "" || cleanSourceRel == "." {
 		return "", "", 0, fmt.Errorf("cannot move root media directory")
@@ -495,7 +627,8 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 		oldDbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, cleanSourceRel)) + "/"
 		newDbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, newRel)) + "/"
 
-		rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height, mtime_ms FROM media_items WHERE relative_path LIKE ?", oldDbPrefix+"%")
+		lo, hi := mediaPrefixRange(oldDbPrefix)
+		rows, err := database.Query("SELECT relative_path, type, size_bytes, tags_json, width, height, mtime_ms FROM media_items WHERE relative_path >= ? AND relative_path < ?", lo, hi)
 		if err == nil {
 			type itemRecord struct {
 				oldRel string
@@ -519,30 +652,21 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 			}
 			rows.Close()
 
-			tx, txErr := database.Begin()
-			if txErr == nil {
-				for _, item := range itemsToUpdate {
-					tx.Exec("DELETE FROM media_items WHERE relative_path = ?", item.oldRel)
-					tx.Exec(`
-						INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
-						VALUES (?, ?, ?, ?, ?, ?, ?)
-						ON CONFLICT(relative_path) DO UPDATE SET
-							type = excluded.type,
-							size_bytes = excluded.size_bytes,
-							tags_json = excluded.tags_json,
-							width = excluded.width,
-							height = excluded.height,
-							mtime_ms = excluded.mtime_ms
-					`, item.newRel, item.mType, item.size, item.tags, item.width, item.height, item.mtime)
-					movedCount++
-				}
-				_ = tx.Commit()
+			deletes := make([]string, 0, len(itemsToUpdate))
+			upserts := make([]mediaCacheRow, 0, len(itemsToUpdate))
+			for _, item := range itemsToUpdate {
+				deletes = append(deletes, item.oldRel)
+				upserts = append(upserts, mediaCacheRow{rel: item.newRel, mType: item.mType, size: item.size, tags: item.tags, width: item.width, height: item.height, mtime: item.mtime})
+				movedCount++
 			}
+			flushMediaCacheOps(database, deletes, upserts)
 		}
 	}
 
 	// Update moodboards / Canvas boards with the new folder prefix
 	_, _ = UpdateBoardsFolderPrefix(libraryRoot, cleanSourceRel, newRel)
+	_ = RewriteFavoritePaths(libraryRoot, nil, map[string]string{cleanSourceRel: newRel})
+	moveFolderAnnotations(libraryRoot, mBase, cleanSourceRel, newRel)
 
 	return filepath.ToSlash(cleanSourceRel), filepath.ToSlash(newRel), movedCount, nil
 }
@@ -553,8 +677,7 @@ func MoveMediaFolder(libraryRoot string, req models.MoveMediaFolderRequest) (str
 func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) (int, int, error) {
 	mBase := GetMediaBaseDir(libraryRoot)
 
-	cleanRel := strings.Trim(filepath.ToSlash(req.FolderPath), "/")
-	cleanRel = strings.TrimPrefix(strings.TrimPrefix(cleanRel, "refvault_media/"), "refVault_Media/")
+	cleanRel := StripMediaPrefix(req.FolderPath)
 
 	if cleanRel == "" || cleanRel == "." {
 		return 0, 0, fmt.Errorf("cannot delete root media directory")
@@ -578,27 +701,42 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 
 	if req.Mode == "move_to_parent" {
 		movedMap := make(map[string]string)
+		var cacheDeletes []string
+		var cacheUpserts []mediaCacheRow
+		failedCount := 0
 		// Move all files inside targetAbs to parentDir
 		_ = filepath.WalkDir(targetAbs, func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return nil
 			}
 			filename := d.Name()
+			// The folder's own description describes the folder being removed.
+			if strings.EqualFold(filename, FolderMetaFilename) || strings.EqualFold(filename, legacyFolderMetaFilename) {
+				return nil
+			}
+			// Already moved along with its media file.
+			if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+				return nil
+			}
+			// A sidecar travels with its media file; only an orphan sidecar is
+			// moved on its own (as a plain file, below).
 			if IsSidecarFile(filename) {
+				if _, statErr := os.Stat(MediaPathForSidecar(path)); statErr == nil {
+					return nil
+				}
+			}
+
+			// Every other file is kept, media or not (notes, .psd, .blend, ...):
+			// the folder is removed afterwards, so skipping a file deletes it.
+			destPath, err := MoveFileUnique(path, parentDir, filename)
+			if err != nil {
+				failedCount++
 				return nil
 			}
 			mType := inferMediaType(filename)
-			if mType == "" {
+			if mType == "" || IsSidecarFile(filename) {
+				movedCount++
 				return nil
-			}
-
-			destPath := GetUniqueDestPath(parentDir, filename, path)
-			if err := os.Rename(path, destPath); err != nil {
-				if err := CopyFile(path, destPath); err == nil {
-					_ = os.Remove(path)
-				} else {
-					return nil
-				}
 			}
 			_ = RenameSidecar(path, destPath)
 
@@ -611,36 +749,33 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 
 			if database != nil {
 				w, h := lookupMediaDims(database, oldSlash)
-				database.Exec("DELETE FROM media_items WHERE relative_path = ?", oldSlash)
-				tagsJSON := movedItemTagsJSON(destPath, newSlash)
-				info, _ := os.Stat(destPath)
-				var size int64
-				var mtime int64
-				if info != nil {
+				cacheDeletes = append(cacheDeletes, oldSlash)
+				var size, mtime int64
+				if info, _ := os.Stat(destPath); info != nil {
 					size = info.Size()
 					mtime = info.ModTime().UnixMilli()
 				}
-				database.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(relative_path) DO UPDATE SET
-						type = excluded.type,
-						size_bytes = excluded.size_bytes,
-						tags_json = excluded.tags_json,
-						width = excluded.width,
-						height = excluded.height,
-						mtime_ms = excluded.mtime_ms
-				`, newSlash, mType, size, tagsJSON, w, h, mtime)
+				cacheUpserts = append(cacheUpserts, mediaCacheRow{rel: newSlash, mType: mType, size: size, tags: movedItemTagsJSON(destPath, newSlash), width: w, height: h, mtime: mtime})
 			}
 			movedCount++
 			return nil
 		})
 
+		flushMediaCacheOps(database, cacheDeletes, cacheUpserts)
+
 		if len(movedMap) > 0 {
 			_, _ = UpdateBoardsMediaPaths(libraryRoot, movedMap)
+			_ = RewriteFavoritePaths(libraryRoot, movedMap, nil)
+			MoveFileAnnotations(libraryRoot, libraryRoot, movedMap)
 		}
 
-		_ = os.RemoveAll(targetAbs)
+		// Never delete the folder while it still holds files that failed to move.
+		if failedCount > 0 {
+			return 0, movedCount, fmt.Errorf("%d file(s) could not be moved; the folder was kept", failedCount)
+		}
+		if err := RobustRemoveAll(targetAbs); err != nil {
+			return 0, movedCount, fmt.Errorf("files were moved but the folder could not be removed: %w", err)
+		}
 		return 0, movedCount, nil
 	}
 
@@ -650,7 +785,8 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 	dbPrefix := filepath.ToSlash(filepath.Join(mBaseRel, cleanRel)) + "/"
 
 	if database != nil {
-		database.Exec("DELETE FROM media_items WHERE relative_path LIKE ? OR relative_path = ?", dbPrefix+"%", filepath.ToSlash(filepath.Join(mBaseRel, cleanRel)))
+		lo, hi := mediaPrefixRange(dbPrefix)
+		database.Exec("DELETE FROM media_items WHERE (relative_path >= ? AND relative_path < ?) OR relative_path = ?", lo, hi, filepath.ToSlash(filepath.Join(mBaseRel, cleanRel)))
 	}
 
 	_ = filepath.WalkDir(targetAbs, func(path string, d os.DirEntry, err error) error {
@@ -663,6 +799,7 @@ func DeleteMediaFolder(libraryRoot string, req models.DeleteMediaFolderRequest) 
 	if err := os.RemoveAll(targetAbs); err != nil {
 		return 0, 0, fmt.Errorf("failed to delete folder: %w", err)
 	}
+	_ = RemoveFavoritePaths(libraryRoot, nil, []string{cleanRel})
 
 	return deletedCount, 0, nil
 }
@@ -673,13 +810,14 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 	database, _ := db.GetVaultDb(libraryRoot)
 
 	destCategory := strings.TrimSpace(req.TargetCategory)
-	destCategoryClean := strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(destCategory), "refvault_media/"), "refVault_Media/")
-	destCategoryClean = strings.Trim(destCategoryClean, "/")
+	destCategoryClean := StripMediaPrefix(destCategory)
 
 	var results []models.BatchMoveMediaItemResult
 	movedCount := 0
 	visited := make(map[string]bool)
 	boardPathReplacements := make(map[string]string)
+	var cacheDeletes []string
+	var cacheUpserts []mediaCacheRow
 
 	for _, srcRel := range req.MediaRelativePaths {
 		if visited[srcRel] {
@@ -711,14 +849,12 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 
 		_ = os.MkdirAll(destDir, 0755)
 
-		destOrigPath := GetUniqueDestPath(destDir, filename, origAbs)
-
-		if origAbs != destOrigPath {
-			if err := os.Rename(origAbs, destOrigPath); err != nil {
-				if err := CopyFile(origAbs, destOrigPath); err == nil {
-					_ = os.Remove(origAbs)
-				}
-			}
+		destOrigPath, err := MoveFileUnique(origAbs, destDir, filename)
+		if err != nil {
+			// Not moved: leave the file, its sidecar and its cache row alone.
+			continue
+		}
+		if destOrigPath != origAbs {
 			_ = RenameSidecar(origAbs, destOrigPath)
 		}
 
@@ -732,21 +868,9 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 
 		if database != nil {
 			w, h := lookupMediaDims(database, filepath.ToSlash(srcRel))
-			database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(srcRel))
-
-			mType := inferMediaType(filename)
+			cacheDeletes = append(cacheDeletes, filepath.ToSlash(srcRel))
 			if info, err := os.Stat(destOrigPath); err == nil {
-				database.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(relative_path) DO UPDATE SET
-						type = excluded.type,
-						size_bytes = excluded.size_bytes,
-						tags_json = excluded.tags_json,
-						width = excluded.width,
-						height = excluded.height,
-						mtime_ms = excluded.mtime_ms
-				`, forwardRelNewOrig, mType, info.Size(), tagsJSON, w, h, info.ModTime().UnixMilli())
+				cacheUpserts = append(cacheUpserts, mediaCacheRow{rel: forwardRelNewOrig, mType: inferMediaType(filename), size: info.Size(), tags: tagsJSON, width: w, height: h, mtime: info.ModTime().UnixMilli()})
 			}
 		}
 
@@ -758,11 +882,53 @@ func BatchMoveMedia(libraryRoot string, req models.BatchMoveMediaRequest) (int, 
 		movedCount++
 	}
 
+	flushMediaCacheOps(database, cacheDeletes, cacheUpserts)
+
 	if len(boardPathReplacements) > 0 {
 		_, _ = UpdateBoardsMediaPaths(libraryRoot, boardPathReplacements)
+		_ = RewriteFavoritePaths(libraryRoot, boardPathReplacements, nil)
+		MoveFileAnnotations(libraryRoot, libraryRoot, boardPathReplacements)
 	}
 
 	return movedCount, results, nil
+}
+
+// MoveFileUnique moves src into destDir under filename, or a free variant of
+// it when that name is taken, and returns the new path. The destination name
+// is claimed exclusively first (ReserveUniquePath), so a concurrent move or
+// upload of the same name can never be overwritten. When src already sits at
+// destDir/filename it is left in place.
+func MoveFileUnique(src, destDir, filename string) (string, error) {
+	if same := filepath.Join(destDir, filename); filepath.Clean(same) == filepath.Clean(src) {
+		return src, nil
+	}
+	dst, err := ReserveUniquePath(destDir, filename)
+	if err != nil {
+		return "", err
+	}
+	if err := moveFileStrict(src, dst); err != nil {
+		_ = os.Remove(dst)
+		return "", err
+	}
+	return dst, nil
+}
+
+// moveFileStrict moves src to dst, falling back to copy+delete across volumes.
+// It only reports success when the file exists at dst and is gone from src; on
+// failure it removes any partial copy so the original stays the only version.
+func moveFileStrict(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	if err := CopyFile(src, dst); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := RobustRemove(src); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 // MoveMediaToProject moves a list of media relative paths from sourceRootPath project to targetProjectPath project.
@@ -783,8 +949,7 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 	srcDb, _ := db.GetVaultDb(srcRoot)
 	tgtDb, _ := db.GetVaultDb(tgtRoot)
 
-	targetFolderClean := strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(req.TargetFolder), "refvault_media/"), "refVault_Media/")
-	targetFolderClean = strings.Trim(targetFolderClean, "/")
+	targetFolderClean := StripMediaPrefix(req.TargetFolder)
 
 	// The destination folder is client input; it may be the target project's
 	// media folder or any subfolder of it, nothing else. Checked before any
@@ -798,7 +963,10 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 
 	movedCount := 0
 	var movedItems []string
+	movedPaths := make(map[string]string)
 	visited := make(map[string]bool)
+	var srcDeletes []string
+	var tgtUpserts []mediaCacheRow
 
 	for _, srcRel := range req.MediaRelativePaths {
 		if visited[srcRel] {
@@ -826,28 +994,19 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 		}
 		_ = os.MkdirAll(destDir, 0755)
 
-		destOrigPath := GetUniqueDestPath(destDir, filename, origAbs)
-
-		if err := os.Rename(origAbs, destOrigPath); err != nil {
-			if err := CopyFile(origAbs, destOrigPath); err == nil {
-				_ = os.Remove(origAbs)
-			}
+		destOrigPath, err := MoveFileUnique(origAbs, destDir, filename)
+		if err != nil {
+			// Not moved: keep the sidecar and cache row with the original file.
+			continue
 		}
-		origSidecar := GetSidecarPath(origAbs)
-		destSidecar := GetSidecarPath(destOrigPath)
-		if _, err := os.Stat(origSidecar); err == nil {
-			_ = os.MkdirAll(filepath.Dir(destSidecar), 0755)
-			if err := os.Rename(origSidecar, destSidecar); err != nil {
-				if err := CopyFile(origSidecar, destSidecar); err == nil {
-					_ = os.Remove(origSidecar)
-				}
-			}
-		}
+		// Sidecars follow their file, across volumes too, and never replace a
+		// sidecar already at the destination.
+		_ = RenameSidecar(origAbs, destOrigPath)
 
 		var w, h interface{}
 		if srcDb != nil {
 			w, h = lookupMediaDims(srcDb, filepath.ToSlash(srcRel))
-			srcDb.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(srcRel))
+			srcDeletes = append(srcDeletes, filepath.ToSlash(srcRel))
 		}
 
 		relNewOrig, _ := filepath.Rel(tgtRoot, destOrigPath)
@@ -857,23 +1016,31 @@ func MoveMediaToProject(req models.MoveMediaToProjectRequest) (int, []string, er
 
 		if tgtDb != nil {
 			if info, err := os.Stat(destOrigPath); err == nil {
-				tgtDb.Exec(`
-					INSERT INTO media_items (relative_path, type, size_bytes, tags_json, width, height, mtime_ms)
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(relative_path) DO UPDATE SET
-						type = excluded.type,
-						size_bytes = excluded.size_bytes,
-						tags_json = excluded.tags_json,
-						width = excluded.width,
-						height = excluded.height,
-						mtime_ms = excluded.mtime_ms
-				`, forwardRelNewOrig, mType, info.Size(), tagsJSON, w, h, info.ModTime().UnixMilli())
+				tgtUpserts = append(tgtUpserts, mediaCacheRow{rel: forwardRelNewOrig, mType: mType, size: info.Size(), tags: tagsJSON, width: w, height: h, mtime: info.ModTime().UnixMilli()})
 			}
 		}
 
 		movedItems = append(movedItems, forwardRelNewOrig)
+		movedPaths[filepath.ToSlash(srcRel)] = forwardRelNewOrig
 		movedCount++
+
+		// Carry the favorite star over to the target project.
+		if favs, _, err := GetProjectFavorites(srcRoot); err == nil {
+			_, srcRest := splitMediaPrefix(normalizeMediaPath(srcRel))
+			for _, f := range favs {
+				if _, rest := splitMediaPrefix(f); strings.EqualFold(rest, srcRest) {
+					_ = RemoveFavoritePaths(srcRoot, []string{srcRel}, nil)
+					on := true
+					_, _, _ = ToggleProjectFavorite(tgtRoot, forwardRelNewOrig, &on)
+					break
+				}
+			}
+		}
 	}
+
+	flushMediaCacheOps(srcDb, srcDeletes, nil)
+	flushMediaCacheOps(tgtDb, nil, tgtUpserts)
+	MoveFileAnnotations(srcRoot, tgtRoot, movedPaths)
 
 	return movedCount, movedItems, nil
 }
@@ -884,6 +1051,7 @@ func BatchDeleteMedia(libraryRoot string, req models.BatchDeleteMediaRequest) (i
 	database, _ := db.GetVaultDb(libraryRoot)
 
 	deletedCount := 0
+	var deletedPaths []string
 	visited := make(map[string]bool)
 
 	for _, rel := range req.MediaRelativePaths {
@@ -901,15 +1069,23 @@ func BatchDeleteMedia(libraryRoot string, req models.BatchDeleteMediaRequest) (i
 			continue
 		}
 
-		_ = os.Remove(origAbs)
+		if err := RobustRemove(origAbs); err != nil {
+			// Still on disk (e.g. locked): keep its sidecar and cache row.
+			continue
+		}
 		_ = RemoveSidecar(origAbs)
 
-		if database != nil {
-			database.Exec("DELETE FROM media_items WHERE relative_path = ?", filepath.ToSlash(rel))
-		}
+		deletedPaths = append(deletedPaths, rel)
 		deletedCount++
 	}
 
+	cacheDeletes := make([]string, 0, len(deletedPaths))
+	for _, rel := range deletedPaths {
+		cacheDeletes = append(cacheDeletes, filepath.ToSlash(rel))
+	}
+	flushMediaCacheOps(database, cacheDeletes, nil)
+
+	_ = RemoveFavoritePaths(libraryRoot, deletedPaths, nil)
 	return deletedCount, nil
 }
 
@@ -976,13 +1152,19 @@ func RobustRemoveAll(targetPath string) error {
 		return nil
 	}
 
-	// First pass: Clear read-only flags so Windows NTFS allows deletion
-	_ = filepath.WalkDir(targetPath, func(path string, d os.DirEntry, err error) error {
-		if err == nil {
-			_ = os.Chmod(path, 0666)
-		}
-		return nil
-	})
+	// First pass: Clear read-only flags so Windows NTFS allows deletion.
+	// Only regular files, and only on Windows: on POSIX, permissions do not
+	// block unlinking, and chmod 0666 on a directory removes its execute bit,
+	// which makes the tree untraversable and the delete fail half-way. Symlinks
+	// are skipped so a link's target outside the tree is never modified.
+	if runtime.GOOS == "windows" {
+		_ = filepath.WalkDir(targetPath, func(path string, d os.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				_ = os.Chmod(path, 0666)
+			}
+			return nil
+		})
+	}
 
 	var lastErr error
 	for attempt := 0; attempt < 6; attempt++ {
@@ -1001,10 +1183,14 @@ func RobustRemoveAll(targetPath string) error {
 
 // RobustRemove removes a single file on Windows, clearing read-only attributes and retrying if temporarily locked.
 func RobustRemove(targetPath string) error {
-	if _, err := os.Stat(targetPath); os.IsNotExist(err) {
+	info, err := os.Lstat(targetPath)
+	if os.IsNotExist(err) {
 		return nil
 	}
-	_ = os.Chmod(targetPath, 0666)
+	// Clear the read-only flag of regular files only (Windows): see RobustRemoveAll.
+	if runtime.GOOS == "windows" && err == nil && info.Mode().IsRegular() {
+		_ = os.Chmod(targetPath, 0666)
+	}
 
 	var lastErr error
 	for attempt := 0; attempt < 6; attempt++ {
@@ -1016,4 +1202,3 @@ func RobustRemove(targetPath string) error {
 	}
 	return lastErr
 }
-

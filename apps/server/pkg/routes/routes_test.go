@@ -1517,5 +1517,3 @@ func TestConcurrentScanAndRouteWrites(t *testing.T) {
 	t.Logf("Concurrent /api/media/tags finished in: %v", <-tagDurationChan)
 	t.Logf("Concurrent /api/media/delete finished in: %v", <-deleteDurationChan)
 }
-
-

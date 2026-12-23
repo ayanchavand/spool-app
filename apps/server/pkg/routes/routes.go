@@ -76,11 +76,48 @@ func samePath(a, b string) bool {
 	return ca == cb
 }
 
+// isVideoFolder reports whether dir is a library video folder: a directory
+// holding main.mp4 or a clips/ folder (the scanner's definition), outside the
+// media tree, below the videos base folder and not the cache folder. Delete
+// endpoints that remove a whole video use it so a stray path can never wipe
+// refvault_videos, refvault_media, boards or the library itself.
+func isVideoFolder(canonicalRoot, dir string) bool {
+	if samePath(dir, canonicalRoot) || !isContained(canonicalRoot, dir) {
+		return false
+	}
+	rel, err := filepath.Rel(canonicalRoot, dir)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || isMediaTreeRel(rel) {
+		return false
+	}
+	first := strings.ToLower(strings.SplitN(rel, "/", 2)[0])
+	if first == ".vault" || first == "boards" {
+		return false
+	}
+	if services.IsVideosDirName(rel) {
+		return false
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "main.mp4")); err == nil && fi.Mode().IsRegular() {
+		return true
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "clips")); err == nil && fi.IsDir() {
+		return true
+	}
+	return false
+}
+
 // isMediaTreeRel reports whether a library-relative path is the media folder
 // (refvault_media / refVault_Media) or something inside it.
 func isMediaTreeRel(rel string) bool {
 	first := strings.SplitN(strings.Trim(filepath.ToSlash(rel), "/"), "/", 2)[0]
-	return strings.EqualFold(first, "refvault_media")
+	return services.IsMediaDirName(first)
 }
 
 // syncVideoCache refreshes the cache rows of one video after a write that only
@@ -102,36 +139,68 @@ func getUniqueDestPath(destDir, filename, srcPath string) string {
 	return services.GetUniqueDestPath(destDir, filename, srcPath)
 }
 
-// saveUploadAtomic streams body into a temp file beside dst and renames it into
-// place only on success, so a failed or aborted upload never destroys an
-// existing file at dst.
-func saveUploadAtomic(dst string, body io.Reader) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".upload-*.tmp")
+// streamToTemp writes body into a new temp file in dir and returns its path.
+func streamToTemp(dir string, body io.Reader) (string, error) {
+	tmp, err := os.CreateTemp(dir, ".upload-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmpPath := tmp.Name()
 	bw := bufio.NewWriterSize(tmp, 4*1024*1024)
 	if _, err := io.Copy(bw, body); err != nil {
 		tmp.Close()
 		_ = os.Remove(tmpPath)
-		return err
+		return "", err
 	}
 	if err := bw.Flush(); err != nil {
 		tmp.Close()
 		_ = os.Remove(tmpPath)
-		return err
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
-		return err
+		return "", err
 	}
 	_ = os.Chmod(tmpPath, 0644)
+	return tmpPath, nil
+}
+
+// saveUploadAtomic streams body into a temp file beside dst and renames it into
+// place only on success, so a failed or aborted upload never destroys an
+// existing file at dst. It replaces dst on purpose (e.g. a video's main.mp4);
+// use saveUploadUnique when an existing file must never be overwritten.
+func saveUploadAtomic(dst string, body io.Reader) error {
+	tmpPath, err := streamToTemp(filepath.Dir(dst), body)
+	if err != nil {
+		return err
+	}
 	if err := os.Rename(tmpPath, dst); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
 	return nil
+}
+
+// saveUploadUnique streams body to a new file named fileName (or a free
+// variant of it) in dir and returns the final path. The name is claimed
+// exclusively only once the upload is complete, so concurrent uploads of the
+// same name each keep their own file and never overwrite an existing one.
+func saveUploadUnique(dir, fileName string, body io.Reader) (string, error) {
+	tmpPath, err := streamToTemp(dir, body)
+	if err != nil {
+		return "", err
+	}
+	dst, err := services.ReserveUniquePath(dir, fileName)
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		_ = os.Remove(dst)
+		return "", err
+	}
+	return dst, nil
 }
 
 type resolvedRootCacheEntry struct {
@@ -242,15 +311,7 @@ func resolveAndValidateLibraryRoot(rootPath string) (string, *models.ApiErrorRes
 		return "", &models.ApiErrorResponse{Error: "INVALID_LIBRARY_ROOT", Message: "rootPath must identify a directory."}, http.StatusBadRequest
 	}
 
-	cleanReal := filepath.Clean(realPath)
-	if cleanReal == filepath.Clean(getProjectsBaseDir()) {
-		_, projects, err := scanProjects()
-		if err == nil && len(projects) > 0 {
-			cleanReal = filepath.Clean(projects[0].Path)
-		}
-	}
-
-	result := filepath.ToSlash(cleanReal)
+	result := filepath.ToSlash(filepath.Clean(realPath))
 	setCachedResolvedRoot(pathToValidate, result)
 	return result, nil, http.StatusOK
 }
@@ -305,76 +366,25 @@ func randomShortUUID() string {
 }
 
 func getProjectsBaseDir() string {
-	baseDir := services.GetDefaultLibraryRoot()
-	_ = os.MkdirAll(baseDir, 0755)
-	return baseDir
+	return services.GetProjectsRoot()
 }
 
-func scanProjects() (string, []models.ProjectInfo, error) {
-	baseDir := getProjectsBaseDir()
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
-		return baseDir, nil, err
-	}
-
-	entries, err := os.ReadDir(baseDir)
-	if err != nil {
-		return baseDir, nil, err
-	}
-
-	var projects []models.ProjectInfo
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if strings.HasPrefix(name, ".") || name == "node_modules" || strings.EqualFold(name, "refvault_videos") || strings.EqualFold(name, "refvault_media") {
-			continue
-		}
-
-		projPath := filepath.Join(baseDir, name)
-
-		vPath := filepath.Join(projPath, "refvault_videos")
-		mPath := filepath.Join(projPath, "refvault_media")
-
-		if _, err := os.Stat(vPath); err != nil {
-			altV := filepath.Join(projPath, "refVault_Videos")
-			if _, err2 := os.Stat(altV); err2 != nil {
-				_ = os.MkdirAll(vPath, 0755)
-			}
-		}
-		if _, err := os.Stat(mPath); err != nil {
-			altM := filepath.Join(projPath, "refVault_Media")
-			if _, err2 := os.Stat(altM); err2 != nil {
-				_ = os.MkdirAll(mPath, 0755)
-			}
-		}
-
-		projects = append(projects, models.ProjectInfo{
-			Name: name,
-			Path: filepath.ToSlash(projPath),
-		})
-	}
-
-	if len(projects) == 0 {
-		_ = os.MkdirAll(filepath.Join(baseDir, "refvault_videos"), 0755)
-		_ = os.MkdirAll(filepath.Join(baseDir, "refvault_media"), 0755)
-		projName := filepath.Base(baseDir)
-		if projName == "" || projName == "/" || projName == "\\" || strings.HasSuffix(projName, ":") {
-			projName = "Main Vault"
-		}
-		projects = append(projects, models.ProjectInfo{
-			Name: projName,
-			Path: filepath.ToSlash(baseDir),
-		})
-	}
-
-	return filepath.ToSlash(baseDir), projects, nil
+// scanProjects lists the projects in the projects folder (services.FindProjects).
+// offline reports that the saved folder is on a disconnected drive and this is
+// the local stand-in. It only reads: nothing is adopted or created, and a
+// missing projects folder simply has no projects.
+func scanProjects() (baseDir string, projects []models.ProjectInfo, offline bool) {
+	baseDir, offline = services.ResolveProjectsRoot()
+	return filepath.ToSlash(baseDir), services.FindProjects(baseDir), offline
 }
 
 func createProjectByName(name string) (models.ProjectInfo, error) {
 	return createProjectInBaseDir(name, "")
 }
 
+// createProjectInBaseDir creates a new project folder (never reusing an
+// existing one) inside the projects folder and lays it out with
+// services.InitProject.
 func createProjectInBaseDir(name string, baseDirOverride string) (models.ProjectInfo, error) {
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" {
@@ -384,9 +394,10 @@ func createProjectInBaseDir(name string, baseDirOverride string) (models.Project
 	baseDir := strings.TrimSpace(baseDirOverride)
 	if baseDir == "" {
 		baseDir = getProjectsBaseDir()
-	} else {
-		baseDir = filepath.ToSlash(filepath.Clean(baseDir))
-		_ = os.MkdirAll(baseDir, 0755)
+	}
+	baseDir = filepath.Clean(baseDir)
+	if !services.PathDriveOnline(baseDir) {
+		return models.ProjectInfo{}, fmt.Errorf("%w: %s", services.ErrDriveOffline, baseDir)
 	}
 
 	dirName := sanitizeDirectoryName(cleanName)
@@ -394,25 +405,27 @@ func createProjectInBaseDir(name string, baseDirOverride string) (models.Project
 		dirName = "project-" + randomShortUUID()
 	}
 
-	targetPath := filepath.Join(baseDir, dirName)
-	if _, err := os.Stat(targetPath); err == nil {
-		counter := 1
-		for {
-			candidate := fmt.Sprintf("%s-%d", targetPath, counter)
-			if _, err := os.Stat(candidate); os.IsNotExist(err) {
-				targetPath = candidate
-				break
-			}
-			counter++
-		}
-	}
-
-	if err := os.MkdirAll(targetPath, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0755); err != nil {
 		return models.ProjectInfo{}, err
 	}
+	// Claim the folder with an exclusive Mkdir so a new project never lands
+	// in (and merges with) an existing folder, even under concurrent creates.
+	base := filepath.Join(baseDir, dirName)
+	targetPath := base
+	for counter := 1; ; counter++ {
+		err := os.Mkdir(targetPath, 0755)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) {
+			return models.ProjectInfo{}, err
+		}
+		targetPath = fmt.Sprintf("%s-%d", base, counter)
+	}
 
-	_ = os.MkdirAll(filepath.Join(targetPath, "refvault_videos"), 0755)
-	_ = os.MkdirAll(filepath.Join(targetPath, "refvault_media"), 0755)
+	if _, _, err := services.InitProject(targetPath); err != nil {
+		return models.ProjectInfo{}, err
+	}
 
 	cleanPath := filepath.ToSlash(filepath.Clean(targetPath))
 	return models.ProjectInfo{
@@ -422,26 +435,7 @@ func createProjectInBaseDir(name string, baseDirOverride string) (models.Project
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
-	if _, err = io.Copy(bufWriter, in); err != nil {
-		return err
-	}
-	if err := bufWriter.Flush(); err != nil {
-		return err
-	}
-	return out.Close()
+	return services.CopyFile(src, dst)
 }
 
 // isAllowedOrigin accepts same-origin requests, the Tauri webview, and local

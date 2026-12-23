@@ -26,6 +26,21 @@ import (
 
 var uniquePathSuffixRe = regexp.MustCompile(`^(.*)_(\d+)$`)
 
+// isLegacyFlatLibrary reports whether root predates the refvault_videos /
+// refvault_media layout: it has neither content folder, so videos and media
+// are found by scanning the root itself.
+//
+// A drive root is never one: without content folders it would mean indexing
+// every file on the drive.
+func isLegacyFlatLibrary(root string) bool {
+	if clean := filepath.Clean(root); filepath.Dir(clean) == clean {
+		return false
+	}
+	_, hasVideos := VideosDirPath(root)
+	_, hasMedia := MediaDirPath(root)
+	return !hasVideos && !hasMedia
+}
+
 func toForwardSlash(p string) string {
 	return filepath.ToSlash(p)
 }
@@ -37,17 +52,55 @@ func CopyFile(src, dst string) error {
 	}
 	defer in.Close()
 
+	// Copying a file onto itself (same path, or the same file through a
+	// symlink or another spelling) would truncate it before it is read, and
+	// callers that delete src after a "successful" copy would lose it.
+	if srcInfo, err := in.Stat(); err == nil {
+		if dstInfo, err := os.Stat(dst); err == nil && os.SameFile(srcInfo, dstInfo) {
+			return fmt.Errorf("copy source and destination are the same file: %s", dst)
+		}
+	}
+
 	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 
 	bufWriter := bufio.NewWriterSize(out, 4*1024*1024)
 	if _, err = io.Copy(bufWriter, in); err != nil {
+		out.Close()
 		return err
 	}
-	return bufWriter.Flush()
+	if err := bufWriter.Flush(); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	// A failed close can mean the data never reached the disk; report it so
+	// a move does not delete the source after a truncated copy.
+	return out.Close()
+}
+
+// ReserveUniquePath picks a free name for filename in destDir and claims it by
+// creating an empty placeholder file exclusively (O_EXCL), so two concurrent
+// writers can never pick the same name. The caller then renames or writes its
+// data onto the returned path, and removes it if that fails.
+func ReserveUniquePath(destDir, filename string) (string, error) {
+	for attempt := 0; attempt < 1000; attempt++ {
+		candidate := GetUniqueDestPath(destDir, filename, "")
+		f, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err == nil {
+			f.Close()
+			return candidate, nil
+		}
+		if !os.IsExist(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("could not find a free file name for %s", filename)
 }
 
 func GetUniqueDestPath(destDir, filename, srcPath string) string {
@@ -281,7 +334,7 @@ func findVideoDirs(rootPath, currentPath string) ([]discoveredVideo, error) {
 
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() && name != ".vault" && name != "node_modules" && name != "clips" && name != "refvault_media" && name != "refVault_Media" {
+		if entry.IsDir() && name != ".vault" && name != "node_modules" && name != "clips" && !IsMediaDirName(name) {
 			subResults, err := findVideoDirs(rootPath, filepath.Join(currentPath, entry.Name()))
 			if err == nil {
 				results = append(results, subResults...)
@@ -299,19 +352,19 @@ func SyncVaultCache(libraryRoot string) error {
 		return err
 	}
 
-	videoRootDir := filepath.Join(libraryRoot, "refvault_videos")
-	if _, err := os.Stat(videoRootDir); os.IsNotExist(err) {
-		altVideoRootDir := filepath.Join(libraryRoot, "refVault_Videos")
-		if info, err := os.Stat(altVideoRootDir); err == nil && info.IsDir() {
-			videoRootDir = altVideoRootDir
-		} else {
+	// Videos live in refvault_videos. Only a legacy flat library (no content
+	// folders at all) is scanned from its root; a project that simply has no
+	// videos folder yet has no videos.
+	videoRootDir, hasVideosDir := VideosDirPath(libraryRoot)
+	var discovered []discoveredVideo
+	if hasVideosDir || isLegacyFlatLibrary(libraryRoot) {
+		if !hasVideosDir {
 			videoRootDir = libraryRoot
 		}
-	}
-
-	discovered, err := findVideoDirs(libraryRoot, videoRootDir)
-	if err != nil {
-		return fmt.Errorf("failed scanning video directories: %w", err)
+		discovered, err = findVideoDirs(libraryRoot, videoRootDir)
+		if err != nil {
+			return fmt.Errorf("failed scanning video directories: %w", err)
+		}
 	}
 
 	// Phase 1: snapshot what the cache already knows, without a transaction.
@@ -424,6 +477,19 @@ func SyncVaultCache(libraryRoot string) error {
 		}
 	}
 
+	var staleVideos []string
+	for rel := range existing {
+		if !foundRelPaths[rel] {
+			staleVideos = append(staleVideos, rel)
+		}
+	}
+
+	// Nothing changed on disk: skip the write transaction entirely.
+	if len(toUpsert) == 0 && len(staleVideos) == 0 {
+		lastSyncTimes.Store(syncKey(syncKindVault, libraryRoot), time.Now())
+		return nil
+	}
+
 	// Phase 3: one short write transaction with everything already in memory.
 	tx, err := database.Begin()
 	if err != nil {
@@ -476,11 +542,9 @@ func SyncVaultCache(libraryRoot string) error {
 	// Clean up stale video records in DB. Only rows that were already present
 	// in the phase-1 snapshot are candidates: a video created by another
 	// request while this scan was running was never looked for on disk.
-	for rel := range existing {
-		if !foundRelPaths[rel] {
-			tx.Exec("DELETE FROM videos WHERE relative_path = ?", rel)
-			tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", rel)
-		}
+	for _, rel := range staleVideos {
+		tx.Exec("DELETE FROM videos WHERE relative_path = ?", rel)
+		tx.Exec("DELETE FROM clips WHERE video_relative_path = ?", rel)
 	}
 
 	err = tx.Commit()
@@ -673,8 +737,17 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 	re := regexp.MustCompile(`(?i)^scene_(\d+)\.mp4$`)
 	match := re.FindStringSubmatch(clipFileName)
 
-	// Remove target clip file with retry for Windows file locks
-	_ = RobustRemove(clipPath)
+	// Remove target clip file with retry for Windows file locks. If it is
+	// still there (locked by a player), stop: renumbering the other clips and
+	// clips.json now would leave the metadata out of step with the files.
+	if err := RobustRemove(clipPath); err != nil {
+		return fmt.Errorf("the clip could not be deleted (it may be open in another program): %w", err)
+	}
+	clipRel := func(name string) string {
+		rel, _ := filepath.Rel(libraryRoot, filepath.Join(filepath.Dir(clipPath), name))
+		return toForwardSlash(rel)
+	}
+	_ = RetireAnnotations(libraryRoot, clipRel(clipFileName))
 
 	clipsMetadataPath := filepath.Join(videoDirPath, "clips.json")
 	var clipsMetadata map[string]interface{}
@@ -714,11 +787,20 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 
 	sort.Ints(remainingIndices)
 
+	renamedClips := make(map[string]string)
 	for _, idx := range remainingIndices {
 		oldName := fmt.Sprintf("scene_%02d.mp4", idx)
 		newName := fmt.Sprintf("scene_%02d.mp4", idx-1)
-		_ = os.Rename(filepath.Join(clipsDir, oldName), filepath.Join(clipsDir, newName))
+		// Never rename over a clip that is still there (e.g. mixed scene_2 /
+		// scene_02 naming): that would silently replace it.
+		if _, err := os.Lstat(filepath.Join(clipsDir, newName)); err == nil {
+			continue
+		}
+		if err := os.Rename(filepath.Join(clipsDir, oldName), filepath.Join(clipsDir, newName)); err == nil {
+			renamedClips[clipRel(oldName)] = clipRel(newName)
+		}
 	}
+	MoveFileAnnotations(libraryRoot, libraryRoot, renamedClips)
 
 	// Update clips.json keys
 	updatedMetadata := make(map[string]interface{})
@@ -746,15 +828,57 @@ func ResequenceSceneClips(libraryRoot, videoDirPath, videoRelPath, clipPath stri
 	var splitPlan map[string]interface{}
 	if err := ReadJSONFile(splitPlanPath, &splitPlan); err == nil && splitPlan != nil {
 		if segsRaw, ok := splitPlan["segments"].([]interface{}); ok && len(segsRaw) > 0 {
-			segmentIndex := deletedIndex - 1
-			if segmentIndex >= 0 && segmentIndex < len(segsRaw) {
-				splitPlan["segments"] = append(segsRaw[:segmentIndex], segsRaw[segmentIndex+1:]...)
+			if updated, ok := removeSplitPlanSegmentForClip(segsRaw, deletedIndex); ok {
+				splitPlan["segments"] = updated
 				_ = WriteJSONFile(splitPlanPath, splitPlan)
+			} else {
+				// Legacy plans (no "clip" field): segment i produced scene_(i+1).
+				segmentIndex := deletedIndex - 1
+				if segmentIndex >= 0 && segmentIndex < len(segsRaw) {
+					splitPlan["segments"] = append(segsRaw[:segmentIndex], segsRaw[segmentIndex+1:]...)
+					_ = WriteJSONFile(splitPlanPath, splitPlan)
+				}
 			}
 		}
 	}
 
 	return syncVideoAfterClipChange(libraryRoot, videoRelPath)
+}
+
+// removeSplitPlanSegmentForClip drops the segment that produced scene_<deletedIndex>
+// and renumbers the "clip" field of later segments to match the resequenced
+// files. It returns ok=false when the plan has no "clip" fields (legacy format).
+func removeSplitPlanSegmentForClip(segs []interface{}, deletedIndex int) ([]interface{}, bool) {
+	keyRe := regexp.MustCompile(`(?i)^scene_(\d+)$`)
+	hasClipField := false
+	out := make([]interface{}, 0, len(segs))
+	for _, raw := range segs {
+		seg, isMap := raw.(map[string]interface{})
+		clip, hasClip := "", false
+		if isMap {
+			clip, hasClip = seg["clip"].(string)
+		}
+		if !hasClip {
+			out = append(out, raw)
+			continue
+		}
+		hasClipField = true
+		m := keyRe.FindStringSubmatch(clip)
+		if m == nil {
+			out = append(out, raw)
+			continue
+		}
+		var idx int
+		fmt.Sscanf(m[1], "%d", &idx)
+		if idx == deletedIndex {
+			continue
+		}
+		if idx > deletedIndex {
+			seg["clip"] = fmt.Sprintf("scene_%02d", idx-1)
+		}
+		out = append(out, seg)
+	}
+	return out, hasClipField
 }
 
 // syncVideoAfterClipChange refreshes just the affected video's cache rows,
@@ -891,14 +1015,12 @@ func SyncMediaCache(libraryRoot string) error {
 		return err
 	}
 
-	mediaRootDir := filepath.Join(libraryRoot, "refvault_media")
-	if _, err := os.Stat(mediaRootDir); os.IsNotExist(err) {
-		altMediaRootDir := filepath.Join(libraryRoot, "refVault_Media")
-		if info, err := os.Stat(altMediaRootDir); err == nil && info.IsDir() {
-			mediaRootDir = altMediaRootDir
-		} else {
-			mediaRootDir = libraryRoot
-		}
+	// Media lives in refvault_media; only a legacy flat library is scanned
+	// from its root. A missing media folder in a project means no media (the
+	// walk below finds nothing and stale rows are dropped).
+	mediaRootDir, hasMediaDir := MediaDirPath(libraryRoot)
+	if !hasMediaDir && isLegacyFlatLibrary(libraryRoot) {
+		mediaRootDir = libraryRoot
 	}
 
 	// Phase 1: Query existing modification times non-transactionally (shared read lock)
@@ -936,7 +1058,7 @@ func SyncMediaCache(libraryRoot string) error {
 
 		if d.IsDir() {
 			name := d.Name()
-			if name == ".vault" || name == "node_modules" || name == ".git" || name == "refvault_videos" || name == "refVault_Videos" {
+			if name == ".vault" || name == "node_modules" || name == ".git" || IsVideosDirName(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -970,14 +1092,9 @@ func SyncMediaCache(libraryRoot string) error {
 		if err == nil && sidecarMeta != nil {
 			tags = sidecarMeta.Tags
 		} else {
+			// No sidecar is written here: folder-derived tags can be recomputed at
+			// any time, so a sidecar is only created when the user sets metadata.
 			tags = ExtractTagsFromPath(forwardRel)
-			// Only create a sidecar when none exists. A sidecar that exists but
-			// failed to read/parse must not be overwritten with folder-derived tags.
-			if os.IsNotExist(err) {
-				_ = WriteSidecar(path, &SidecarMetadata{
-					Tags: tags,
-				})
-			}
 		}
 		tagsBytes, _ := json.Marshal(tags)
 
@@ -1001,6 +1118,21 @@ func SyncMediaCache(libraryRoot string) error {
 
 	if err != nil {
 		return err
+	}
+
+	// Stale rows: only those in the phase-1 snapshot that the walk did not find.
+	// A row inserted by a concurrent move while the walk ran is not a candidate.
+	var stale []string
+	for rel := range existingMtimes {
+		if !foundPaths[rel] {
+			stale = append(stale, rel)
+		}
+	}
+
+	// Nothing changed on disk: skip the write transaction entirely.
+	if len(toUpsert) == 0 && len(stale) == 0 {
+		lastSyncTimes.Store(syncKey(syncKindMedia, libraryRoot), time.Now())
+		return nil
 	}
 
 	// Phase 3: Short atomic database transaction committing all prepared items
@@ -1035,22 +1167,9 @@ func SyncMediaCache(libraryRoot string) error {
 	}
 
 	// Purge deleted items
-	rows, err := tx.Query("SELECT relative_path FROM media_items")
-	if err == nil {
-		var stale []string
-		for rows.Next() {
-			var rel string
-			if err := rows.Scan(&rel); err == nil {
-				if !foundPaths[rel] {
-					stale = append(stale, rel)
-				}
-			}
-		}
-		rows.Close()
-		for _, rel := range stale {
-			if _, err := tx.Exec("DELETE FROM media_items WHERE relative_path = ?", rel); err != nil {
-				return fmt.Errorf("failed to delete stale media item %s: %w", rel, err)
-			}
+	for _, rel := range stale {
+		if _, err := tx.Exec("DELETE FROM media_items WHERE relative_path = ?", rel); err != nil {
+			return fmt.Errorf("failed to delete stale media item %s: %w", rel, err)
 		}
 	}
 
@@ -1124,7 +1243,7 @@ func GetSingleCachedVideo(libraryRoot, videoRelPath string) (*models.ScannedVide
 		FROM videos 
 		WHERE relative_path = ?
 	`, videoRelPath).Scan(&v.RelativePath, &v.MainVideoPath, &thumb, &metaP, &metaJ, &clipsP, &hasMainVid)
-	
+
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil

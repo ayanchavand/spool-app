@@ -789,8 +789,6 @@ func FetchPinterestBoardInfo(target PinterestTarget) (*models.PinterestPreviewRe
 	return fetchPinterestBoardInfoWithSession(client, csrfToken, target)
 }
 
-
-
 // FetchAllPinterestPins fetches all pins up to maxPins using bookmark pagination.
 func FetchAllPinterestPins(ctx context.Context, target PinterestTarget, maxPins int) ([]models.PinterestPinItem, *models.PinterestPreviewResponse, error) {
 	client, csrfToken, err := createPinterestSession()
@@ -1049,7 +1047,6 @@ func scrapeHTMLPinImages(client *http.Client, pageURL, boardName string, existin
 	}
 	return pins
 }
-
 
 func fetchPinterestPreviewViaHTMLScraping(client *http.Client, target PinterestTarget) (*models.PinterestPreviewResponse, error) {
 	req, err := http.NewRequest("GET", target.CanonicalURL, nil)
@@ -1370,4 +1367,3 @@ func guessExtensionFromURL(rawURL string) string {
 func sanitizeMediaFilename(name string) string {
 	return CleanFileName(name)
 }
-

@@ -254,9 +254,8 @@ func runWindowsMessageLoop() {
 }
 
 func handleDeviceChangeEvent(wParam, lParam uintptr) {
-	driveService := GetDriveService()
-
 	if wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE {
+		driveService := GetDriveService()
 		var affectedDrives []string
 
 		if lParam != 0 {
@@ -273,9 +272,11 @@ func handleDeviceChangeEvent(wParam, lParam uintptr) {
 			}
 		}
 
-		// Fallback: If no unitmask parsed, check all drives
+		// Not about a volume (e.g. a serial port): compare with the drives that
+		// are really there instead of reporting every drive as changed.
 		if len(affectedDrives) == 0 {
-			affectedDrives = getAvailableDriveRoots()
+			driveService.pollDrives()
+			return
 		}
 
 		for _, drive := range affectedDrives {
@@ -289,4 +290,10 @@ func handleDeviceChangeEvent(wParam, lParam uintptr) {
 			}
 		}
 	}
+}
+
+// mountRootForPath is only reached for paths without a volume name, which on Windows
+// means rooted-but-driveless paths; treat them as living on the root.
+func mountRootForPath(path string) string {
+	return "/"
 }

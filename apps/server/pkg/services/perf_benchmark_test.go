@@ -43,13 +43,13 @@ func BenchmarkReal_SanitizeDirectoryName_Precompiled(b *testing.B) {
 // ── PERF-04: Real ScannedVideo JSON Marshaling Benchmark ─────────────────────
 
 type ScannedVideoRaw struct {
-	RelativePath      string          `json:"relativePath"`
-	MainVideoPath     string          `json:"mainVideoPath"`
-	HasMainVideo      bool            `json:"hasMainVideo"`
-	MetadataPath      string          `json:"metadataPath,omitempty"`
-	Metadata          json.RawMessage `json:"metadata,omitempty"`
-	ThumbnailPath     string          `json:"thumbnailPath,omitempty"`
-	ClipsMetadataPath string          `json:"clipsMetadataPath,omitempty"`
+	RelativePath      string           `json:"relativePath"`
+	MainVideoPath     string           `json:"mainVideoPath"`
+	HasMainVideo      bool             `json:"hasMainVideo"`
+	MetadataPath      string           `json:"metadataPath,omitempty"`
+	Metadata          json.RawMessage  `json:"metadata,omitempty"`
+	ThumbnailPath     string           `json:"thumbnailPath,omitempty"`
+	ClipsMetadataPath string           `json:"clipsMetadataPath,omitempty"`
 	Clips             []ScannedClipRaw `json:"clips"`
 }
 

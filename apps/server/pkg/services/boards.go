@@ -244,8 +244,8 @@ func UpdateBoardsMediaPaths(libraryRoot string, replacements map[string]string) 
 		normMap[normOld] = normNew
 		lowerMap[strings.ToLower(normOld)] = normNew
 
-		cleanOld := strings.TrimPrefix(strings.TrimPrefix(normOld, "refvault_media/"), "refVault_Media/")
-		cleanNew := strings.TrimPrefix(strings.TrimPrefix(normNew, "refvault_media/"), "refVault_Media/")
+		cleanOld := StripMediaPrefix(normOld)
+		cleanNew := StripMediaPrefix(normNew)
 		if cleanOld != normOld {
 			normMap[cleanOld] = cleanNew
 			lowerMap[strings.ToLower(cleanOld)] = cleanNew

@@ -15,11 +15,11 @@ import (
 )
 
 type ImportJob struct {
-	mu         sync.RWMutex
-	ID         string
-	Cancel     context.CancelFunc
-	Progress   models.PinterestImportProgress
-	Listeners  map[chan models.PinterestImportProgress]struct{}
+	mu        sync.RWMutex
+	ID        string
+	Cancel    context.CancelFunc
+	Progress  models.PinterestImportProgress
+	Listeners map[chan models.PinterestImportProgress]struct{}
 }
 
 type ImportManager struct {
@@ -169,6 +169,11 @@ func (m *ImportManager) runImportPipeline(ctx context.Context, job *ImportJob, r
 	}
 
 	pins, preview, err := FetchAllPinterestPins(ctx, target, maxPins)
+	if ctx.Err() != nil {
+		// Cancelled while fetching: CancelJob already reported "cancelled";
+		// don't overwrite it with the fetch error the cancellation caused.
+		return
+	}
 	if err != nil {
 		errStr := fmt.Sprintf("Failed to fetch pins from Pinterest: %v", err)
 		job.update(func(p *models.PinterestImportProgress) {
@@ -192,26 +197,34 @@ func (m *ImportManager) runImportPipeline(ctx context.Context, job *ImportJob, r
 		boardName = "Pinterest Board"
 	}
 
-	folderName := SanitizeDirectoryName(boardName)
+	// Prepare destination folder inside refvault_media. A user-chosen target
+	// (possibly nested, possibly an existing folder like "Concept Art") is
+	// kept as given; only the auto-derived default is slugified.
+	mBase := GetMediaBaseDir(rootPath)
+	var destDir string
 	if req.TargetFolder != nil && strings.TrimSpace(*req.TargetFolder) != "" {
-		folderName = SanitizeDirectoryName(*req.TargetFolder)
-	}
-	if folderName == "" {
-		folderName = "pinterest-" + RandomShortUUID()
-	}
-
-	// Prepare destination folder inside refvault_media/{folderName}
-	mBase := filepath.Join(rootPath, "refvault_media")
-	if _, err := os.Stat(mBase); os.IsNotExist(err) {
-		altM := filepath.Join(rootPath, "refVault_Media")
-		if info, err := os.Stat(altM); err == nil && info.IsDir() {
-			mBase = altM
-		} else {
-			_ = os.MkdirAll(mBase, 0755)
+		resolved, rErr := ResolveMediaTargetDir(mBase, *req.TargetFolder)
+		if rErr != nil {
+			errStr := rErr.Error()
+			job.update(func(p *models.PinterestImportProgress) {
+				p.Status = "failed"
+				p.Error = &errStr
+			})
+			return
 		}
+		destDir = resolved
+	} else {
+		folderName := SanitizeDirectoryName(boardName)
+		if folderName == "" {
+			folderName = "pinterest-" + RandomShortUUID()
+		}
+		destDir = filepath.Join(mBase, folderName)
+	}
+	folderName := ""
+	if rel, relErr := filepath.Rel(mBase, destDir); relErr == nil && rel != "." {
+		folderName = filepath.ToSlash(rel)
 	}
 
-	destDir := filepath.Join(mBase, folderName)
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		errStr := fmt.Sprintf("Failed to create destination folder: %v", err)
 		job.update(func(p *models.PinterestImportProgress) {
@@ -290,7 +303,7 @@ func (m *ImportManager) runImportPipeline(ctx context.Context, job *ImportJob, r
 
 				// Unique name if duplicate exists
 				if _, err := os.Stat(destPath); err == nil {
-					fileName = fmt.Sprintf("%03d_%s_%s%s", task.Index+1, SanitizeDirectoryName(baseTitle), RandomShortUUID(), ext)
+					fileName = fmt.Sprintf("%03d_%s_%s%s", task.Index+1, sanitizeMediaFilename(baseTitle), RandomShortUUID(), ext)
 					destPath = filepath.Join(destDir, fileName)
 				}
 

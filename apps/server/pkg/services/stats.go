@@ -429,7 +429,7 @@ func getLibraryStatsFromDisk(cleanRoot string) (*models.GetLibraryStatsResponse,
 
 		// Categorize
 		isClip := strings.Contains(forwardRel, "/clips/") || strings.HasPrefix(forwardRel, "clips/")
-		isMediaFolder := strings.Contains(forwardRel, "refvault_media/") || strings.Contains(forwardRel, "refVault_Media/") || strings.HasPrefix(forwardRel, "media/")
+		isMediaFolder := strings.Contains(strings.ToLower(forwardRel), MediaDirName+"/") || strings.HasPrefix(forwardRel, "media/")
 
 		var catName string
 		switch {

@@ -4,8 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"reference-vault/server/pkg/models"
 )
@@ -43,6 +46,50 @@ func randomBridgeID() string {
 	return hex.EncodeToString(b)
 }
 
+var archetypeNames = map[string]string{
+	"key":          "Key",
+	"breakdown":    "Breakdown",
+	"anticipation": "Anticipation",
+	"contact":      "Contact",
+}
+
+// maxMarkerName keeps marker names within Blender's 63-byte limit.
+const maxMarkerName = 63
+
+// BlenderMarkers turns analyzer marks into timeline markers for the frames from startFrame
+// up to (not including) endFrame, renumbered so the clip starts at 0.
+func BlenderMarkers(marks map[int]models.BlenderFrameMark, startFrame, endFrame int) []models.BlenderMarker {
+	markers := []models.BlenderMarker{}
+	for frame, mark := range marks {
+		if frame < startFrame || frame >= endFrame {
+			continue
+		}
+		note := strings.Join(strings.Fields(mark.Note), " ")
+		name := archetypeNames[mark.Archetype]
+		if name == "" && mark.Sketch {
+			name = "Sketch"
+		}
+		switch {
+		case name == "" && note == "":
+			continue
+		case name == "":
+			name = note
+		case note != "":
+			name += ": " + note
+		}
+		if len(name) > maxMarkerName {
+			cut := maxMarkerName - len("...")
+			for cut > 0 && !utf8.RuneStart(name[cut]) {
+				cut--
+			}
+			name = name[:cut] + "..."
+		}
+		markers = append(markers, models.BlenderMarker{Frame: frame - startFrame, Name: name})
+	}
+	sort.Slice(markers, func(i, j int) bool { return markers[i].Frame < markers[j].Frame })
+	return markers
+}
+
 // SendItem adds a new media item to the bridge queue and notifies subscribers
 func (h *BlenderBridgeHub) SendItem(req models.BlenderSendRequest) models.BlenderItem {
 	h.mu.Lock()
@@ -72,6 +119,8 @@ func (h *BlenderBridgeHub) SendItem(req models.BlenderSendRequest) models.Blende
 		ImportMode: req.ImportMode,
 		Scale:      scale,
 		Timestamp:  time.Now().UnixMilli(),
+
+		BlenderAnalysis: req.Analysis,
 	}
 
 	h.items = append(h.items, item)

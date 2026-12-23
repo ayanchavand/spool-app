@@ -36,12 +36,14 @@ func registerDriveRoutes(r chi.Router) {
 				Drives:          drives,
 				ConnectedDrives: connected,
 				DetectedVaults:  vaults,
+				LocalRoot:       services.DefaultLocalProjectsRoot(),
 			})
 		})
 
 		// POST /api/drives/scan - triggers an immediate re-scan and returns detected vaults
 		r.Post("/scan", func(w http.ResponseWriter, r *http.Request) {
 			svc := services.GetDriveService()
+			svc.InvalidateScans()
 			_, _, vaults, err := svc.ScanDrives()
 			if err != nil {
 				sendError(w, http.StatusInternalServerError, "DRIVE_SCAN_FAILED", err.Error(), "")

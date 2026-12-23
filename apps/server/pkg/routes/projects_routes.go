@@ -19,17 +19,12 @@ func registerProjectsRoutes(r chi.Router) {
 	r.Route("/projects", func(r chi.Router) {
 		// GET /api/projects
 		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-			baseDir, projects, err := scanProjects()
-			if err != nil {
-				sendError(w, http.StatusInternalServerError, "LIBRARY_SCAN_FAILED", err.Error(), baseDir)
-				return
-			}
-			if projects == nil {
-				projects = []models.ProjectInfo{}
-			}
+			baseDir, projects, offline := scanProjects()
 			sendJSON(w, http.StatusOK, models.GetProjectsResponse{
 				LibraryRoot: baseDir,
 				Projects:    projects,
+				LastProject: services.LastProjectIn(baseDir, projects),
+				Offline:     offline,
 			})
 		})
 
@@ -41,14 +36,27 @@ func registerProjectsRoutes(r chi.Router) {
 				return
 			}
 			targetRoot := strings.TrimSpace(req.LibraryRoot)
+			// libraryRoot is the folder that holds projects. A project folder
+			// there would nest the new project inside an existing one.
+			if targetRoot != "" && services.IsProjectDir(targetRoot) {
+				sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "This folder is already a project. Choose the folder that should hold your projects.", targetRoot)
+				return
+			}
+			// Only adopt the chosen folder as the projects folder when the
+			// current one has no projects (first-run onboarding). Creating a
+			// project elsewhere (e.g. on an external drive) must not hide the
+			// existing projects.
 			if targetRoot != "" {
-				_ = services.SetLastLibraryRoot(targetRoot)
+				if _, existing, _ := scanProjects(); len(existing) == 0 {
+					_ = services.SetProjectsRoot(targetRoot)
+				}
 			}
 			proj, err := createProjectInBaseDir(req.Name, targetRoot)
 			if err != nil {
 				sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", err.Error(), "")
 				return
 			}
+			_ = services.SetActiveProject(proj.Path)
 			sendJSON(w, http.StatusOK, models.CreateProjectResponse{
 				Success: true,
 				Project: proj,
@@ -81,8 +89,17 @@ func registerProjectsRoutes(r chi.Router) {
 				return
 			}
 
+			// Only a listed project below the projects folder is renamed, and it
+			// stays in the folder it is in.
 			baseDir := getProjectsBaseDir()
-			if !isContained(baseDir, canonicalOldPath) || canonicalOldPath == baseDir {
+			if realBase, err := filepath.EvalSymlinks(baseDir); err == nil {
+				baseDir = realBase
+			}
+			listed := false
+			for _, p := range services.FindProjects(baseDir) {
+				listed = listed || samePath(p.Path, canonicalOldPath)
+			}
+			if !listed || samePath(canonicalOldPath, baseDir) {
 				sendError(w, http.StatusBadRequest, "INVALID_LIBRARY_ROOT", "Only projects inside the projects directory can be renamed.", oldPath)
 				return
 			}
@@ -92,29 +109,21 @@ func registerProjectsRoutes(r chi.Router) {
 				dirName = "project-" + randomShortUUID()
 			}
 
-			targetPath := filepath.Join(baseDir, dirName)
-			if filepath.Clean(canonicalOldPath) != filepath.Clean(targetPath) {
-				if _, err := os.Stat(targetPath); err == nil {
-					counter := 1
-					for {
-						candidate := fmt.Sprintf("%s-%d", targetPath, counter)
-						if _, err := os.Stat(candidate); os.IsNotExist(err) {
-							targetPath = candidate
-							break
-						}
-						counter++
-					}
-				}
-
+			targetPath := filepath.Join(filepath.Dir(canonicalOldPath), dirName)
+			if !samePath(canonicalOldPath, targetPath) {
 				db.CloseVaultDb(canonicalOldPath)
-
-				if err := os.Rename(canonicalOldPath, targetPath); err != nil {
+				renamed, err := renameDirNoClobber(canonicalOldPath, targetPath)
+				if err != nil {
 					sendError(w, http.StatusInternalServerError, "METADATA_WRITE_FAILED", fmt.Sprintf("Failed to rename project directory: %v", err), oldPath)
 					return
 				}
+				targetPath = renamed
 			}
 
 			cleanTargetPath := filepath.ToSlash(filepath.Clean(targetPath))
+			if cfg, err := services.LoadConfig(); err == nil && cfg.ActiveProject != "" && samePath(cfg.ActiveProject, canonicalOldPath) {
+				_ = services.SetActiveProject(cleanTargetPath)
+			}
 			sendJSON(w, http.StatusOK, models.RenameProjectResponse{
 				Success: true,
 				Project: models.ProjectInfo{
@@ -124,4 +133,37 @@ func registerProjectsRoutes(r chi.Router) {
 			})
 		})
 	})
+}
+
+// renameDirNoClobber renames dir to target, or to "<target>-N" when that name
+// is taken, and returns the final path. Each candidate is claimed with an
+// exclusive Mkdir first, so the rename can only ever replace the empty folder
+// it just created: never an existing project or user folder.
+func renameDirNoClobber(dir, target string) (string, error) {
+	candidate := target
+	for counter := 1; counter < 10000; counter++ {
+		// The folder already has this name (e.g. "proj-1" renamed to "proj"
+		// while "proj" exists): keep it rather than bump it to another suffix.
+		if samePath(candidate, dir) {
+			return dir, nil
+		}
+		if err := os.Mkdir(candidate, 0755); err == nil {
+			if err := os.Rename(dir, candidate); err == nil {
+				return candidate, nil
+			}
+			// Windows cannot rename a folder onto an existing (empty) one:
+			// drop the claim and rename into its place.
+			if err := os.Remove(candidate); err != nil {
+				return "", err
+			}
+			if err := os.Rename(dir, candidate); err != nil {
+				return "", err
+			}
+			return candidate, nil
+		} else if !os.IsExist(err) {
+			return "", err
+		}
+		candidate = fmt.Sprintf("%s-%d", target, counter)
+	}
+	return "", fmt.Errorf("no free name for %s", target)
 }

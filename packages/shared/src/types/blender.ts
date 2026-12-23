@@ -9,6 +9,23 @@ export interface BlenderItem {
   importMode?: BlenderImportMode | string;
   scale?: number;
   timestamp: number;
+  /** Set for analyzed videos: the clip runs at this framerate and markers count from its frame 0. */
+  fps?: number;
+  frameCount?: number;
+  markers?: BlenderMarker[];
+  analyzed?: boolean;
+}
+
+export interface BlenderMarker {
+  frame: number;
+  name: string;
+}
+
+/** One marked frame of the video analyzer. */
+export interface BlenderFrameMark {
+  archetype?: string;
+  note?: string;
+  sketch?: boolean;
 }
 
 export interface BlenderSendRequest {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -138,4 +140,146 @@ func SaveVideoAnnotations(rootPath string, mediaPath string, data *models.VideoA
 	}
 
 	return os.Rename(tmpPath, filePath)
+}
+
+// annotationPathKey is how annotation paths are compared: the way the
+// filesystem compares names.
+func annotationPathKey(p string) string {
+	p = normalizeAnnotationMediaPath(p)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
+// retireAnnotationFile sets an annotation file aside under a .bak name, so its
+// path is free without its contents being lost.
+func retireAnnotationFile(filePath string) error {
+	if _, err := os.Lstat(filePath); os.IsNotExist(err) {
+		return nil
+	}
+	return os.Rename(filePath, filePath+".bak-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+}
+
+// RetireAnnotations sets a deleted file's annotations aside, so another file that
+// later takes the same path doesn't pick them up.
+func RetireAnnotations(rootPath, mediaPath string) error {
+	annotationsMu.Lock()
+	defer annotationsMu.Unlock()
+	return retireAnnotationFile(filepath.Join(rootPath, ".vault", "annotations", GetAnnotationHash(mediaPath)))
+}
+
+// MoveAnnotations keeps annotations with their media when it moves. Annotation
+// files are named after the media path, so each one is rewritten under its new
+// name. files maps old to new file paths and folders old to new folder paths; all
+// are relative to their project and include the media folder. srcRoot and dstRoot
+// differ when media moves to another project.
+func MoveAnnotations(srcRoot, dstRoot string, files, folders map[string]string) error {
+	if len(files) == 0 && len(folders) == 0 {
+		return nil
+	}
+	fileMoves := make(map[string]string, len(files))
+	for oldP, newP := range files {
+		fileMoves[annotationPathKey(oldP)] = normalizeAnnotationMediaPath(newP)
+	}
+	folderMoves := make(map[string]string, len(folders))
+	for oldP, newP := range folders {
+		folderMoves[annotationPathKey(oldP)+"/"] = normalizeAnnotationMediaPath(newP) + "/"
+	}
+	newPathFor := func(mediaPath string) string {
+		key := annotationPathKey(mediaPath)
+		if newP, ok := fileMoves[key]; ok {
+			return newP
+		}
+		for oldPrefix, newPrefix := range folderMoves {
+			if strings.HasPrefix(key, oldPrefix) {
+				// Count segments, not bytes: lowercasing can change a name's length.
+				parts := strings.Split(normalizeAnnotationMediaPath(mediaPath), "/")
+				return newPrefix + strings.Join(parts[strings.Count(oldPrefix, "/"):], "/")
+			}
+		}
+		return ""
+	}
+
+	annotationsMu.Lock()
+	defer annotationsMu.Unlock()
+
+	srcDir := filepath.Join(srcRoot, ".vault", "annotations")
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // nothing in this project was ever annotated
+		}
+		return err
+	}
+
+	type move struct {
+		dst  string
+		data []byte
+	}
+	pending := make(map[string]move) // by current file path
+	var errs []error
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		src := filepath.Join(srcDir, entry.Name())
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		// Kept as raw fields so nothing this version doesn't know about is dropped.
+		var doc map[string]json.RawMessage
+		var mediaPath string
+		if json.Unmarshal(raw, &doc) != nil || json.Unmarshal(doc["mediaPath"], &mediaPath) != nil {
+			continue
+		}
+		newPath := newPathFor(mediaPath)
+		if newPath == "" {
+			continue
+		}
+		dst, err := GetAnnotationFilePath(dstRoot, newPath)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if dst == src {
+			continue
+		}
+		doc["mediaPath"], _ = json.Marshal(newPath)
+		data, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		pending[src] = move{dst, data}
+	}
+
+	// Renumbered clips move onto each other's names (3 to 2, 4 to 3), so a file only
+	// moves once its destination has moved out of the way.
+	for len(pending) > 0 {
+		progressed := false
+		for src, m := range pending {
+			if _, waiting := pending[m.dst]; waiting {
+				continue
+			}
+			if err := retireAnnotationFile(m.dst); err != nil {
+				return errors.Join(append(errs, err)...)
+			}
+			if err := WriteFileAtomic(m.dst, m.data, 0644); err != nil {
+				return errors.Join(append(errs, err)...)
+			}
+			if err := os.Remove(src); err != nil {
+				errs = append(errs, err)
+			}
+			delete(pending, src)
+			progressed = true
+		}
+		if !progressed {
+			errs = append(errs, errors.New("annotation moves form a cycle"))
+			break
+		}
+	}
+	return errors.Join(errs...)
 }

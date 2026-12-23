@@ -2,6 +2,9 @@ package services
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,9 +31,23 @@ type DriveService struct {
 	mu          sync.RWMutex
 	subscribers map[chan models.DriveEvent]struct{}
 	isListening bool
-	lastDrives  map[string]bool
-	lastVaults  map[string]string
+	lastDrives  map[string]bool   // connected drives; nil until first looked at
+	lastVaults  map[string]string // vault last reported per drive
 	stopPolling chan struct{}
+
+	scanMu sync.Mutex
+	scans  map[string]driveScan
+}
+
+// driveScanTTL bounds how long a drive's project list is reused. The UI and the
+// poller ask every few seconds; without this each would walk every drive. The
+// app's own changes, drive arrivals and "Scan Drives" refresh it at once.
+const driveScanTTL = 60 * time.Second
+
+type driveScan struct {
+	at       time.Time
+	vault    *models.DetectedVault
+	projects []models.ProjectInfo
 }
 
 // GetDriveService returns the singleton instance of DriveService.
@@ -38,8 +55,8 @@ func GetDriveService() *DriveService {
 	driveServiceOnce.Do(func() {
 		driveServiceInstance = &DriveService{
 			subscribers: make(map[chan models.DriveEvent]struct{}),
-			lastDrives:  make(map[string]bool),
 			lastVaults:  make(map[string]string),
+			scans:       make(map[string]driveScan),
 		}
 	})
 	return driveServiceInstance
@@ -93,7 +110,9 @@ func (s *DriveService) IsListening() bool {
 	return s.isListening
 }
 
-// ExtractDriveRoot returns the root drive directory for a given path (e.g. "E:\" on Windows or "/" on Unix).
+// ExtractDriveRoot returns the root drive directory for a given path: "E:/" on Windows,
+// or on Unix the mount point of the external drive holding it (e.g.
+// "/run/media/user/Drive"), falling back to "/".
 func ExtractDriveRoot(path string) string {
 	clean := filepath.Clean(path)
 	vol := filepath.VolumeName(clean)
@@ -102,7 +121,7 @@ func ExtractDriveRoot(path string) string {
 	}
 	// For Unix or relative paths
 	if strings.HasPrefix(clean, "/") {
-		return "/"
+		return mountRootForPath(clean)
 	}
 	return ""
 }
@@ -165,14 +184,33 @@ func (s *DriveService) WriteMarkerEx(vaultPath string, enforceBlacklist bool) (*
 	}
 
 	markerPath := filepath.Join(driveRoot, MarkerFileName)
-	content := fmt.Sprintf("# Reference Vault Drive Pointer\nversion=1\nvault_path=%s\n", relPath)
+	// The drive keeps its id for good, so it is recognized under any letter.
+	driveID := ""
+	if m, err := readMarkerFile(driveRoot); err == nil {
+		driveID = m.driveID
+	}
+	if driveID == "" {
+		id := make([]byte, 8)
+		if _, err := rand.Read(id); err != nil {
+			return nil, err
+		}
+		driveID = hex.EncodeToString(id)
+	}
+	content := fmt.Sprintf("# Reference Vault Drive Pointer\nversion=1\nvault_path=%s\ndrive_id=%s\n", relPath, driveID)
 
-	if err := os.WriteFile(markerPath, []byte(content), 0644); err != nil {
-		return nil, fmt.Errorf("failed to write marker file to %s: %w", markerPath, err)
+	if old, err := os.ReadFile(markerPath); err != nil || string(old) != content {
+		if err := os.WriteFile(markerPath, []byte(content), 0644); err != nil {
+			return nil, fmt.Errorf("failed to write marker file to %s: %w", markerPath, err)
+		}
+		// Set hidden attribute on Windows so it doesn't clutter drive root
+		setHiddenFile(markerPath)
 	}
 
-	// Set hidden attribute on Windows so it doesn't clutter drive root
-	setHiddenFile(markerPath)
+	// The app made this change itself: it is not a detection to announce.
+	s.invalidateScan(driveRoot)
+	s.mu.Lock()
+	s.lastVaults[driveKey(driveRoot)] = filepath.ToSlash(filepath.Clean(vaultPath))
+	s.mu.Unlock()
 
 	isRemovable := isDriveRemovableOrExternal(driveRoot)
 	label := getDriveLabel(driveRoot)
@@ -197,205 +235,214 @@ func (s *DriveService) ReadMarkerEx(driveRoot string, enforceBlacklist bool) (*m
 		return nil, fmt.Errorf("drive %s is blacklisted (C: drive is protected)", driveRoot)
 	}
 
-	cleanRoot := filepath.Clean(driveRoot)
-	markerCandidates := []string{
-		filepath.Join(cleanRoot, MarkerFileName),
-		filepath.Join(cleanRoot, MarkerFileName+".txt"), // catches Windows Notepad .refvault.txt.txt
-		filepath.Join(cleanRoot, FallbackMarker),
-		filepath.Join(cleanRoot, FallbackMarker+".txt"),  // catches refvault.txt.txt
-		filepath.Join(cleanRoot, ".refvault"),
-		filepath.Join(cleanRoot, "refvault"),
+	marker, err := readMarkerFile(driveRoot)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(marker.target)
+	if err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("vault folder specified in marker does not exist: %s", marker.target)
 	}
 
+	return &models.DetectedVault{
+		DriveRoot:    driveKey(driveRoot),
+		VaultPath:    marker.target,
+		RelativePath: marker.rel,
+		DriveLabel:   getDriveLabel(driveRoot),
+		IsRemovable:  isDriveRemovableOrExternal(driveRoot),
+	}, nil
+}
+
+type driveMarker struct {
+	rel     string // vault_path as written, relative to the drive root
+	target  string // absolute vault path; it may not exist
+	driveID string
+}
+
+// readMarkerFile parses the marker on a drive root without checking its target.
+func readMarkerFile(driveRoot string) (driveMarker, error) {
+	var m driveMarker
+	if driveRoot == "" {
+		return m, errors.New("no drive root")
+	}
+	cleanRoot := filepath.Clean(driveRoot)
 	var markerPath string
-	for _, candidate := range markerCandidates {
+	for _, name := range []string{
+		MarkerFileName,
+		MarkerFileName + ".txt", // Windows Notepad: .refvault.txt.txt
+		FallbackMarker,
+		FallbackMarker + ".txt",
+		".refvault",
+		"refvault",
+	} {
+		candidate := filepath.Join(cleanRoot, name)
 		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
 			markerPath = candidate
 			break
 		}
 	}
-
 	if markerPath == "" {
-		return nil, fmt.Errorf("no refvault marker found on %s", driveRoot)
+		return m, fmt.Errorf("no refvault marker found on %s", driveRoot)
 	}
 
 	file, err := os.Open(markerPath)
 	if err != nil {
-		return nil, err
+		return m, err
 	}
 	defer file.Close()
 
-	var relPath string
+	bare := "" // a hand-written marker may hold just the path
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if strings.HasPrefix(line, "vault_path=") {
-			relPath = strings.TrimSpace(strings.TrimPrefix(line, "vault_path="))
-			break
-		} else if relPath == "" {
-			// First non-comment line fallback
-			relPath = line
+		key, value, isPair := strings.Cut(line, "=")
+		switch {
+		case isPair && key == "vault_path":
+			m.rel = filepath.ToSlash(strings.TrimSpace(value))
+		case isPair && key == "drive_id":
+			m.driveID = strings.TrimSpace(value)
+		case isPair && key == "version":
+		case bare == "":
+			bare = filepath.ToSlash(line)
 		}
 	}
-
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return m, err
 	}
-
-	if relPath == "" {
-		return nil, fmt.Errorf("empty vault path in marker file %s", markerPath)
+	if m.rel == "" {
+		m.rel = bare
 	}
-
-	// Resolve target vault path
-	targetVaultPath := filepath.Join(cleanRoot, filepath.FromSlash(relPath))
-	fi, err := os.Stat(targetVaultPath)
-	if err != nil || !fi.IsDir() {
-		return nil, fmt.Errorf("vault folder specified in marker does not exist: %s", targetVaultPath)
+	if m.rel == "" {
+		return m, fmt.Errorf("empty vault path in marker file %s", markerPath)
 	}
-
-	isRemovable := isDriveRemovableOrExternal(driveRoot)
-	label := getDriveLabel(driveRoot)
-
-	return &models.DetectedVault{
-		DriveRoot:    filepath.ToSlash(cleanRoot),
-		VaultPath:    filepath.ToSlash(filepath.Clean(targetVaultPath)),
-		RelativePath: filepath.ToSlash(relPath),
-		DriveLabel:   label,
-		IsRemovable:  isRemovable,
-	}, nil
+	m.target = filepath.ToSlash(filepath.Join(cleanRoot, filepath.FromSlash(m.rel)))
+	if !pathWithin(cleanRoot, m.target) {
+		return m, fmt.Errorf("marker file %s points outside its drive", markerPath)
+	}
+	return m, nil
 }
 
-// FindVaultsOnDrive scans a drive for an explicit marker or any vault project folder structures.
+// driveKey is the one spelling of a drive root used in maps, events and responses.
+func driveKey(driveRoot string) string { return filepath.ToSlash(filepath.Clean(driveRoot)) }
+
+// driveIDForPath returns the marker id of the external drive holding path, or "".
+func driveIDForPath(path string) string {
+	root := ExtractDriveRoot(path)
+	if root == "" || IsBlacklistedDrive(root) {
+		return ""
+	}
+	m, err := readMarkerFile(root)
+	if err != nil {
+		return ""
+	}
+	return m.driveID
+}
+
+// PathDriveOnline reports whether the drive holding path is connected. The
+// path itself may not exist.
+func PathDriveOnline(path string) bool {
+	root := ExtractDriveRoot(path)
+	if root == "" || IsBlacklistedDrive(root) {
+		return true
+	}
+	for _, r := range getAvailableDriveRoots() {
+		if strings.EqualFold(driveKey(r), driveKey(root)) {
+			return true
+		}
+	}
+	// On Unix an unmounted drive's mount folder may linger as an empty folder
+	// on the system disk, so an external path counts only when mounted.
+	if filepath.VolumeName(filepath.Clean(path)) == "" && isDriveRemovableOrExternal(root) {
+		return false
+	}
+	info, err := os.Stat(root) // system disk or network share
+	return err == nil && info.IsDir()
+}
+
+// FindVaultsOnDrive returns the projects on a drive and the one to open first.
+// Results are reused for driveScanTTL and must not be modified.
 func (s *DriveService) FindVaultsOnDrive(driveRoot string) (*models.DetectedVault, []models.ProjectInfo) {
-	return s.FindVaultsOnDriveEx(driveRoot, true)
+	key := driveKey(driveRoot)
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	if c, ok := s.scans[key]; ok && time.Since(c.at) < driveScanTTL {
+		return c.vault, c.projects
+	}
+	vault, projects := s.FindVaultsOnDriveEx(driveRoot, true)
+	s.scans[key] = driveScan{at: time.Now(), vault: vault, projects: projects}
+	return vault, projects
 }
 
-// FindVaultsOnDriveEx scans a drive with optional blacklist enforcement.
+func (s *DriveService) invalidateScan(driveRoot string) {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	delete(s.scans, driveKey(driveRoot))
+}
+
+// InvalidateScans makes the next lookup read every drive again.
+func (s *DriveService) InvalidateScans() {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	clear(s.scans)
+}
+
+// FindVaultsOnDriveEx scans a drive with optional blacklist enforcement. The
+// marker is only a hint for where to look and what to open first: a drive has
+// a vault only when a real project is found on it.
 func (s *DriveService) FindVaultsOnDriveEx(driveRoot string, enforceBlacklist bool) (*models.DetectedVault, []models.ProjectInfo) {
 	if enforceBlacklist && IsBlacklistedDrive(driveRoot) {
 		return nil, nil
 	}
 
 	cleanRoot := filepath.Clean(driveRoot)
-	isRemovable := isDriveRemovableOrExternal(cleanRoot)
 	label := getDriveLabel(cleanRoot)
 
-	var detectedProjects []models.ProjectInfo
-	seenProjects := make(map[string]bool)
-
-	// 1. Check if marker file exists
-	primaryVault, _ := s.ReadMarkerEx(cleanRoot, enforceBlacklist)
-	if primaryVault != nil {
-		projName := filepath.Base(primaryVault.VaultPath)
-		if projName == "" || projName == "/" || projName == "\\" || strings.HasSuffix(projName, ":") {
-			if label != "" {
-				projName = label
-			} else {
-				projName = "Vault (" + strings.TrimSuffix(filepath.ToSlash(cleanRoot), "/") + ")"
-			}
-		}
-		pInfo := models.ProjectInfo{
-			Name: projName,
-			Path: primaryVault.VaultPath,
-		}
-		detectedProjects = append(detectedProjects, pInfo)
-		seenProjects[strings.ToLower(primaryVault.VaultPath)] = true
-	}
-
-	// 2. Check if drive root itself has refvault_videos or refvault_media
-	rootHasVideos := false
-	if fi, err := os.Stat(filepath.Join(cleanRoot, "refvault_videos")); err == nil && fi.IsDir() {
-		rootHasVideos = true
-	} else if fi, err := os.Stat(filepath.Join(cleanRoot, "refVault_Videos")); err == nil && fi.IsDir() {
-		rootHasVideos = true
-	} else if fi, err := os.Stat(filepath.Join(cleanRoot, "refvault_media")); err == nil && fi.IsDir() {
-		rootHasVideos = true
-	}
-
-	if rootHasVideos {
-		rootCleanSlash := filepath.ToSlash(cleanRoot)
-		if !seenProjects[strings.ToLower(rootCleanSlash)] {
-			name := label
-			if name == "" {
-				name = filepath.Base(cleanRoot)
-				if name == "" || name == "/" || name == "\\" || strings.HasSuffix(name, ":") {
-					name = "Vault (" + strings.TrimSuffix(rootCleanSlash, "/") + ")"
-				}
-			}
-			detectedProjects = append(detectedProjects, models.ProjectInfo{
-				Name: name,
-				Path: rootCleanSlash,
-			})
-			seenProjects[strings.ToLower(rootCleanSlash)] = true
-		}
-	}
-
-	// 3. Scan 1-level deep subdirectories for vault projects
-	entries, err := os.ReadDir(cleanRoot)
-	if err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			if strings.HasPrefix(name, "$") || strings.HasPrefix(name, ".") ||
-				strings.EqualFold(name, "System Volume Information") ||
-				strings.EqualFold(name, "node_modules") ||
-				strings.EqualFold(name, "Recovery") ||
-				strings.EqualFold(name, "refvault_videos") ||
-				strings.EqualFold(name, "refvault_media") {
-				continue
-			}
-
-			subDirPath := filepath.Join(cleanRoot, name)
-			subDirSlash := filepath.ToSlash(subDirPath)
-			if seenProjects[strings.ToLower(subDirSlash)] {
-				continue
-			}
-
-			isProject := false
-			// Check for refvault_videos, refvault_media, library.json, or .refvault.txt
-			if fi, err := os.Stat(filepath.Join(subDirPath, "refvault_videos")); err == nil && fi.IsDir() {
-				isProject = true
-			} else if fi, err := os.Stat(filepath.Join(subDirPath, "refVault_Videos")); err == nil && fi.IsDir() {
-				isProject = true
-			} else if fi, err := os.Stat(filepath.Join(subDirPath, "refvault_media")); err == nil && fi.IsDir() {
-				isProject = true
-			} else if fi, err := os.Stat(filepath.Join(subDirPath, "library.json")); err == nil && !fi.IsDir() {
-				isProject = true
-			} else if fi, err := os.Stat(filepath.Join(subDirPath, MarkerFileName)); err == nil && !fi.IsDir() {
-				isProject = true
-			}
-
-			if isProject {
-				detectedProjects = append(detectedProjects, models.ProjectInfo{
-					Name: name,
-					Path: subDirSlash,
-				})
-				seenProjects[strings.ToLower(subDirSlash)] = true
+	projects := FindProjects(cleanRoot)
+	add := func(found []models.ProjectInfo) {
+		for _, p := range found {
+			if !listsProject(projects, p.Path) {
+				projects = append(projects, p)
 			}
 		}
 	}
-
-	if primaryVault == nil && len(detectedProjects) > 0 {
-		firstProj := detectedProjects[0]
-		primaryVault = &models.DetectedVault{
-			DriveRoot:    filepath.ToSlash(cleanRoot),
-			VaultPath:    firstProj.Path,
-			RelativePath: ComputeRelativeVaultPath(cleanRoot, firstProj.Path),
-			DriveLabel:   label,
-			IsRemovable:  isRemovable,
-			Projects:     detectedProjects,
+	first := ""
+	if marker, err := s.ReadMarkerEx(cleanRoot, enforceBlacklist); err == nil {
+		if IsProjectDir(marker.VaultPath) {
+			first = marker.VaultPath
+			// Its folder may be deeper than the search above reaches.
+			add(FindProjects(filepath.Dir(filepath.FromSlash(marker.VaultPath))))
+			add([]models.ProjectInfo{{Name: projectDisplayName(marker.VaultPath), Path: marker.VaultPath}})
+		} else if inside := FindProjects(marker.VaultPath); len(inside) > 0 {
+			// Older markers point at the folder that holds the projects.
+			first = inside[0].Path
+			add(inside)
 		}
-	} else if primaryVault != nil {
-		primaryVault.Projects = detectedProjects
-		primaryVault.DriveLabel = label
+	}
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	for i := range projects {
+		if label != "" && SamePath(projects[i].Path, cleanRoot) {
+			projects[i].Name = label
+		}
+		if first != "" && SamePath(projects[i].Path, first) {
+			opened := projects[i]
+			copy(projects[1:i+1], projects[:i])
+			projects[0] = opened
+		}
 	}
 
-	return primaryVault, detectedProjects
+	return &models.DetectedVault{
+		DriveRoot:    driveKey(cleanRoot),
+		VaultPath:    projects[0].Path,
+		RelativePath: ComputeRelativeVaultPath(cleanRoot, projects[0].Path),
+		DriveLabel:   label,
+		IsRemovable:  isDriveRemovableOrExternal(cleanRoot),
+		Projects:     projects,
+	}, projects
 }
 
 // ScanDrives scans all connected drive roots and returns connected drives and detected vaults.
@@ -423,12 +470,13 @@ func (s *DriveService) ScanDrives() ([]string, []models.ConnectedDriveInfo, []mo
 		}
 
 		connected = append(connected, models.ConnectedDriveInfo{
-			DriveRoot:   filepath.ToSlash(root),
-			DriveLabel:  label,
-			IsRemovable: isRemovable,
-			HasVault:    hasVault,
-			VaultPath:   vaultPath,
-			Projects:    projects,
+			DriveRoot:     filepath.ToSlash(root),
+			DriveLabel:    label,
+			IsRemovable:   isRemovable,
+			HasVault:      hasVault,
+			VaultPath:     vaultPath,
+			WorkspaceRoot: driveWorkspaceRoot(root, vaultPath, projects),
+			Projects:      projects,
 		})
 	}
 
@@ -451,54 +499,109 @@ func (s *DriveService) WriteMarkerIfExternal(vaultPath string) {
 	}
 }
 
-// ResolveRemountedVault checks if a missing vault was remounted on another drive.
-// If the vault path exists as-is, it returns (path, false).
-// If missing, it scans all drives for a matching relative vault path.
-func (s *DriveService) ResolveRemountedVault(currentPath string) (string, bool) {
-	cleanCurrent := filepath.Clean(currentPath)
-	if fi, err := os.Stat(cleanCurrent); err == nil && fi.IsDir() {
-		return filepath.ToSlash(cleanCurrent), false
+// findRemountedDrive returns the connected drive that is the one cfg's projects
+// folder was on (oldDrive), now under another letter or mount point.
+//
+// The drive id decides when it is known. Folder names alone are ambiguous (two
+// drives can both hold ReferenceVault/default), so without an id the marker must
+// name the saved project or projects folder, on exactly one connected drive.
+func (s *DriveService) findRemountedDrive(cfg *AppConfig, oldDrive string) (string, bool) {
+	if oldDrive == "" || IsBlacklistedDrive(oldDrive) {
+		return "", false
 	}
-
-	// Path is currently inaccessible. Check if any connected drive has a marker matching this relative path
-	driveRoot := ExtractDriveRoot(currentPath)
-	if IsBlacklistedDrive(driveRoot) {
-		return currentPath, false
-	}
-
-	relPath := ComputeRelativeVaultPath(driveRoot, currentPath)
-	if relPath == "" || relPath == "." {
-		return currentPath, false
-	}
-
-	_, _, detected, err := s.ScanDrives()
-	if err != nil {
-		return currentPath, false
-	}
-
-	for _, vault := range detected {
-		if strings.EqualFold(vault.RelativePath, relPath) {
-			return vault.VaultPath, true
+	var matches []string
+	for _, drive := range getAvailableDriveRoots() {
+		if IsBlacklistedDrive(drive) || SamePath(drive, oldDrive) {
+			continue
+		}
+		marker, err := readMarkerFile(drive)
+		if err != nil {
+			continue
+		}
+		root := rebasePath(cfg.ProjectsRoot, oldDrive, drive)
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			continue
+		}
+		if cfg.DriveID != "" {
+			if marker.driveID == cfg.DriveID {
+				return driveKey(drive), true
+			}
+			continue
+		}
+		namesProject := cfg.ActiveProject != "" && SamePath(marker.target, rebasePath(cfg.ActiveProject, oldDrive, drive))
+		namesRoot := !SamePath(root, drive) && SamePath(marker.target, root)
+		if namesProject || namesRoot {
+			matches = append(matches, driveKey(drive))
 		}
 	}
+	if len(matches) != 1 {
+		return "", false
+	}
+	return matches[0], true
+}
 
-	return currentPath, false
+// setDrivePresent records a drive as connected or not and reports whether that
+// is news. The OS listener and the poller both call it, so whichever notices a
+// change first announces it and the other stays quiet.
+func (s *DriveService) setDrivePresent(drive string, present bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedDrivesLocked()
+	if s.lastDrives[drive] == present {
+		return false
+	}
+	if present {
+		s.lastDrives[drive] = true
+	} else {
+		delete(s.lastDrives, drive)
+		delete(s.lastVaults, drive)
+	}
+	return true
+}
+
+// seedDrivesLocked takes the drives connected at startup as the baseline: they
+// were not just plugged in.
+func (s *DriveService) seedDrivesLocked() {
+	if s.lastDrives != nil {
+		return
+	}
+	s.lastDrives = make(map[string]bool)
+	for _, r := range getAvailableDriveRoots() {
+		if !IsBlacklistedDrive(r) {
+			s.lastDrives[driveKey(r)] = true
+		}
+	}
+}
+
+// noteVault records the vault seen on a drive and reports whether the drive had
+// none before. A different project on the same drive is not a new detection.
+func (s *DriveService) noteVault(drive string, vault *models.DetectedVault) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if vault == nil {
+		delete(s.lastVaults, drive)
+		return false
+	}
+	isNew := s.lastVaults[drive] == ""
+	s.lastVaults[drive] = vault.VaultPath
+	return isNew
 }
 
 // OnDriveArrival handles detection when a drive is attached.
 func (s *DriveService) OnDriveArrival(driveRoot string) {
-	if IsBlacklistedDrive(driveRoot) {
+	drive := driveKey(driveRoot)
+	if IsBlacklistedDrive(drive) || !s.setDrivePresent(drive, true) {
 		return
 	}
 
-	cleanRoot := filepath.ToSlash(filepath.Clean(driveRoot))
-	label := getDriveLabel(cleanRoot)
-	vault, projects := s.FindVaultsOnDrive(driveRoot)
+	s.invalidateScan(drive)
+	vault, projects := s.FindVaultsOnDrive(drive)
+	s.noteVault(drive, vault)
 
 	s.BroadcastDriveEvent(models.DriveEvent{
 		Type:       "drive_connected",
-		Drive:      cleanRoot,
-		DriveLabel: label,
+		Drive:      drive,
+		DriveLabel: getDriveLabel(drive),
 		Vault:      vault,
 		Projects:   projects,
 	})
@@ -506,23 +609,18 @@ func (s *DriveService) OnDriveArrival(driveRoot string) {
 
 // OnDriveRemoval handles detection when a drive is detached.
 func (s *DriveService) OnDriveRemoval(driveRoot string) {
-	if IsBlacklistedDrive(driveRoot) {
+	drive := driveKey(driveRoot)
+	if IsBlacklistedDrive(drive) || !s.setDrivePresent(drive, false) {
 		return
 	}
 
-	cleanRoot := filepath.ToSlash(filepath.Clean(driveRoot))
-	s.mu.Lock()
-	if s.lastVaults != nil {
-		delete(s.lastVaults, cleanRoot)
-	}
-	s.mu.Unlock()
-
+	s.invalidateScan(drive)
 	// Evict and cleanly close cached *sql.DB instances on this detached drive
-	db.CloseDbsForDriveRoot(cleanRoot)
+	db.CloseDbsForDriveRoot(drive)
 
 	s.BroadcastDriveEvent(models.DriveEvent{
 		Type:  "drive_disconnected",
-		Drive: cleanRoot,
+		Drive: drive,
 	})
 }
 
@@ -564,80 +662,63 @@ func (s *DriveService) StopDrivePolling() {
 	}
 }
 
+// pollDrives compares the connected drives with the last known ones and
+// announces what changed.
 func (s *DriveService) pollDrives() {
-	currentRoots := getAvailableDriveRoots()
-	currMap := make(map[string]bool)
-	for _, r := range currentRoots {
-		if !IsBlacklistedDrive(r) {
-			currMap[r] = true
-		}
-	}
-
 	s.mu.Lock()
-	if s.lastDrives == nil {
-		s.lastDrives = make(map[string]bool)
+	firstLook := s.lastDrives == nil
+	s.seedDrivesLocked()
+	known := make([]string, 0, len(s.lastDrives))
+	for d := range s.lastDrives {
+		known = append(known, d)
 	}
-	if s.lastVaults == nil {
-		s.lastVaults = make(map[string]string)
-	}
-	prevMap := s.lastDrives
-
-	// Detect new drives
-	var newlyAdded []string
-	for r := range currMap {
-		if !prevMap[r] {
-			newlyAdded = append(newlyAdded, r)
-		}
-	}
-
-	// Detect removed drives
-	var newlyRemoved []string
-	for r := range prevMap {
-		if !currMap[r] {
-			newlyRemoved = append(newlyRemoved, r)
-		}
-	}
-
-	s.lastDrives = currMap
 	s.mu.Unlock()
 
-	for _, r := range newlyAdded {
-		s.OnDriveArrival(r)
-	}
-
-	for _, r := range newlyRemoved {
-		s.OnDriveRemoval(r)
-	}
-
-	// Also check if any existing drive just had a marker or vault created on it
-	for r := range currMap {
-		cleanR := filepath.ToSlash(filepath.Clean(r))
-		vault, _ := s.FindVaultsOnDrive(r)
-		var currentVaultPath string
-		if vault != nil {
-			currentVaultPath = vault.VaultPath
+	current := make(map[string]bool)
+	for _, r := range getAvailableDriveRoots() {
+		if !IsBlacklistedDrive(r) {
+			current[driveKey(r)] = true
 		}
+	}
+	for d := range current {
+		s.OnDriveArrival(d)
+	}
+	for _, d := range known {
+		if !current[d] {
+			s.OnDriveRemoval(d)
+		}
+	}
 
-		s.mu.Lock()
-		prevVaultPath := s.lastVaults[cleanR]
-		if currentVaultPath != "" && currentVaultPath != prevVaultPath {
-			s.lastVaults[cleanR] = currentVaultPath
-			s.mu.Unlock()
-
-			// Broadcast vault_detected only on new vault discovery
+	// A project may also appear on a drive that was already connected.
+	for d := range current {
+		vault, projects := s.FindVaultsOnDrive(d)
+		if s.noteVault(d, vault) && !firstLook {
 			s.BroadcastDriveEvent(models.DriveEvent{
 				Type:       "vault_detected",
-				Drive:      cleanR,
+				Drive:      d,
 				DriveLabel: vault.DriveLabel,
 				Vault:      vault,
-				Projects:   vault.Projects,
+				Projects:   projects,
 			})
-		} else {
-			if currentVaultPath == "" {
-				delete(s.lastVaults, cleanR)
-			}
-			s.mu.Unlock()
 		}
 	}
 }
 
+// driveWorkspaceRoot is the folder on a drive that holds its projects: the one
+// folder they share, else the drive root, else (no projects yet)
+// <drive>/ReferenceVault.
+func driveWorkspaceRoot(driveRoot, vaultPath string, projects []models.ProjectInfo) string {
+	if vaultPath == "" {
+		return filepath.ToSlash(filepath.Join(driveRoot, "ReferenceVault"))
+	}
+	parent := filepath.Dir(filepath.Clean(vaultPath))
+	if !pathWithin(driveRoot, parent) {
+		return driveKey(driveRoot)
+	}
+	for _, p := range projects {
+		if !pathWithin(parent, p.Path) {
+			return driveKey(driveRoot)
+		}
+	}
+	return filepath.ToSlash(parent)
+}

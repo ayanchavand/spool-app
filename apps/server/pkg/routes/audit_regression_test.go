@@ -92,6 +92,60 @@ func TestUploadFolderTraversalRejected(t *testing.T) {
 	}
 }
 
+// The upload "folder" parameter must stay inside the media folder, not just the
+// library root: "../refvault_videos/x" used to write into the videos tree.
+func TestUploadFolderCannotLeaveMediaFolder(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+	root := filepath.Join(tempDir, "lib")
+	if err := os.MkdirAll(filepath.Join(root, "refvault_media"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.CloseVaultDb(root) })
+
+	q := url.Values{}
+	q.Set("rootPath", root)
+	q.Set("fileName", "escape.png")
+	q.Set("folder", "../refvault_videos/x")
+	req := httptest.NewRequest("POST", "/api/media/upload?"+q.Encode(), bytes.NewBufferString("not really a png"))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d (body %s)", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "refvault_videos", "x", "escape.png")); err == nil {
+		t.Fatal("upload escaped the media folder into refvault_videos")
+	}
+}
+
+// A nested folder that does not exist yet is created, and its name is kept.
+func TestUploadCreatesNestedFolder(t *testing.T) {
+	r, tempDir := setupTestServer(t)
+	root := filepath.Join(tempDir, "lib")
+	if err := os.MkdirAll(filepath.Join(root, "refvault_media"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.CloseVaultDb(root) })
+
+	q := url.Values{}
+	q.Set("rootPath", root)
+	q.Set("fileName", "pic.png")
+	q.Set("folder", "refvault_media/Concept Art/batch_01")
+	req := httptest.NewRequest("POST", "/api/media/upload?"+q.Encode(), bytes.NewBufferString("not really a png"))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body %s)", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "refvault_media", "Concept Art", "batch_01", "pic.png")); err != nil {
+		t.Fatalf("file not written to nested folder: %v", err)
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"refvault_media/Concept Art/batch_01/pic.png"`)) {
+		t.Errorf("response does not report the landed path: %s", w.Body.String())
+	}
+}
+
 // Concurrent waiters must see the leader's error, not a silent nil.
 func TestThumbFlightWaitersReceiveLeaderError(t *testing.T) {
 	t.Parallel()

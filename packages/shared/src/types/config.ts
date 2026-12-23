@@ -10,6 +10,44 @@ export interface CaptureFrameResponse {
   savedPath: string;
 }
 
+export interface CreateGifRequest {
+  rootPath: string;
+  mediaPath: string;
+  /** Start time in seconds. */
+  start: number;
+  /** Length in seconds (server clamps to 0.5–15, default 3). */
+  duration: number;
+  /** Output width in px (default 480, max 1280; never upscaled). */
+  width?: number;
+  /** Frames per second (default 15, max 30). */
+  fps?: number;
+  mediaRootPath?: string;
+}
+
+export interface CreateGifResponse {
+  success: boolean;
+  savedPath: string;
+}
+
+/** Converts a library GIF to a constant-frame-rate MP4 that keeps the GIF's real timing. */
+export interface GifToMP4Request {
+  rootPath: string;
+  mediaPath: string;
+  /** Output fps; omit or 0 for the GIF's native rate (1:1 frames when its delays are uniform). */
+  fps?: number;
+}
+
+export interface GifToMP4Response {
+  /** MP4 path relative to the library root (under .vault/gif-mp4/). */
+  mediaPath: string;
+  fps: number;
+  nativeFps: number;
+  /** True when ≥90% of frames share one delay, so native fps maps frames 1:1. */
+  uniform: boolean;
+  frameCount: number;
+  durationS: number;
+}
+
 export type LibraryConfigFieldType = "video" | "clip" | "folder";
 
 export interface AttributeGroup {
@@ -74,6 +112,14 @@ export interface SystemHealthInfo {
 }
 
 export interface AppSystemConfig {
+  /** Folder that holds the projects (one subfolder each). */
+  projectsRoot: string;
+  /** Project last opened. */
+  activeProject: string;
+  /**
+   * @deprecated Pre-split field: mirrors activeProject. When sent, the server
+   * treats a project path as activeProject and any other path as projectsRoot.
+   */
   lastLibraryRoot: string;
   recentLibraries: string[];
   port: number;

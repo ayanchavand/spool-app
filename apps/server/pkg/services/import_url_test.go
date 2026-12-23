@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"reference-vault/server/pkg/models"
@@ -135,5 +136,43 @@ func TestImportMediaFromURL_HTTPServer(t *testing.T) {
 	}
 	if resPage.Width != 200 || resPage.Height != 150 {
 		t.Errorf("Expected 200x150 from og:image, got %dx%d", resPage.Width, resPage.Height)
+	}
+}
+
+// Sites serve WebP (and PNG, MP4…) under ".gif" URLs. The saved file must take
+// its extension from the bytes, or a WebP ends up named .gif.
+func TestImportMediaFromURL_ExtensionFromContent(t *testing.T) {
+	tempDir := t.TempDir()
+	webp := []byte("RIFF\x24\x00\x00\x00WEBPVP8 \x18\x00\x00\x00" + strings.Repeat("\x00", 24))
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 4, 3)))
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/clip-0205.gif":
+			w.Header().Set("Content-Type", "image/gif") // wrong on purpose, like some CDNs
+			_, _ = w.Write(webp)
+		case "/still.gif":
+			_, _ = w.Write(pngBuf.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	for _, c := range []struct{ path, wantExt, wantType string }{
+		{"/clip-0205.gif", ".webp", "image"},
+		{"/still.gif", ".png", "image"},
+	} {
+		res, err := ImportMediaFromURL(context.Background(), tempDir, models.ImportMediaFromUrlRequest{
+			RootPath: tempDir,
+			URL:      server.URL + c.path,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", c.path, err)
+		}
+		if filepath.Ext(res.FileName) != c.wantExt || res.MediaType != c.wantType {
+			t.Errorf("%s: saved as %q (%s), want %s", c.path, res.FileName, res.MediaType, c.wantExt)
+		}
 	}
 }

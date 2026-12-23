@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -78,8 +79,6 @@ func TestSidecarReadWrite(t *testing.T) {
 	}
 }
 
-
-
 func TestSidecarExclusionsAndFolderMetaProtection(t *testing.T) {
 	// 1. Test IsSidecarFile correctly identifies media sidecars vs folder/system configs
 	mediaSidecars := []string{
@@ -121,7 +120,12 @@ func TestSidecarExclusionsAndFolderMetaProtection(t *testing.T) {
 	// Create media file and sidecar
 	imgFile := filepath.Join(subDir, "art.jpg")
 	_ = os.WriteFile(imgFile, []byte("fake image"), 0644)
-	_ = WriteSidecar(imgFile, &SidecarMetadata{Tags: []string{"custom_tag"}})
+	// A sidecar with user data, an unknown field (Pinterest source), and a stale
+	// folder tag from a folder the item no longer lives in.
+	_ = os.MkdirAll(filepath.Join(mediaBase, "old_folder"), 0755)
+	sidecarJSON := `{"tags":["custom_tag","old_folder"],"rating":4,"notes":"keep me","source_url":"https://example.com/pin/1"}`
+	_ = os.WriteFile(GetSidecarPath(imgFile), []byte(sidecarJSON), 0644)
+	invalidateCachedSidecar(imgFile)
 
 	// Create folder metadata
 	folderMetaPath := filepath.Join(subDir, ".folder_meta.json")
@@ -134,7 +138,36 @@ func TestSidecarExclusionsAndFolderMetaProtection(t *testing.T) {
 		t.Fatalf("ResetAndRepopulateSidecars failed: %v", err)
 	}
 	if res.PurgedCount != 1 {
-		t.Errorf("Expected 1 media sidecar purged, got %d", res.PurgedCount)
+		t.Errorf("Expected 1 media sidecar refreshed, got %d", res.PurgedCount)
+	}
+
+	// User data must survive; stale folder tag replaced by the current one.
+	refreshedRaw, err := os.ReadFile(GetSidecarPath(imgFile))
+	if err != nil {
+		t.Fatalf("sidecar missing after refresh: %v", err)
+	}
+	var refreshed map[string]interface{}
+	if err := json.Unmarshal(refreshedRaw, &refreshed); err != nil {
+		t.Fatalf("refreshed sidecar is not valid JSON: %v", err)
+	}
+	gotTags := map[string]bool{}
+	for _, v := range refreshed["tags"].([]interface{}) {
+		gotTags[v.(string)] = true
+	}
+	if !gotTags["custom_tag"] || !gotTags["concepts"] || gotTags["old_folder"] {
+		t.Errorf("unexpected tags after refresh: %v", refreshed["tags"])
+	}
+	if refreshed["rating"] != float64(4) || refreshed["notes"] != "keep me" || refreshed["source_url"] != "https://example.com/pin/1" {
+		t.Errorf("user fields were not preserved: %s", refreshedRaw)
+	}
+
+	// The original sidecar must be backed up under .vault/sidecar-backups.
+	backups, _ := filepath.Glob(filepath.Join(tempDir, ".vault", "sidecar-backups", "*", "refvault_media", "concepts", ".art.jpg.json"))
+	if len(backups) != 1 {
+		t.Fatalf("expected one sidecar backup, found %v", backups)
+	}
+	if b, _ := os.ReadFile(backups[0]); string(b) != sidecarJSON {
+		t.Errorf("backup content differs from original: %s", b)
 	}
 
 	// Verify .folder_meta.json still exists and was not touched
@@ -146,5 +179,3 @@ func TestSidecarExclusionsAndFolderMetaProtection(t *testing.T) {
 		t.Errorf("Expected folder metadata content to be preserved, got %s", string(metaData))
 	}
 }
-
-

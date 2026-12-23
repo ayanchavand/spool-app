@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,21 @@ func TestMediaUploadDoesNotOverwriteExistingFile(t *testing.T) {
 	}
 	if files != 2 {
 		t.Fatalf("expected the original plus one uniquely named upload, got %d files", files)
+	}
+
+	// The response must name the file that was actually written, so clients
+	// (the canvas) can reference it.
+	var resp struct {
+		RelativePath string `json:"relativePath"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("upload response is not JSON: %v", err)
+	}
+	if resp.RelativePath == "" || resp.RelativePath == "refvault_media/pic.png" || !strings.HasPrefix(resp.RelativePath, "refvault_media/") {
+		t.Fatalf("unexpected relativePath %q", resp.RelativePath)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(resp.RelativePath))); err != nil || string(b) != "NEWDATA" {
+		t.Fatalf("relativePath %q does not point at the uploaded file: %q, %v", resp.RelativePath, b, err)
 	}
 }
 

@@ -34,12 +34,12 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 	}
 
 	var (
-		tempFilePath string
+		tempFilePath  string
 		dataURIBuffer []byte
-		isDataURI    bool
-		mimeType     string
-		finalExt     string
-		origName     string
+		isDataURI     bool
+		mimeType      string
+		finalExt      string
+		origName      string
 	)
 
 	// Case 1: Data URI (e.g. data:image/png;base64,...)
@@ -87,28 +87,17 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 	}
 
 	// Determine Library refvault_media path
-	mBase := filepath.Join(rootPath, "refvault_media")
-	if _, err := os.Stat(mBase); os.IsNotExist(err) {
-		altM := filepath.Join(rootPath, "refVault_Media")
-		if info, err := os.Stat(altM); err == nil && info.IsDir() {
-			mBase = altM
-		} else {
-			_ = os.MkdirAll(mBase, 0755)
-		}
-	}
+	mBase := GetMediaBaseDir(rootPath)
 
+	// targetFolder is client input: it may name any subfolder of the media
+	// directory (or the directory itself) but nothing outside it.
 	targetDir := mBase
-	if req.TargetFolder != nil && strings.TrimSpace(*req.TargetFolder) != "" {
-		cleanSub := strings.Trim(filepath.ToSlash(*req.TargetFolder), "/")
-		cleanSub = strings.TrimPrefix(strings.TrimPrefix(cleanSub, "refvault_media/"), "refVault_Media/")
-		if cleanSub != "" && cleanSub != "." {
-			targetDir = filepath.Join(mBase, cleanSub)
-			// targetFolder is client input: it may name any subfolder of the
-			// media directory (or the directory itself) but nothing outside it.
-			if filepath.Clean(targetDir) != filepath.Clean(mBase) && !isContainedStrict(mBase, targetDir) {
-				return nil, fmt.Errorf("target folder must stay inside the library media folder")
-			}
+	if req.TargetFolder != nil {
+		resolved, err := ResolveMediaTargetDir(mBase, *req.TargetFolder)
+		if err != nil {
+			return nil, err
 		}
+		targetDir = resolved
 	}
 	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create target folder: %w", err)
@@ -137,26 +126,28 @@ func ImportMediaFromURL(ctx context.Context, rootPath string, req models.ImportM
 		baseFileName = fmt.Sprintf("web_%s_%s%s", time.Now().Format("20060102_150405"), RandomShortUUID(), finalExt)
 	}
 
-	// Ensure unique file name
-	destPath := filepath.Join(targetDir, baseFileName)
-	if _, err := os.Stat(destPath); err == nil {
-		base := strings.TrimSuffix(baseFileName, finalExt)
-		baseFileName = fmt.Sprintf("%s_%s%s", base, RandomShortUUID(), finalExt)
-		destPath = filepath.Join(targetDir, baseFileName)
+	if isDataURI && len(dataURIBuffer) == 0 {
+		return nil, errors.New("data URI payload is empty")
+	}
+
+	// Claim a unique file name exclusively, so a concurrent import of the same
+	// name can never overwrite this file (or an existing one).
+	destPath, err := ReserveUniquePath(targetDir, baseFileName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to reserve media file name: %w", err)
 	}
 
 	// Write or Move file to disk
 	if isDataURI {
-		if len(dataURIBuffer) == 0 {
-			return nil, errors.New("data URI payload is empty")
-		}
-		if err := os.WriteFile(destPath, dataURIBuffer, 0644); err != nil {
+		if err := WriteFileAtomic(destPath, dataURIBuffer, 0644); err != nil {
+			_ = os.Remove(destPath)
 			return nil, fmt.Errorf("failed to write media file: %w", err)
 		}
 	} else {
 		if err := os.Rename(tempFilePath, destPath); err != nil {
 			// Cross-device fallback
 			if err := CopyFile(tempFilePath, destPath); err != nil {
+				_ = os.Remove(destPath)
 				return nil, fmt.Errorf("failed to move media file: %w", err)
 			}
 			_ = os.Remove(tempFilePath)
@@ -263,6 +254,7 @@ func parseDataURI(dataURI string) (data []byte, mimeType string, ext string, err
 	return data, mimeType, ext, nil
 }
 
+// downloadWebMedia fetches rawURL into a temp file.
 func downloadWebMedia(ctx context.Context, rawURL string) (tempFilePath string, mimeType string, ext string, name string, err error) {
 	client := &http.Client{
 		Timeout: 35 * time.Second,
@@ -361,17 +353,22 @@ func downloadWebMedia(ctx context.Context, rawURL string) (tempFilePath string, 
 	if semicolon := strings.Index(detectedMime, ";"); semicolon != -1 {
 		detectedMime = strings.TrimSpace(detectedMime[:semicolon])
 	}
-	if detectedMime == "" || detectedMime == "application/octet-stream" {
-		var sniffBuf [512]byte
-		if _, seekErr := tmpFile.Seek(0, io.SeekStart); seekErr == nil {
-			n, _ := tmpFile.Read(sniffBuf[:])
-			detectedMime = http.DetectContentType(sniffBuf[:n])
-			if semicolon := strings.Index(detectedMime, ";"); semicolon != -1 {
-				detectedMime = strings.TrimSpace(detectedMime[:semicolon])
-			}
+	// The bytes decide the type when they are recognizable: sites often serve
+	// WebP or MP4 under a ".gif" URL, and the file must not be saved as a GIF.
+	sniffedMime := ""
+	var sniffBuf [512]byte
+	if _, seekErr := tmpFile.Seek(0, io.SeekStart); seekErr == nil {
+		n, _ := tmpFile.Read(sniffBuf[:])
+		sniffedMime = http.DetectContentType(sniffBuf[:n])
+		if semicolon := strings.Index(sniffedMime, ";"); semicolon != -1 {
+			sniffedMime = strings.TrimSpace(sniffedMime[:semicolon])
 		}
 	}
 	_ = tmpFile.Close()
+	contentKnown := isKnownMediaMime(sniffedMime)
+	if contentKnown || detectedMime == "" || detectedMime == "application/octet-stream" {
+		detectedMime = sniffedMime
+	}
 
 	finalExtension := mimeToExtension(detectedMime)
 
@@ -402,7 +399,7 @@ func downloadWebMedia(ctx context.Context, rawURL string) (tempFilePath string, 
 			extractedName = extractedName[:qIdx]
 		}
 		if extInName := filepath.Ext(extractedName); extInName != "" {
-			if isValidMediaExtension(extInName) {
+			if isValidMediaExtension(extInName) && !contentKnown {
 				finalExtension = extInName
 			}
 		}
@@ -509,6 +506,17 @@ func mimeToExtension(mime string) string {
 	}
 }
 
+// isKnownMediaMime reports whether mime has its own entry in mimeToExtension
+// (rather than falling back to the default).
+func isKnownMediaMime(mime string) bool {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/avif",
+		"image/bmp", "image/tiff", "image/tif", "video/mp4", "video/webm", "video/quicktime":
+		return true
+	}
+	return false
+}
+
 func isValidMediaExtension(ext string) bool {
 	e := strings.ToLower(ext)
 	return e == ".jpg" || e == ".jpeg" || e == ".png" || e == ".gif" || e == ".webp" ||
@@ -599,13 +607,13 @@ func parseWebPDimensions(data []byte) (int, int) {
 			b3 := uint32(data[23])
 			b4 := uint32(data[24])
 			width := int(1 + (b1 | ((b2 & 0x3f) << 8)))
-			height := int(1 + (((b2 >> 6) | (b3 << 2) | ((b4 & 0x0f) << 10))))
+			height := int(1 + ((b2 >> 6) | (b3 << 2) | ((b4 & 0x0f) << 10)))
 			return width, height
 		}
 	case "VP8X": // Extended VP8X
 		if len(data) >= 30 {
-			width := int(uint32(data[24]) | uint32(data[25])<<8 | uint32(data[26])<<16) + 1
-			height := int(uint32(data[27]) | uint32(data[28])<<8 | uint32(data[29])<<16) + 1
+			width := int(uint32(data[24])|uint32(data[25])<<8|uint32(data[26])<<16) + 1
+			height := int(uint32(data[27])|uint32(data[28])<<8|uint32(data[29])<<16) + 1
 			return width, height
 		}
 	}

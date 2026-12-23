@@ -1,4 +1,10 @@
-export type CanvasNodeType = "image" | "video" | "text" | "palette";
+export type CanvasNodeType = "image" | "video" | "text" | "palette" | "checklist";
+
+export interface CanvasChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
 
 export interface CanvasGroup {
   id: string;
@@ -28,6 +34,8 @@ export interface CanvasNode {
   text?: string;
   /** Color swatches array (hex strings) for palette nodes */
   colors?: string[];
+  /** Checklist nodes: the items (title lives in `text`) */
+  items?: CanvasChecklistItem[];
   /** X position on infinite canvas */
   x: number;
   /** Y position on infinite canvas */
@@ -70,8 +78,38 @@ export interface CanvasNode {
   invert?: boolean;
   /** Node opacity (0.1 to 1.0, default 1.0) */
   opacity?: number;
+  /** Video nodes: playback speed (0.25, 0.5, 1). Default 1. */
+  playbackRate?: number;
+  /** Video nodes: loop in-point in seconds. */
+  loopStart?: number;
+  /** Video nodes: loop out-point in seconds. */
+  loopEnd?: number;
+  /** Video nodes: playback paused. */
+  paused?: boolean;
+  /** Video nodes: audio muted (default true). */
+  muted?: boolean;
   /** Transient loading/downloading state */
   loading?: boolean;
+}
+
+export type CanvasEdgeStyle = "straight" | "curved";
+export type CanvasEdgeHeads = "end" | "both" | "none";
+
+/** Arrow attached to two nodes by id; re-routes as the nodes move. */
+export interface CanvasEdge {
+  id: string;
+  /** Source node id */
+  from: string;
+  /** Target node id */
+  to: string;
+  /** Line shape (default: curved) */
+  style?: CanvasEdgeStyle;
+  /** Which ends get arrowheads (default: end) */
+  heads?: CanvasEdgeHeads;
+  /** Stroke color (default: accent) */
+  color?: string;
+  /** Optional text shown at the midpoint */
+  label?: string;
 }
 
 export interface CanvasViewport {
@@ -96,6 +134,7 @@ export interface CanvasBoard {
   viewport: CanvasViewport;
   nodes: CanvasNode[];
   groups?: CanvasGroup[];
+  edges?: CanvasEdge[];
 }
 
 export interface GetBoardsRequest {

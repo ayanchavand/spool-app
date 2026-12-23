@@ -175,3 +175,121 @@ func SetProjectFavorites(rootPath string, favorites []string) ([]string, error) 
 	saved, _, err := GetProjectFavorites(rootPath)
 	return saved, err
 }
+
+// splitMediaPrefix separates the media root prefix ("refvault_media/") from a
+// normalized path, so favorites match whether or not a caller included it.
+func splitMediaPrefix(p string) (prefix, rest string) {
+	lower := strings.ToLower(p)
+	if strings.HasPrefix(lower, "refvault_media/") {
+		return p[:len("refvault_media/")], p[len("refvault_media/"):]
+	}
+	return "", p
+}
+
+// RewriteFavoritePaths keeps favorites pointing at media after it moves.
+// fileMoves maps old to new file paths; folderMoves maps old to new folder
+// paths (with or without the media root prefix). Matching ignores case and the
+// media root prefix. Favorites that match nothing are left unchanged.
+func RewriteFavoritePaths(rootPath string, fileMoves, folderMoves map[string]string) error {
+	if len(fileMoves) == 0 && len(folderMoves) == 0 {
+		return nil
+	}
+	files := make(map[string]string, len(fileMoves))
+	for oldP, newP := range fileMoves {
+		_, oldRest := splitMediaPrefix(normalizeMediaPath(oldP))
+		_, newRest := splitMediaPrefix(normalizeMediaPath(newP))
+		if oldRest != "" && newRest != "" {
+			files[strings.ToLower(oldRest)] = newRest
+		}
+	}
+	type folderMove struct{ oldLower, newRest string }
+	var folders []folderMove
+	for oldP, newP := range folderMoves {
+		_, oldRest := splitMediaPrefix(normalizeMediaPath(oldP))
+		_, newRest := splitMediaPrefix(normalizeMediaPath(newP))
+		if oldRest != "" && newRest != "" {
+			folders = append(folders, folderMove{strings.ToLower(oldRest), newRest})
+		}
+	}
+
+	favoritesMu.Lock()
+	defer favoritesMu.Unlock()
+	existing, _, err := readFavoritesLocked(rootPath)
+	if err != nil || len(existing) == 0 {
+		return err
+	}
+	changed := false
+	next := make([]string, 0, len(existing))
+	for _, fav := range existing {
+		prefix, rest := splitMediaPrefix(fav)
+		lowerRest := strings.ToLower(rest)
+		if newRest, ok := files[lowerRest]; ok {
+			next = append(next, prefix+newRest)
+			changed = true
+			continue
+		}
+		moved := false
+		for _, fm := range folders {
+			if strings.HasPrefix(lowerRest, fm.oldLower+"/") {
+				next = append(next, prefix+fm.newRest+rest[len(fm.oldLower):])
+				moved, changed = true, true
+				break
+			}
+		}
+		if !moved {
+			next = append(next, fav)
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return writeFavoritesLocked(rootPath, next)
+}
+
+// RemoveFavoritePaths drops favorites for deleted files, and for everything
+// inside deleted folders. Matching ignores case and the media root prefix.
+func RemoveFavoritePaths(rootPath string, files, folders []string) error {
+	if len(files) == 0 && len(folders) == 0 {
+		return nil
+	}
+	fileSet := make(map[string]bool, len(files))
+	for _, f := range files {
+		_, rest := splitMediaPrefix(normalizeMediaPath(f))
+		if rest != "" {
+			fileSet[strings.ToLower(rest)] = true
+		}
+	}
+	var folderPrefixes []string
+	for _, f := range folders {
+		_, rest := splitMediaPrefix(normalizeMediaPath(f))
+		if rest != "" {
+			folderPrefixes = append(folderPrefixes, strings.ToLower(rest)+"/")
+		}
+	}
+
+	favoritesMu.Lock()
+	defer favoritesMu.Unlock()
+	existing, _, err := readFavoritesLocked(rootPath)
+	if err != nil || len(existing) == 0 {
+		return err
+	}
+	next := make([]string, 0, len(existing))
+	for _, fav := range existing {
+		_, rest := splitMediaPrefix(fav)
+		lowerRest := strings.ToLower(rest)
+		drop := fileSet[lowerRest]
+		for _, p := range folderPrefixes {
+			if strings.HasPrefix(lowerRest, p) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			next = append(next, fav)
+		}
+	}
+	if len(next) == len(existing) {
+		return nil
+	}
+	return writeFavoritesLocked(rootPath, next)
+}

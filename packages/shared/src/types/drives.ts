@@ -15,6 +15,7 @@ export interface ConnectedDriveInfo {
   isRemovable: boolean;
   hasVault: boolean;
   vaultPath?: string;
+  workspaceRoot: string;
   projects?: ProjectInfo[];
 }
 
@@ -23,6 +24,7 @@ export interface DriveStatusResponse {
   drives: string[];
   connectedDrives: ConnectedDriveInfo[];
   detectedVaults: DetectedVault[];
+  localRoot: string;
 }
 
 export interface DriveScanResponse {

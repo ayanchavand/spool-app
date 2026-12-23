@@ -3,6 +3,7 @@ package services
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 )
 
 func TestExtractDriveRoot(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive-letter paths")
+	}
 	tests := []struct {
 		input    string
 		expected string
@@ -28,6 +32,9 @@ func TestExtractDriveRoot(t *testing.T) {
 }
 
 func TestComputeRelativeVaultPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive-letter paths")
+	}
 	tests := []struct {
 		driveRoot string
 		vaultPath string
@@ -240,4 +247,3 @@ func TestFindVaultsOnDriveExFolderScanning(t *testing.T) {
 		t.Errorf("expected CharacterAnimation and EnvironmentRef in projects, got %+v", projects)
 	}
 }
-

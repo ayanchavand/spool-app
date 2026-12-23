@@ -81,8 +81,8 @@ func TestGetAndSaveLibraryConfig(t *testing.T) {
 		t.Fatalf("Failed saving library config: %v", err)
 	}
 
-	// Verify library.json is written into refvault_videos directory
-	expectedPath := filepath.Join(tempDir, "refvault_videos", "library.json")
+	// Verify library.json is written at the project root
+	expectedPath := filepath.Join(tempDir, "library.json")
 	if _, err := os.Stat(expectedPath); err != nil {
 		t.Errorf("Expected library.json at %s, but stat failed: %v", expectedPath, err)
 	}
@@ -532,6 +532,3 @@ func TestFolderMetadataWithCustomAttributesAndIsLeaf(t *testing.T) {
 		t.Errorf("aiko_model Attributes mismatch: %v", aikoNode.Attributes)
 	}
 }
-
-
-

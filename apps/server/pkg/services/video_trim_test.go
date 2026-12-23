@@ -1,7 +1,7 @@
 package services
 
 import (
-	"fmt"
+	"bytes"
 	"image"
 	"image/color"
 	"image/png"
@@ -96,12 +96,6 @@ func TestTrimAnnotatedLoopToTemp(t *testing.T) {
 		t.Skipf("Skipping test because ffmpeg test video generation failed: %v", err)
 	}
 
-	// Create an overlay directory with 12 frames (0.5s at 24fps)
-	overlayDir := filepath.Join(tempDir, "overlays")
-	if err := os.MkdirAll(overlayDir, 0755); err != nil {
-		t.Fatalf("Failed to create overlay dir: %v", err)
-	}
-
 	// Generate test overlay PNGs: a red square in the center
 	img := image.NewNRGBA(image.Rect(0, 0, 320, 240))
 	for y := 100; y < 140; y++ {
@@ -110,21 +104,14 @@ func TestTrimAnnotatedLoopToTemp(t *testing.T) {
 		}
 	}
 
-	for i := 0; i < 12; i++ {
-		fPath := filepath.Join(overlayDir, fmt.Sprintf("overlay_%04d.png", i))
-		f, err := os.Create(fPath)
-		if err != nil {
-			t.Fatalf("Failed to create overlay frame: %v", err)
-		}
-		if err := png.Encode(f, img); err != nil {
-			_ = f.Close()
-			t.Fatalf("Failed to encode overlay frame: %v", err)
-		}
-		_ = f.Close()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("Failed to encode overlay frame: %v", err)
 	}
+	overlays := LoopOverlays{Images: map[int][]byte{0: buf.Bytes()}, Hold: true}
 
 	// Request 0.5s at 24fps (12 frames) with overlays
-	tmpPath, err := TrimAnnotatedLoopToTemp(mainVideo, 0.0, 0.5, 24.0, overlayDir)
+	tmpPath, err := TrimAnnotatedLoopToTemp(mainVideo, 0.0, 0.5, 24.0, overlays)
 	if err != nil {
 		t.Fatalf("TrimAnnotatedLoopToTemp failed: %v", err)
 	}

@@ -55,55 +55,45 @@ func WriteJSONFile(filePath string, target interface{}) error {
 	return nil
 }
 
-// resolveLibraryConfigReadPath determines the path to read library.json from.
-// It checks for refvault_videos/library.json (or refVault_Videos/library.json),
-// directly inside libraryRoot if it is a video folder,
-// and falls back to libraryRoot/library.json if present.
-func resolveLibraryConfigReadPath(libraryRoot string) string {
-	v1 := filepath.Join(libraryRoot, "refvault_videos", "library.json")
-	if _, err := os.Stat(v1); err == nil {
-		return v1
+// libraryConfigCandidates lists every place library.json has lived, newest
+// layout first: the project root (which also covers the oldest layout, where
+// the library root was itself the videos folder), then the videos folder in
+// both spellings.
+func libraryConfigCandidates(libraryRoot string) []string {
+	out := []string{filepath.Join(libraryRoot, LibraryConfigName)}
+	for _, name := range []string{VideosDirName, legacyVideosDirName} {
+		out = append(out, filepath.Join(libraryRoot, name, LibraryConfigName))
 	}
-
-	v2 := filepath.Join(libraryRoot, "refVault_Videos", "library.json")
-	if _, err := os.Stat(v2); err == nil {
-		return v2
-	}
-
-	base := filepath.Base(libraryRoot)
-	if base == "refvault_videos" || base == "refVault_Videos" {
-		vSelf := filepath.Join(libraryRoot, "library.json")
-		if _, err := os.Stat(vSelf); err == nil {
-			return vSelf
-		}
-	}
-
-	rootConfig := filepath.Join(libraryRoot, "library.json")
-	if _, err := os.Stat(rootConfig); err == nil {
-		return rootConfig
-	}
-
-	if base == "refvault_videos" || base == "refVault_Videos" {
-		return filepath.Join(libraryRoot, "library.json")
-	}
-	return v1
+	return out
 }
 
-// resolveLibraryConfigWritePath determines where to save library.json.
-// It targets the video folder (refvault_videos or refVault_Videos) inside libraryRoot.
+// resolveLibraryConfigReadPath returns the library.json to read. When copies
+// exist in more than one place (a library that predates the move to the
+// project root), the most recently written one wins, so a stale older copy
+// can never shadow the settings the user saved last.
+func resolveLibraryConfigReadPath(libraryRoot string) string {
+	best := ""
+	var bestTime int64
+	for _, c := range libraryConfigCandidates(libraryRoot) {
+		info, err := os.Stat(c)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if t := info.ModTime().UnixNano(); best == "" || t > bestTime {
+			best, bestTime = c, t
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return resolveLibraryConfigWritePath(libraryRoot)
+}
+
+// resolveLibraryConfigWritePath returns where library.json is saved: the
+// project root. Older copies in the videos folder are left in place
+// (untouched) as a backup; the newer root copy is read from then on.
 func resolveLibraryConfigWritePath(libraryRoot string) string {
-	base := filepath.Base(libraryRoot)
-	if base == "refvault_videos" || base == "refVault_Videos" {
-		return filepath.Join(libraryRoot, "library.json")
-	}
-
-	v2 := filepath.Join(libraryRoot, "refVault_Videos")
-	if info, err := os.Stat(v2); err == nil && info.IsDir() {
-		return filepath.Join(v2, "library.json")
-	}
-
-	v1 := filepath.Join(libraryRoot, "refvault_videos")
-	return filepath.Join(v1, "library.json")
+	return filepath.Join(libraryRoot, LibraryConfigName)
 }
 
 // GetLibraryConfig reads library.json or returns default empty fields config.
@@ -129,4 +119,3 @@ func SaveLibraryConfig(libraryRoot string, cfg models.LibraryConfig) error {
 	configPath := resolveLibraryConfigWritePath(libraryRoot)
 	return WriteJSONFile(configPath, cfg)
 }
-

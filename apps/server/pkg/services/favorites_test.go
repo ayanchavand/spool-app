@@ -35,7 +35,7 @@ func TestSaveAndGetProjectFavorites(t *testing.T) {
 		"refvault_media\\images\\landscape.png", // Windows path
 		"/refvault_media/videos/clip1.mp4",      // Leading slash
 		"refvault_media/images/portrait.jpg",    // Duplicate
-		"",                                       // Empty
+		"",                                      // Empty
 	}
 
 	if err := SaveProjectFavorites(tempDir, input); err != nil {
@@ -162,5 +162,43 @@ func TestFavorites_Concurrency(t *testing.T) {
 	}
 	if len(favs) == 0 {
 		t.Errorf("Expected some favorites to be saved, got 0")
+	}
+}
+
+// Favorites must follow files and folders when they move, and disappear when
+// they are deleted.
+func TestFavoritesFollowMovesAndDeletes(t *testing.T) {
+	root := t.TempDir()
+	if err := SaveProjectFavorites(root, []string{
+		"refvault_media/a.jpg",
+		"refvault_media/poses/b.jpg",
+		"refvault_media/poses/deep/c.jpg",
+		"refvault_media/keep.jpg",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RewriteFavoritePaths(root,
+		map[string]string{"refvault_media/a.jpg": "refvault_media/moved/a_1.jpg"},
+		map[string]string{"poses": "figures/poses"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveFavoritePaths(root, []string{"keep.jpg"}, []string{"figures/poses/deep"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _, err := GetProjectFavorites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"refvault_media/moved/a_1.jpg", "refvault_media/figures/poses/b.jpg"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
 	}
 }

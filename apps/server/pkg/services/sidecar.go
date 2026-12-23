@@ -191,66 +191,164 @@ func RemoveSidecar(mediaPath string) error {
 	return nil
 }
 
+// moveSidecarFile moves one sidecar file. A sidecar already at dst (an orphan
+// left by an earlier move or crash) is never overwritten: it is kept beside it
+// as "<name>.bak-<unix ms>". Falls back to copy+delete across volumes.
+func moveSidecarFile(src, dst string) {
+	if _, err := os.Stat(src); err != nil {
+		return
+	}
+	if filepath.Clean(src) == filepath.Clean(dst) {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(dst), 0755)
+	if _, err := os.Lstat(dst); err == nil {
+		backup := fmt.Sprintf("%s.bak-%d", dst, time.Now().UnixMilli())
+		if err := os.Rename(dst, backup); err != nil {
+			return // keep both files where they are rather than lose one
+		}
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if err := CopyFile(src, dst); err == nil {
+			_ = os.Remove(src)
+		} else {
+			_ = os.Remove(dst)
+		}
+	}
+}
+
 // RenameSidecar moves/renames the sidecar file when a media file is moved or renamed.
 func RenameSidecar(oldMediaPath, newMediaPath string) error {
 	invalidateCachedSidecar(oldMediaPath)
 	invalidateCachedSidecar(newMediaPath)
 
-	oldSidecar := GetSidecarPath(oldMediaPath)
-	newSidecar := GetSidecarPath(newMediaPath)
-
-	if _, err := os.Stat(oldSidecar); err == nil {
-		_ = os.MkdirAll(filepath.Dir(newSidecar), 0755)
-		_ = os.Rename(oldSidecar, newSidecar)
-	}
-
-	// Fallback check
-	oldFallback := oldMediaPath + ".json"
-	newFallback := newMediaPath + ".json"
-	if _, err := os.Stat(oldFallback); err == nil {
-		_ = os.MkdirAll(filepath.Dir(newFallback), 0755)
-		_ = os.Rename(oldFallback, newFallback)
-	}
-
+	moveSidecarFile(GetSidecarPath(oldMediaPath), GetSidecarPath(newMediaPath))
+	// Legacy visible form
+	moveSidecarFile(oldMediaPath+".json", newMediaPath+".json")
 	return nil
 }
 
-// ResetAndRepopulateSidecars deletes all companion sidecar JSON files in canonicalRoot and recreates fresh ones with path tags.
-// It explicitly preserves folder metadata (.folder_meta.json, folder_meta.json), moodboards (boards/*.json), and project config files.
+// skipSidecarRefreshDir reports whether a directory is never part of the media
+// tree (caches, boards, video folders, tooling) during a sidecar refresh.
+func skipSidecarRefreshDir(name string) bool {
+	switch strings.ToLower(name) {
+	case ".vault", ".referencevault", ".refvault", "boards", "node_modules", ".git", "refvault_videos":
+		return true
+	}
+	return false
+}
+
+// ResetAndRepopulateSidecars refreshes the folder-derived tags of every media
+// sidecar in canonicalRoot without losing user data.
+//
+// For each sidecar it removes tags that name a folder in the library (stale
+// folder tags left behind by moves), adds the item's current folder tags, and
+// keeps every other tag and every other field untouched (rating, notes,
+// custom_data, source_url, pinner, ...). The original bytes of each rewritten
+// sidecar are first copied to .vault/sidecar-backups/<timestamp>/ so a refresh
+// can always be undone by hand. Sidecars whose media file is gone are left
+// alone. Folder metadata, boards and project config files are never touched.
 func ResetAndRepopulateSidecars(canonicalRoot string) (models.RebuildSidecarsResponse, error) {
 	t0 := time.Now()
-	purgedCount := 0
+	refreshedCount := 0
 
-	// 1. Walk library and delete only media sidecar JSON files
-	_ = filepath.Walk(canonicalRoot, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || info.IsDir() {
+	// 1. Collect every folder tag the current folder structure can produce.
+	folderTags := make(map[string]bool)
+	type sidecarEntry struct{ sidecarPath, mediaPath string }
+	var sidecars []sidecarEntry
+	_ = filepath.WalkDir(canonicalRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
 			return nil
 		}
-		base := filepath.Base(p)
-		baseLower := strings.ToLower(base)
-		if !strings.HasSuffix(baseLower, ".json") {
-			return nil
-		}
-		// Protect system and configuration files as well as folder descriptions / metadata
-		if baseLower == "project.json" || baseLower == "library.json" || baseLower == "config.json" ||
-			baseLower == "package.json" || baseLower == "tsconfig.json" ||
-			baseLower == ".folder_meta.json" || baseLower == "folder_meta.json" {
-			return nil
-		}
-		if strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".referencevault"))) ||
-			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, ".refvault"))) ||
-			strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(filepath.Join(canonicalRoot, "boards"))) {
-			return nil
-		}
-
-		// Only remove if it is actually a media companion sidecar file
-		if IsSidecarFile(p) {
-			if err := os.Remove(p); err == nil {
-				purgedCount++
+		if d.IsDir() {
+			if p != canonicalRoot && skipSidecarRefreshDir(d.Name()) {
+				return filepath.SkipDir
 			}
+			if rel, relErr := filepath.Rel(canonicalRoot, p); relErr == nil && rel != "." {
+				for _, tag := range ExtractTagsFromPath(toForwardSlash(rel) + "/_") {
+					folderTags[strings.ToLower(tag)] = true
+				}
+			}
+			return nil
 		}
+		if !IsSidecarFile(p) {
+			return nil
+		}
+		mediaPath := MediaPathForSidecar(p)
+		if info, statErr := os.Stat(mediaPath); statErr != nil || info.IsDir() || inferMediaType(mediaPath) == "" {
+			return nil // orphan or not a media sidecar: leave it alone
+		}
+		sidecars = append(sidecars, sidecarEntry{sidecarPath: p, mediaPath: mediaPath})
 		return nil
 	})
+
+	// 2. Rewrite tags in place, preserving every other field.
+	backupRoot := filepath.Join(canonicalRoot, ".vault", "sidecar-backups", t0.Format("20060102-150405"))
+	for _, sc := range sidecars {
+		original, err := os.ReadFile(sc.sidecarPath)
+		if err != nil {
+			continue
+		}
+		raw := map[string]interface{}{}
+		if err := json.Unmarshal(original, &raw); err != nil {
+			continue // unreadable sidecar: never overwrite it
+		}
+
+		rel, err := filepath.Rel(canonicalRoot, sc.mediaPath)
+		if err != nil {
+			continue
+		}
+		currentFolderTags := ExtractTagsFromPath(toForwardSlash(rel))
+
+		seen := make(map[string]bool)
+		newTags := make([]string, 0, len(currentFolderTags))
+		for _, tag := range currentFolderTags {
+			if key := strings.ToLower(tag); !seen[key] {
+				seen[key] = true
+				newTags = append(newTags, tag)
+			}
+		}
+		if existing, ok := raw["tags"].([]interface{}); ok {
+			for _, v := range existing {
+				tag, ok := v.(string)
+				if !ok || strings.TrimSpace(tag) == "" {
+					continue
+				}
+				key := strings.ToLower(tag)
+				if folderTags[key] || seen[key] {
+					continue
+				}
+				seen[key] = true
+				newTags = append(newTags, tag)
+			}
+		}
+
+		raw["tags"] = newTags
+		updated, err := json.MarshalIndent(raw, "", "  ")
+		if err != nil {
+			continue
+		}
+		if string(updated) == string(original) {
+			continue
+		}
+
+		sidecarRel, err := filepath.Rel(canonicalRoot, sc.sidecarPath)
+		if err != nil {
+			continue
+		}
+		backupPath := filepath.Join(backupRoot, sidecarRel)
+		if err := os.MkdirAll(filepath.Dir(backupPath), 0755); err != nil {
+			return models.RebuildSidecarsResponse{}, fmt.Errorf("failed to back up sidecars: %w", err)
+		}
+		if err := WriteFileAtomic(backupPath, original, 0644); err != nil {
+			return models.RebuildSidecarsResponse{}, fmt.Errorf("failed to back up sidecars: %w", err)
+		}
+		invalidateCachedSidecar(sc.mediaPath)
+		if err := WriteFileAtomic(sc.sidecarPath, updated, 0644); err != nil {
+			continue
+		}
+		refreshedCount++
+	}
 
 	// 2. Clear SQLite database cache
 	if database, err := db.GetVaultDb(canonicalRoot); err == nil {
@@ -266,9 +364,8 @@ func ResetAndRepopulateSidecars(canonicalRoot string) (models.RebuildSidecarsRes
 
 	return models.RebuildSidecarsResponse{
 		Success:          true,
-		PurgedCount:      purgedCount,
+		PurgedCount:      refreshedCount,
 		RepopulatedCount: len(items),
 		ElapsedMs:        float64(time.Since(t0).Milliseconds()),
 	}, nil
 }
-

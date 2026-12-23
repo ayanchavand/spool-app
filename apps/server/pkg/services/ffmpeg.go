@@ -18,6 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	// Extra decoders so thumbnails and dimension probes work for these formats
+	// instead of falling back to the full-size original.
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 type ProbeResult struct {
@@ -233,6 +239,91 @@ func copyFileSequentially(src, dst string) error {
 }
 
 // CaptureFrame extracts a frame from a video/media file at a specific timestamp using optimized two-stage seeking.
+// GIF export limits: keep files small enough to browse and fast enough to encode.
+const (
+	GifMinDuration     = 0.5
+	GifMaxDuration     = 15.0
+	GifDefaultDuration = 3.0
+	GifDefaultWidth    = 480
+	GifMaxWidth        = 1280
+	GifDefaultFps      = 15
+	GifMaxFps          = 30
+)
+
+// CreateGif encodes duration seconds of videoPath starting at start into an animated GIF,
+// using a per-clip palette for good colour. It writes to a temp file next to outputPath
+// and renames on success, so a failed or partial encode never shows up in the library.
+func CreateGif(videoPath string, start, duration float64, width, fps int, outputPath string) error {
+	if start < 0 {
+		start = 0
+	}
+	if duration < GifMinDuration {
+		duration = GifMinDuration
+	} else if duration > GifMaxDuration {
+		duration = GifMaxDuration
+	}
+	if width <= 0 {
+		width = GifDefaultWidth
+	} else if width > GifMaxWidth {
+		width = GifMaxWidth
+	}
+	if fps <= 0 {
+		fps = GifDefaultFps
+	} else if fps > GifMaxFps {
+		fps = GifMaxFps
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	tmpPath := outputPath + ".part.gif"
+	filter := fmt.Sprintf(
+		"fps=%d,scale='min(%d,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+		fps, width,
+	)
+	args := []string{
+		"-nostdin", "-y",
+		"-ss", fmt.Sprintf("%.3f", start),
+		"-t", fmt.Sprintf("%.3f", duration),
+		"-i", videoPath,
+		"-an",
+		"-filter_complex", filter,
+		"-loop", "0",
+		"-f", "gif",
+		tmpPath,
+	}
+
+	cmd := exec.CommandContext(ctx, GetFFmpegPath(), args...)
+	cmd.Stdin = strings.NewReader("")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmpPath)
+		if ctx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("ffmpeg GIF export timed out after 2m")
+		}
+		return fmt.Errorf("ffmpeg GIF export failed: %w (stderr: %s)", err, lastLines(stderr.String(), 6))
+	}
+	if info, err := os.Stat(tmpPath); err != nil || info.Size() == 0 {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("ffmpeg produced no GIF (is the start time past the end of the video?)")
+	}
+	if err := os.Rename(tmpPath, outputPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("failed to save GIF: %w", err)
+	}
+	return nil
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func CaptureFrame(videoPath string, timestamp float64, outputPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -346,6 +437,43 @@ func ChopVideoSegment(mainVideoPath string, start, end float64, outputPath strin
 		}
 	}
 
+	return nil
+}
+
+// GenerateImageThumbnailFFmpeg renders a JPEG thumbnail at most maxWidth wide
+// with ffmpeg. Used for image formats Go cannot decode (avif, exr, hdr, tga...).
+func GenerateImageThumbnailFFmpeg(imagePath, outputPath string, maxWidth int) error {
+	thumbSemaphore <- struct{}{}
+	defer func() { <-thumbSemaphore }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(
+		ctx,
+		GetFFmpegPath(),
+		"-nostdin",
+		"-y",
+		"-i", imagePath,
+		"-vf", fmt.Sprintf("scale='min(%d,iw)':-2", maxWidth),
+		"-frames:v", "1",
+		"-q:v", "4",
+		outputPath,
+	)
+	cmd.Stdin = strings.NewReader("")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(outputPath)
+		return fmt.Errorf("ffmpeg image thumbnail: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if fi, err := os.Stat(outputPath); err != nil || fi.Size() == 0 {
+		_ = os.Remove(outputPath)
+		return fmt.Errorf("ffmpeg produced no thumbnail")
+	}
 	return nil
 }
 

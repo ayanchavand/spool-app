@@ -53,4 +53,4 @@ Requires Node >= 22 and Go (Docker uses 1.26). There is no lint script defined a
 ## Repo hygiene
 
 - `Reference Library/`, `.vault/`, `bin/`, `*.exe`, `*.zip`, `src-tauri/target`, `src-tauri/resources/bin` are local artifacts/fixtures and gitignored — never commit media or caches.
-- `.agents/`, `.codex/hooks.json`, `.github/agents/` hold the "impeccable" design-skill tooling (a hook runs on UI edits); it is not application code.
+- The "impeccable" design-skill tooling (`.agents/skills/impeccable/`, `.github/skills/impeccable/`, its agents and hooks) is gitignored and stays local; it is not application code. Its hook runs on UI edits when installed.

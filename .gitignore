@@ -56,3 +56,10 @@ bin/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/resources/bin/
 apps/desktop/src-tauri/gen/
+
+# Local design-skill tooling (impeccable); installed per machine
+/.agents/skills/impeccable/
+/.github/skills/impeccable/
+/.github/agents/impeccable-*.agent.md
+/.github/hooks/impeccable.json
+/.codex/hooks.json

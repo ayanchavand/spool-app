@@ -376,11 +376,11 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               onClose();
               const selected = await pickDirectory({
                 title: "Select Reference Library Root",
-                defaultPath: systemConfig?.lastLibraryRoot,
+                defaultPath: systemConfig?.projectsRoot,
               });
               if (selected) {
                 try {
-                  await updateConfigMutation.mutateAsync({ lastLibraryRoot: selected });
+                  await updateConfigMutation.mutateAsync({ projectsRoot: selected });
                   const folderName = selected.split(/[\/\\]/).filter(Boolean).pop() || selected;
                   showToast({
                     type: "success",
@@ -405,14 +405,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             accentVar: "var(--accent-cyan)",
             action: () => {
               onClose();
-              if (systemConfig?.lastLibraryRoot) {
-                revealInFileManager(systemConfig.lastLibraryRoot);
+              if (systemConfig?.projectsRoot) {
+                revealInFileManager(systemConfig.projectsRoot);
               }
             },
           },
         ]
       : []),
-  ], [navigate, onClose, isDesktop, systemConfig?.lastLibraryRoot, updateConfigMutation, showToast, monoMode, setMonoMode, cycleMonoMode, monoProfile, setMonoProfile]);
+  ], [navigate, onClose, isDesktop, systemConfig?.projectsRoot, updateConfigMutation, showToast, monoMode, setMonoMode, cycleMonoMode, monoProfile, setMonoProfile]);
 
   const items = useMemo(() => [...contextItems, ...staticItems], [contextItems, staticItems]);
 

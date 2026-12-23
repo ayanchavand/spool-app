@@ -25,12 +25,14 @@ interface ProjectSettingsTabProps {
   videoLibraryPath: string;
   activeProject?: ProjectInfo | null;
   onProjectRenamed?: (newProject: ProjectInfo) => void;
+  onSelectProject?: (project: ProjectInfo) => void;
 }
 
 export function ProjectSettingsTab({
   videoLibraryPath,
   activeProject,
   onProjectRenamed,
+  onSelectProject,
 }: ProjectSettingsTabProps) {
   const { showToast } = useToast();
   const navigate = useVaultNavigate();
@@ -49,10 +51,10 @@ export function ProjectSettingsTab({
   const { data: driveStatus } = useDriveStatus();
   const scanDrivesMutation = useScanDrivesMutation();
 
-  const handleJumpToDrive = async (targetPath: string) => {
+  const switchToProject = async (targetPath: string, successTitle: string) => {
     setIsSwitchingLocation(true);
     try {
-      await updateConfigMutation.mutateAsync({ lastLibraryRoot: targetPath });
+      await updateConfigMutation.mutateAsync({ activeProject: targetPath });
       localStorage.setItem("reference-vault.active-project-path", targetPath);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
@@ -62,15 +64,20 @@ export function ProjectSettingsTab({
       const folderName = targetPath.split(/[\/\\]/).filter(Boolean).pop() || targetPath;
       showToast({
         type: "success",
-        title: "Switched to Drive",
-        message: `Library location set to "${folderName}".`,
+        title: successTitle,
+        message: `Opened "${folderName}".`,
       });
-      navigate({ view: "BROWSE_LIBRARY" });
+      if (onSelectProject) {
+        // Switches the app's active project and navigates to the library.
+        onSelectProject({ name: folderName, path: targetPath });
+      } else {
+        navigate({ view: "BROWSE_LIBRARY" });
+      }
     } catch (err: any) {
       showToast({
         type: "error",
-        title: "Failed to Switch Drive",
-        message: err?.message || "Failed to switch library location.",
+        title: "Switch Failed",
+        message: err?.message || "Could not open that project.",
       });
     } finally {
       setIsSwitchingLocation(false);
@@ -155,13 +162,13 @@ export function ProjectSettingsTab({
     if (!isDesktop) return;
     const selected = await pickDirectory({
       title: "Select Reference Library Root",
-      defaultPath: systemConfig?.lastLibraryRoot,
+      defaultPath: systemConfig?.projectsRoot,
     });
     if (!selected) return;
 
     setIsSwitchingLocation(true);
     try {
-      await updateConfigMutation.mutateAsync({ lastLibraryRoot: selected });
+      await updateConfigMutation.mutateAsync({ projectsRoot: selected });
       const folderName = selected.split(/[\/\\]/).filter(Boolean).pop() || selected;
       showToast({
         type: "success",
@@ -179,36 +186,16 @@ export function ProjectSettingsTab({
     }
   };
 
-  const handleSelectRecent = async (path: string) => {
-    setIsSwitchingLocation(true);
-    try {
-      await updateConfigMutation.mutateAsync({ lastLibraryRoot: path });
-      const folderName = path.split(/[\/\\]/).filter(Boolean).pop() || path;
-      showToast({
-        type: "success",
-        title: "Library Switched",
-        message: `Switched to "${folderName}".`,
-      });
-    } catch (err: any) {
-      showToast({
-        type: "error",
-        title: "Switch Failed",
-        message: err?.message || "Failed to switch library folder.",
-      });
-    } finally {
-      setIsSwitchingLocation(false);
-    }
-  };
-
   const handleRevealLibraryRoot = () => {
-    if (systemConfig?.lastLibraryRoot) {
-      revealInFileManager(systemConfig.lastLibraryRoot);
+    if (systemConfig?.projectsRoot) {
+      revealInFileManager(systemConfig.projectsRoot);
     } else if (videoLibraryPath) {
       revealInFileManager(videoLibraryPath);
     }
   };
 
-  const currentLibraryRoot = systemConfig?.lastLibraryRoot || videoLibraryPath || "";
+  // Recents are projects, so the current entry is the open project.
+  const currentLibraryRoot = videoLibraryPath || systemConfig?.activeProject || "";
   const otherRecentLibraries = (systemConfig?.recentLibraries || []).filter(
     (p) => p && p !== currentLibraryRoot
   );
@@ -313,7 +300,7 @@ export function ProjectSettingsTab({
                       variant="ghost"
                       size="sm"
                       disabled={isSwitchingLocation}
-                      onClick={() => handleSelectRecent(recentPath)}
+                      onClick={() => switchToProject(recentPath, "Library Switched")}
                       className="rounded-none h-6 px-2 text-[10px] font-mono cursor-pointer shrink-0"
                     >
                       Switch
@@ -404,7 +391,7 @@ export function ProjectSettingsTab({
                     variant={currentLibraryRoot === drive.vaultPath ? "ghost" : "primary"}
                     size="sm"
                     disabled={isSwitchingLocation || currentLibraryRoot === drive.vaultPath}
-                    onClick={() => handleJumpToDrive(drive.vaultPath!)}
+                    onClick={() => switchToProject(drive.vaultPath!, "Switched to Drive")}
                     className="rounded-none h-6 px-2.5 text-[10px] font-mono font-semibold shrink-0 cursor-pointer"
                   >
                     {currentLibraryRoot === drive.vaultPath ? "Active" : "Jump to Drive"}

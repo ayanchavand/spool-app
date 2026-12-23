@@ -87,8 +87,11 @@ const AnalyzeVideoView = lazy(() =>
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ProjectSelector } from "./features/projects/ProjectSelector";
-import { ApiError } from "./lib/api";
+import { WorkspaceSelector } from "./features/projects/WorkspaceSelector";
+import { ApiError, updateSystemConfig } from "./lib/api";
 import { toggleFullscreen } from "./lib/desktop";
+import { videoFolderForMediaPath } from "./lib/video";
+import { samePath } from "./lib/paths";
 import { useVaultRoute, useVaultNavigate } from "./lib/router";
 import {
   useProjects,
@@ -157,6 +160,8 @@ function AppContent() {
 
   const projectsQuery = useProjects();
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data]);
+  const lastProject = projectsQuery.data?.lastProject;
+  const isWorkspaceOffline = projectsQuery.data?.offline ?? false;
 
   const scanQuery = useScanLibrary(activeRootPath);
   const scanResult = scanQuery.data ?? null;
@@ -334,31 +339,48 @@ function AppContent() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (projectsQuery.isSuccess) {
-      if (projects.length === 0) {
-        if (!activeProject) {
-          navigate({ view: "SELECT_LIBRARY" });
-        }
-      } else {
-        const isCurrentActiveValid =
-          activeProject !== null && projects.some((p: ProjectInfo) => p.path === activeProject.path);
-        if (!isCurrentActiveValid) {
-          const savedPath = window.localStorage.getItem(activeProjectStorageKey);
-          const matched = projects.find((p: ProjectInfo) => p.path === savedPath) || projects[0]!;
-          setActiveProject(matched);
-          window.localStorage.setItem(activeProjectStorageKey, matched.path);
-        }
-      }
+    if (!projectsQuery.isSuccess) return;
+    if (projects.length === 0) {
+      // The workspace (drive) has no projects: drop a project that belongs
+      // to the previous workspace and offer to create one here.
+      if (activeProject) setActiveProject(null);
+      navigate({ view: "SELECT_LIBRARY" });
+      return;
     }
-  }, [projectsQuery.isSuccess, projects, activeProject, navigate]);
+    if (activeProject && projects.some((p: ProjectInfo) => samePath(p.path, activeProject.path))) return;
+
+    // Reopen what was open last in this workspace: this window's choice, else
+    // the server's (which follows a drive that changed letter), else the first.
+    const find = (path?: string | null) =>
+      path ? projects.find((p: ProjectInfo) => samePath(p.path, path)) : undefined;
+    const matched =
+      find(window.localStorage.getItem(activeProjectStorageKey)) ?? find(lastProject) ?? projects[0]!;
+    setActiveProject(matched);
+    if (activeRoute.view === "SELECT_LIBRARY") navigate({ view: "BROWSE_LIBRARY" });
+
+    // While the drive is unplugged this project only stands in for the real
+    // one. Saving it would lose the place to return to when the drive is back.
+    if (isWorkspaceOffline) return;
+    window.localStorage.setItem(activeProjectStorageKey, matched.path);
+    // Keep the server's active project in the selected workspace.
+    updateSystemConfig({ activeProject: matched.path }).catch((err) =>
+      console.warn("Could not save active project:", err)
+    );
+  }, [projectsQuery.isSuccess, projects, lastProject, isWorkspaceOffline, activeProject, activeRoute.view, navigate]);
 
   const handleSelectProject = useCallback(
     (proj: ProjectInfo) => {
       setActiveProject(proj);
       window.localStorage.setItem(activeProjectStorageKey, proj.path);
       navigate({ view: "BROWSE_LIBRARY" });
+      // Keep the server's activeProject (recents, drive watcher) in step.
+      // Fire-and-forget: the local switch never waits on it, and only the
+      // config query is refreshed (not the project list).
+      updateSystemConfig({ activeProject: proj.path })
+        .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig }))
+        .catch((err) => console.warn("Could not save active project:", err));
     },
-    [navigate]
+    [navigate, queryClient]
   );
 
   // ─── External Drive Watcher ────────────────────────────────────────────────
@@ -368,7 +390,7 @@ function AppContent() {
     openProjectFromIsland,
     createProjectFromIsland,
     dismissIsland,
-  } = useDriveWatcher({ activeProject, onSelectProject: handleSelectProject });
+  } = useDriveWatcher({ onSelectProject: handleSelectProject });
 
 
   const handleProjectCreated = useCallback(
@@ -477,7 +499,7 @@ function AppContent() {
       const videoName = activeRoute.mediaPath.split("/").pop() || "Video";
       return [
         { label: "Videos", onClick: () => navigate({ view: "BROWSE_LIBRARY" }) },
-        { label: videoName, onClick: () => navigate({ view: "VIEW_VIDEO", path: activeRoute.mediaPath }) },
+        { label: videoName, onClick: () => navigate({ view: "VIEW_VIDEO", path: videoFolderForMediaPath(activeRoute.mediaPath) ?? activeRoute.mediaPath }) },
         { label: "Analyzer Studio" },
       ];
     }
@@ -546,6 +568,9 @@ function AppContent() {
   if (activeRoute.view === "SELECT_LIBRARY" || (!activeProject && !isBusy)) {
     return (
       <main className="rv-app-onboarding">
+        <div style={{ position: "fixed", top: 12, left: 12, width: 220, zIndex: 50 }}>
+          <WorkspaceSelector />
+        </div>
         <DynamicIsland
           payload={islandPayload}
           isOpen={isIslandOpen}
@@ -554,7 +579,8 @@ function AppContent() {
           onDismiss={dismissIsland}
         />
         <Suspense fallback={<ViewSkeleton view="SELECT_LIBRARY" />}>
-          <Onboarding onComplete={handleProjectCreated} />
+          {/* Keyed by workspace: switching drives must also switch the suggested folder. */}
+          <Onboarding key={projectsQuery.data?.libraryRoot} onComplete={handleProjectCreated} />
         </Suspense>
       </main>
     );
@@ -744,7 +770,7 @@ function AppContent() {
                     backView={activeRoute.backView}
                     onBack={() => {
                       if (activeRoute.backView === "VIEW_VIDEO") {
-                        navigate({ view: "VIEW_VIDEO", path: activeRoute.mediaPath });
+                        navigate({ view: "VIEW_VIDEO", path: videoFolderForMediaPath(activeRoute.mediaPath) ?? activeRoute.mediaPath });
                       } else if (activeRoute.backView === "CLIP_FEED") {
                         navigate({ view: "CLIP_FEED" });
                       } else {
@@ -771,6 +797,7 @@ function AppContent() {
                       configQuery.refetch();
                     }}
                     onProjectRenamed={handleProjectRenamed}
+                    onSelectProject={handleSelectProject}
                   />
                 </div>
               )}

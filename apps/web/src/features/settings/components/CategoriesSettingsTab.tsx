@@ -1154,10 +1154,10 @@ export function CategoriesSettingsTab({
               >
                 <div className="space-y-2 text-xs text-[var(--text-secondary)]">
                   <p>
-                    This will clean up tag cache data for this library and re-extract clean tags based on your current folder structure.
+                    This replaces outdated folder tags with tags from your current folder structure and rebuilds the tag cache.
                   </p>
                   <p className="text-xs text-[var(--accent)] font-medium font-mono">
-                    ✓ Safe: Your artwork, images, and video files will remain completely untouched.
+                    Your media files, custom tags, ratings, notes and import sources are kept. A copy of every changed sidecar is saved in .vault/sidecar-backups.
                   </p>
                 </div>
               </Dialog>

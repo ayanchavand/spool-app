@@ -14,6 +14,7 @@ export interface SettingsProps {
   libraryConfig: LibraryConfig;
   onUpdateLibraryConfig(newConfig: LibraryConfig): void;
   onProjectRenamed?: (newProject: ProjectInfo) => void;
+  onSelectProject?: (project: ProjectInfo) => void;
 }
 
 export interface PresetSchema {

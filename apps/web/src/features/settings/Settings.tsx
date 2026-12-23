@@ -30,6 +30,7 @@ export function Settings({
   libraryConfig,
   onUpdateLibraryConfig,
   onProjectRenamed,
+  onSelectProject,
 }: SettingsProps) {
   const [activeTab, setActiveTab] = useState<TabType>("features");
   const { features } = useFeatures();
@@ -93,6 +94,7 @@ export function Settings({
             videoLibraryPath={videoLibraryPath}
             activeProject={activeProject}
             onProjectRenamed={onProjectRenamed}
+            onSelectProject={onSelectProject}
           />
         )}
 

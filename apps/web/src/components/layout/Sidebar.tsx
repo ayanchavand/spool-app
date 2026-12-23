@@ -19,12 +19,14 @@ import { useIconHover } from "@animateicons/react";
 import type { ProjectInfo } from "@reference-vault/shared";
 import { type Route, useVaultNavigate } from "../../lib/router";
 import { ProjectSelector } from "../../features/projects/ProjectSelector";
+import { WorkspaceSelector } from "../../features/projects/WorkspaceSelector";
 import { ThemeSelector } from "../ui/ThemeSelector";
 import { SpoolIcon } from "../ui/SpoolIcon";
 import { motionPhysics } from "../../lib/motionTokens";
 import { formatShortcut, getModKey } from "../../lib/utils";
 import { toggleFullscreen } from "../../lib/desktop";
-import { PenTool } from "lucide-react";
+import { Headphones, PenTool } from "lucide-react";
+import { useAudioOnlyMode } from "../../lib/audioOnlyMode";
 import { useStylusMode } from "../../lib/stylusMode";
 import { useTheme } from "../../lib/themeContext";
 
@@ -327,6 +329,7 @@ function DisplayMenu({
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { themeMeta } = useTheme();
+  const { isAudioOnly, toggleAudioOnly } = useAudioOnlyMode();
 
   useEffect(() => {
     if (!open) return;
@@ -423,6 +426,32 @@ function DisplayMenu({
               <span
                 className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-white shadow transition-all ${
                   isStylusMode ? "left-3.5" : "left-0.5"
+                }`}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isAudioOnly}
+            onClick={toggleAudioOnly}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-3)] cursor-pointer"
+          >
+            <Headphones size={14} className="text-[var(--text-secondary)]" />
+            <span className="flex flex-1 flex-col">
+              <span>Audio only</span>
+              <span className="text-[10px] text-[var(--text-tertiary)]">Hide all visuals, keep sound</span>
+            </span>
+            <span
+              className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
+                isAudioOnly ? "bg-[var(--accent)]" : "bg-[var(--surface-1)] border border-[var(--border-default)]"
+              }`}
+              aria-hidden="true"
+            >
+              <span
+                className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-white shadow transition-all ${
+                  isAudioOnly ? "left-3.5" : "left-0.5"
                 }`}
               />
             </span>
@@ -566,6 +595,10 @@ export function Sidebar({
               )}
             </div>
 
+          </div>
+
+          <div className="rv-sidebar-project-container">
+            <WorkspaceSelector compact={!isExpanded} />
           </div>
 
           {/* Project Workspace Selector Row */}

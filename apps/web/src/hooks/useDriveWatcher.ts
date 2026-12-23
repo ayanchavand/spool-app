@@ -1,32 +1,26 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getDriveEventsUrl, createProject } from "../lib/api";
-import { queryKeys, useUpdateSystemConfig, useSystemConfig } from "../lib/queries";
+import { queryKeys, useUpdateSystemConfig } from "../lib/queries";
 import type { DriveEvent, ProjectInfo } from "@reference-vault/shared";
 import type { DynamicIslandPayload } from "../components/ui/DynamicIsland";
 
 interface UseDriveWatcherProps {
-  activeProject: ProjectInfo | null;
   onSelectProject?: (proj: ProjectInfo) => void;
 }
 
-export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatcherProps) {
+export function useDriveWatcher({ onSelectProject }: UseDriveWatcherProps) {
   const queryClient = useQueryClient();
-  const { data: systemConfig } = useSystemConfig();
   const updateConfigMutation = useUpdateSystemConfig();
 
   const [islandPayload, setIslandPayload] = useState<DynamicIslandPayload | null>(null);
   const [isIslandOpen, setIsIslandOpen] = useState(false);
 
-  const activeProjectRef = useRef(activeProject);
-  activeProjectRef.current = activeProject;
-
-  const systemConfigRef = useRef(systemConfig);
-  systemConfigRef.current = systemConfig;
+  const clearPayloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dismissIsland = useCallback(() => {
     setIsIslandOpen(false);
-    setTimeout(() => {
+    clearPayloadTimer.current = setTimeout(() => {
       setIslandPayload(null);
     }, 300);
   }, []);
@@ -34,7 +28,7 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
   const openProjectFromIsland = useCallback(
     async (targetProj: ProjectInfo) => {
       try {
-        await updateConfigMutation.mutateAsync({ lastLibraryRoot: targetProj.path });
+        await updateConfigMutation.mutateAsync({ activeProject: targetProj.path });
         localStorage.setItem("reference-vault.active-project-path", targetProj.path);
 
         await Promise.all([
@@ -63,7 +57,7 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
         const newProj = res.project;
 
         // Update active project and query caches
-        await updateConfigMutation.mutateAsync({ lastLibraryRoot: newProj.path });
+        await updateConfigMutation.mutateAsync({ activeProject: newProj.path });
         localStorage.setItem("reference-vault.active-project-path", newProj.path);
 
         queryClient.setQueryData(queryKeys.projects, (old: any) => {
@@ -95,6 +89,8 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
   );
 
   const triggerDrivePayload = useCallback((payload: DynamicIslandPayload) => {
+    // A new event must not be cleared by the previous one's closing animation.
+    if (clearPayloadTimer.current) clearTimeout(clearPayloadTimer.current);
     setIslandPayload(payload);
     setIsIslandOpen(true);
   }, []);
@@ -165,6 +161,14 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
     let es: EventSource | null = null;
     let retryTimeout: NodeJS.Timeout | null = null;
 
+    // The project list depends on which drives are connected: it falls back to
+    // this computer when the workspace's drive goes, and returns with it.
+    function refreshWorkspace() {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig });
+      queryClient.invalidateQueries({ queryKey: queryKeys.driveStatus });
+    }
+
     function connect() {
       try {
         es = new EventSource(sseUrl);
@@ -174,6 +178,7 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
             const data: DriveEvent = JSON.parse(event.data);
 
             if (data.type === "drive_connected" || data.type === "vault_detected") {
+              refreshWorkspace();
               const detectedVault = data.vault;
               const detectedProjects = data.projects || (detectedVault?.projects) || [];
               const hasVaultOrProjects = Boolean(detectedVault || detectedProjects.length > 0);
@@ -187,27 +192,13 @@ export function useDriveWatcher({ activeProject, onSelectProject }: UseDriveWatc
                 timestamp: Date.now(),
               });
             } else if (data.type === "drive_disconnected") {
-              const currentActive = activeProjectRef.current;
-              const currentConfigRoot = systemConfigRef.current?.lastLibraryRoot;
-              const disconnectedDrive = data.drive.toLowerCase();
-
-              const activeWasOnDrive =
-                (currentActive && currentActive.path.toLowerCase().startsWith(disconnectedDrive)) ||
-                (currentConfigRoot && currentConfigRoot.toLowerCase().startsWith(disconnectedDrive));
-
+              refreshWorkspace();
               triggerDrivePayload({
                 type: "drive_disconnected",
                 drive: data.drive,
                 driveLabel: data.driveLabel,
                 timestamp: Date.now(),
               });
-
-              if (activeWasOnDrive) {
-                // Invalidate system config & projects to trigger fallback
-                queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-                queryClient.invalidateQueries({ queryKey: queryKeys.systemConfig });
-                queryClient.invalidateQueries({ queryKey: queryKeys.driveStatus });
-              }
             }
           } catch {
             // Ignore parse errors on heartbeat / initial connect

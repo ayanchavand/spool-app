@@ -142,7 +142,7 @@ export function WorkspaceSelector({ compact = false }: WorkspaceSelectorProps) {
                   onClick={() => choose(o)}
                   className={`flex items-center justify-between w-full rounded-none px-2.5 py-1.5 text-xs text-left transition-all ${
                     isCurrent
-                      ? "bg-[var(--accent-muted)] text-[var(--accent-text)] font-semibold border border-[var(--accent-border)]"
+                      ? "bg-[var(--accent-muted)] text-[var(--text-primary)] font-semibold border border-[var(--accent-border)]"
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface-4)] hover:text-[var(--text-primary)]"
                   }`}
                 >

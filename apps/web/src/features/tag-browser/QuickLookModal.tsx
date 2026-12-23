@@ -165,7 +165,7 @@ export function QuickLookModal({
           </button>
         </div>
 
-        <div className="relative flex min-h-[280px] items-center justify-center overflow-hidden bg-black">
+        <div className="rv-on-dark relative flex min-h-[280px] items-center justify-center overflow-hidden bg-black">
           <video
             src={apiUrl(`/api/media?${mediaUrlParams(rootPath, entry.clip.mediaPath)}`)}
             controls
@@ -175,7 +175,7 @@ export function QuickLookModal({
             style={{ transform, filter }}
           />
           <GestureGridOverlay type={grid} />
-          <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1 rounded-full border border-white/10 bg-black/70 p-1 backdrop-blur-md">
+          <div className="rv-on-dark absolute bottom-3 right-3 z-30 flex items-center gap-1 rounded-full border border-white/10 bg-black/70 p-1 backdrop-blur-md">
             {TOOLS.map(({ id, key, label, icon: Icon }) => (
               <ToolButton key={id} active={on[id]} title={`${label} (${key.toUpperCase()})`} onClick={() => toggle(id)}>
                 <Icon className="h-3.5 w-3.5" />

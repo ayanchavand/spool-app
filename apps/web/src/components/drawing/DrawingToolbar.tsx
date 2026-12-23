@@ -110,7 +110,7 @@ export function DrawingToolbar<T extends string = "pen" | "eraser">({
 
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded-none bg-[rgba(12,13,18,0.96)] border border-[rgba(255,255,255,0.15)] p-1.5 px-3 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl pointer-events-auto transition-all animate-[rv-fade-up_0.2s_ease-out] ${className}`}
+      className={`rv-on-dark relative flex items-center gap-1.5 rounded-none bg-[rgba(12,13,18,0.96)] border border-[rgba(255,255,255,0.15)] p-1.5 px-3 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl pointer-events-auto transition-all animate-[rv-fade-up_0.2s_ease-out] ${className}`}
       onClick={(e) => e.stopPropagation()}
     >
       {/* ── Tool Select (Pen vs Eraser) ── */}
@@ -265,7 +265,7 @@ export function DrawingToolbar<T extends string = "pen" | "eraser">({
             </button>
 
             {showOnionMenu && (
-              <div className="absolute bottom-9 left-0 w-64 rounded-none bg-[rgba(12,13,18,0.98)] border border-white/20 p-3 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-2.5 text-xs animate-[rv-fade-up_0.15s_ease-out]">
+              <div className="rv-on-dark absolute bottom-9 left-0 w-64 rounded-none bg-[rgba(12,13,18,0.98)] border border-white/20 p-3 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-2.5 text-xs animate-[rv-fade-up_0.15s_ease-out]">
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-bold text-white">
                   <span>Ghosting / Light Table</span>
                   <button

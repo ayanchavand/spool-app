@@ -62,7 +62,13 @@ select:focus-visible,
 
 button, input, textarea, select {
   font: inherit;
-  color: inherit;
+}
+
+/* Layered so that text color utilities on a control win over this reset. */
+@layer base {
+  button, input, textarea, select {
+    color: inherit;
+  }
 }
 
 /* ─── Themed Browser Surfaces ────────────────────────────────────────────── */

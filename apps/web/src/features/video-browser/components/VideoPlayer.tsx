@@ -792,7 +792,7 @@ export function VideoPlayer({
       <div className="@container flex flex-col w-full rounded-2xl border border-[var(--border-default)] bg-[var(--surface-2)] shadow-xl">
       {/* Video Viewport */}
       <div
-        className="relative w-full overflow-hidden rounded-t-[15px] bg-black group mx-auto flex items-center justify-center"
+        className="rv-on-dark relative w-full overflow-hidden rounded-t-[15px] bg-black group mx-auto flex items-center justify-center"
         style={{
           aspectRatio: dynamicAspectRatio,
           maxHeight: 'calc(100vh - 12rem)',
@@ -810,7 +810,7 @@ export function VideoPlayer({
           <div
             key={osd.key}
             role="status"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-black/70 px-2.5 py-1 font-mono text-xs text-white backdrop-blur-md animate-[rv-fade-in_0.12s_ease-out]"
+            className="rv-on-dark pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-black/70 px-2.5 py-1 font-mono text-xs text-white backdrop-blur-md animate-[rv-fade-in_0.12s_ease-out]"
           >
             {osd.text}
           </div>
@@ -818,12 +818,12 @@ export function VideoPlayer({
 
         {/* HTML5 Video Element & Stylus Tap Viewport */}
         <div
-          className="relative z-10 h-full w-full bg-black flex items-center justify-center cursor-pointer select-none touch-manipulation"
+          className="rv-on-dark relative z-10 h-full w-full bg-black flex items-center justify-center cursor-pointer select-none touch-manipulation"
           onClick={togglePlayPause}
         >
           <video
             ref={videoRef}
-            className="w-full h-full object-contain bg-black pointer-events-none"
+            className="rv-on-dark w-full h-full object-contain bg-black pointer-events-none"
             style={{
               aspectRatio: dynamicAspectRatio,
             }}
@@ -891,7 +891,7 @@ export function VideoPlayer({
               key={badgeKey}
               className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center"
             >
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 border border-white/20 backdrop-blur-md shadow-2xl animate-center-tap">
+              <div className="rv-on-dark flex h-16 w-16 items-center justify-center rounded-full bg-black/60 border border-white/20 backdrop-blur-md shadow-2xl animate-center-tap">
                 {centerBadge === 'play' ? (
                   <Play className="h-8 w-8 text-white fill-white ml-1" />
                 ) : (
@@ -970,7 +970,7 @@ export function VideoPlayer({
               style={{
                 left: `${scrubHoverPos}px`,
               }}
-              className="absolute -top-9 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-1.5 rounded-lg bg-black/90 px-2.5 py-1 border border-white/20 text-[10px] font-mono text-white shadow-2xl backdrop-blur-md whitespace-nowrap"
+              className="rv-on-dark absolute -top-9 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-1.5 rounded-lg bg-black/90 px-2.5 py-1 border border-white/20 text-[10px] font-mono text-white shadow-2xl backdrop-blur-md whitespace-nowrap"
             >
               <span className="text-white font-bold">{formatCompactTimecode(scrubHoverTime)}</span>
               <span className="text-white/30">·</span>

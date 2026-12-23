@@ -1286,7 +1286,7 @@ const DrawerItemCard = memo(function DrawerItemCard({
           : `rv-fade-up 0.18s ease-out ${staggerDelay}s forwards`,
       }}
     >
-      <div className="rv-drawer-thumbnail-wrapper w-full h-full relative overflow-hidden bg-black/50 pointer-events-none">
+      <div className="rv-on-dark rv-drawer-thumbnail-wrapper w-full h-full relative overflow-hidden bg-black/50 pointer-events-none">
         {item.type === "video" && thumbError ? (
           <video
             src={mediaUrl}
@@ -1308,7 +1308,7 @@ const DrawerItemCard = memo(function DrawerItemCard({
           />
         )}
         {/* Type Icon Badge (top-left) */}
-        <span className="absolute top-1.5 left-1.5 p-1 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-center shadow-sm">
+        <span className="rv-on-dark absolute top-1.5 left-1.5 p-1 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-center shadow-sm">
           {typeIcon}
         </span>
       </div>
@@ -1379,7 +1379,7 @@ const MasonryItemCard = memo(function MasonryItemCard({
         )}
 
         {/* Type Icon Badge (top-left) */}
-        <span className="absolute top-2 left-2 p-1.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15 flex items-center justify-center shadow-md">
+        <span className="rv-on-dark absolute top-2 left-2 p-1.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15 flex items-center justify-center shadow-md">
           {typeIcon}
         </span>
       </div>

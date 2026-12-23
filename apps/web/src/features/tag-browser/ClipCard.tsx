@@ -31,7 +31,7 @@ export const ClipCard = memo(function ClipCard({
 
   return (
     <div className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-2)] transition hover:border-[var(--border-hover)] focus-within:ring-2 focus-within:ring-[var(--accent)]">
-      <div ref={containerRef} className="relative aspect-video overflow-hidden bg-black" {...prefetchHandlers}>
+      <div ref={containerRef} className="rv-on-dark relative aspect-video overflow-hidden bg-black" {...prefetchHandlers}>
         {poster ? (
           <img src={poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
         ) : (
@@ -53,7 +53,7 @@ export const ClipCard = memo(function ClipCard({
             onClick={() => onOpenVideo(video)}
             title="Open in timeline"
             aria-label="Open in timeline"
-            className="absolute right-2 top-2 rounded-lg bg-black/60 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/80 cursor-pointer"
+            className="rv-on-dark absolute right-2 top-2 rounded-lg bg-black/60 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/80 cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </button>

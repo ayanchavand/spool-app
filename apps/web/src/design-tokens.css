@@ -609,7 +609,7 @@
   --text-primary:   #000000;
   --text-secondary: #373D49;
   --text-tertiary:  #606877;
-  --text-ghost:     #8D95A5;
+  --text-ghost:     #6B7382;
   --text-disabled:  #B8BEC9;
   --text-inverse:   #FFFFFF;
 
@@ -681,6 +681,19 @@
   --tag-4-bg: rgba(0, 0, 0, 0.08); --tag-4-color: #000000; --tag-4-border: rgba(0, 0, 0, 0.24);
   --tag-5-bg: rgba(0, 0, 0, 0.12); --tag-5-color: #000000; --tag-5-border: rgba(0, 0, 0, 0.32);
   --tag-6-bg: rgba(0, 0, 0, 0.06); --tag-6-color: #1A1A1A; --tag-6-border: rgba(0, 0, 0, 0.18);
+
+  /* Share of a canvas note's own color in its text; the rest is --text-primary */
+  --note-color-share: 40%;
+
+  /* Pastel utility colors, darkened to stay readable on light surfaces */
+  --color-rose-200: #881337; --color-red-200: #7F1D1D; --color-emerald-200: #064E3B; --color-cyan-200: #164E63;
+  --color-rose-300: #9F1239; --color-rose-400: #BE123C;
+  --color-red-300: #991B1B; --color-red-400: #B91C1C;
+  --color-emerald-300: #065F46; --color-emerald-400: #047857;
+  --color-sky-300: #075985; --color-sky-400: #0369A1;
+  --color-cyan-300: #155E75; --color-cyan-400: #0E7490;
+  --color-purple-300: #6B21A8; --color-purple-400: #7E22CE;
+  --color-amber-300: #78350F; --color-amber-400: #92400E;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -688,7 +701,24 @@
    Classic obsidian black and white minimal dark theme with crisp silver-white contrast.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-[data-theme="monochrome-dark"] {
+/* Also used by surfaces that stay dark in Monochrome Light: the media viewer,
+   practice session, canvas popups and chips over thumbnails (.rv-on-dark). */
+[data-theme="monochrome-dark"],
+[data-theme="monochrome-light"] :is(
+  .rv-on-dark,
+  .rv-gesture-practice-root,
+  .rv-canvas-minimap-container,
+  .rv-minimap-toggle-btn,
+  .rv-canvas-palette-card,
+  .rv-canvas-edge-layer,
+  .rv-canvas-shortcuts-modal,
+  .rv-canvas-resize-readout,
+  .rv-crop-pan-hint,
+  .rv-eyedropper-hud,
+  .rv-drawer-dock-pill,
+  .rv-clip-drawer-floating-panel,
+  .rv-video-buttons
+) {
   color-scheme: dark;
 
   --surface-0: #000000;
@@ -788,6 +818,16 @@
   --tag-4-bg: rgba(255, 255, 255, 0.15); --tag-4-color: #FFFFFF; --tag-4-border: rgba(255, 255, 255, 0.35);
   --tag-5-bg: rgba(255, 255, 255, 0.20); --tag-5-color: #FFFFFF; --tag-5-border: rgba(255, 255, 255, 0.45);
   --tag-6-bg: rgba(255, 255, 255, 0.11); --tag-6-color: #F4F4F5; --tag-6-border: rgba(255, 255, 255, 0.28);
+
+  /* Undo the darker Monochrome Light utility colors */
+  --color-rose-200: #FECDD3; --color-red-200: #FECACA; --color-emerald-200: #A7F3D0; --color-cyan-200: #A5F3FC;
+  --color-rose-300: #FDA4AF; --color-rose-400: #FB7185;
+  --color-red-300: #FCA5A5; --color-red-400: #F87171;
+  --color-emerald-300: #6EE7B7; --color-emerald-400: #34D399;
+  --color-sky-300: #7DD3FC; --color-sky-400: #38BDF8;
+  --color-cyan-300: #67E8F9; --color-cyan-400: #22D3EE;
+  --color-purple-300: #D8B4FE; --color-purple-400: #C084FC;
+  --color-amber-300: #FCD34D; --color-amber-400: #FBBF24;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

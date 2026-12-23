@@ -513,7 +513,7 @@ export function MediaLightbox({
   return createPortal(
     <div
       ref={containerRef}
-      className="fixed inset-0 z-[var(--z-lightbox)] flex flex-col bg-[#060608] select-none text-white overflow-hidden"
+      className="rv-on-dark fixed inset-0 z-[var(--z-lightbox)] flex flex-col bg-[#060608] select-none text-white overflow-hidden"
     >
       {/* ── Top Floating Island ── */}
       <div
@@ -527,13 +527,13 @@ export function MediaLightbox({
             type="button"
             onClick={onClose}
             aria-label="Close lightbox"
-            className="flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 backdrop-blur-xl transition cursor-pointer shadow-lg"
+            className="rv-on-dark flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 backdrop-blur-xl transition cursor-pointer shadow-lg"
           >
             <X className="h-3.5 w-3.5" />
             <span>Close</span>
           </button>
 
-          <div className="flex items-center gap-2 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 backdrop-blur-xl shadow-lg">
+          <div className="rv-on-dark flex items-center gap-2 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 backdrop-blur-xl shadow-lg">
             <span className="flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[var(--accent)]">
               {isVideoOrClip ? <Film className="h-3 w-3" /> : <ImageIcon className="h-3 w-3 text-emerald-400" />}
               {item.mediaType}
@@ -552,7 +552,7 @@ export function MediaLightbox({
         <div className="flex items-center justify-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar py-0.5 max-w-[48vw]">
           {/* Folder breadcrumb pill */}
           {folderBreadcrumbs.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
+            <div className="rv-on-dark inline-flex items-center gap-1.5 rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] px-3 py-1.5 text-[11px] font-mono text-white/90 backdrop-blur-xl shadow-lg shrink-0">
               <Folder className="h-3 w-3 text-[var(--accent)] shrink-0" />
               <div className="flex items-center gap-1">
                 {folderBreadcrumbs.map((crumb, idx) => (
@@ -594,7 +594,7 @@ export function MediaLightbox({
             <button
               onClick={() => onOpenTagEditor(item)}
               title="Edit tags"
-              className="flex items-center gap-1 rounded-none border border-[var(--accent-border)] bg-[rgba(18,18,24,0.95)] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-xl pointer-events-auto transition cursor-pointer shadow-lg shrink-0"
+              className="rv-on-dark flex items-center gap-1 rounded-none border border-[var(--accent-border)] bg-[rgba(18,18,24,0.95)] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] backdrop-blur-xl pointer-events-auto transition cursor-pointer shadow-lg shrink-0"
             >
               <Tag className="h-2.5 w-2.5" />
               <span>Edit</span>
@@ -605,7 +605,7 @@ export function MediaLightbox({
         {/* Right: Zoom & Fullscreen Controls */}
         <div className="flex items-center gap-2 pointer-events-auto shrink-0">
           {isImage && (
-            <div className="flex items-center gap-1 rounded-none bg-[rgba(18,18,24,0.95)] p-1 px-2 border border-[rgba(255,255,255,0.14)] backdrop-blur-xl shadow-lg">
+            <div className="rv-on-dark flex items-center gap-1 rounded-none bg-[rgba(18,18,24,0.95)] p-1 px-2 border border-[rgba(255,255,255,0.14)] backdrop-blur-xl shadow-lg">
               <HudTooltip label="Zoom Out" side="bottom">
                 <button
                   onClick={handleZoomOut}
@@ -652,7 +652,7 @@ export function MediaLightbox({
               type="button"
               onClick={handleToggleFullscreen}
               aria-label="Toggle Fullscreen"
-              className="flex h-8 w-8 items-center justify-center rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] backdrop-blur-xl transition cursor-pointer shadow-lg"
+              className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-none bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] backdrop-blur-xl transition cursor-pointer shadow-lg"
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
@@ -683,7 +683,7 @@ export function MediaLightbox({
                 onPrev();
               }}
               aria-label="Previous Media"
-              className="flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
+              className="rv-on-dark flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -703,7 +703,7 @@ export function MediaLightbox({
                 onNext();
               }}
               aria-label="Next Media"
-              className="flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
+              className="rv-on-dark flex h-11 w-11 items-center justify-center rounded-none bg-[rgba(14,14,20,0.9)] border border-[rgba(255,255,255,0.14)] text-[var(--text-secondary)] backdrop-blur-xl transition-all duration-200 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-2xl cursor-pointer"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -774,7 +774,7 @@ export function MediaLightbox({
 
       {/* ── Bottom Floating Control Deck (Flat Pro Deck) ── */}
       <div
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 rounded-none bg-[rgba(12,13,18,0.96)] border border-[rgba(255,255,255,0.14)] p-1.5 px-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.85)] backdrop-blur-2xl transition-all duration-200 pointer-events-auto ${
+        className={`rv-on-dark absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 rounded-none bg-[rgba(12,13,18,0.96)] border border-[rgba(255,255,255,0.14)] p-1.5 px-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.85)] backdrop-blur-2xl transition-all duration-200 pointer-events-auto ${
           isHudVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4 pointer-events-none"
         }`}
       >
@@ -1007,7 +1007,7 @@ export function MediaLightbox({
                     e.preventDefault();
                     void analyzeGif();
                   }}
-                  className="absolute right-0 top-full mt-2 z-10 flex items-center gap-2 bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] p-2 backdrop-blur-xl shadow-lg"
+                  className="rv-on-dark absolute right-0 top-full mt-2 z-10 flex items-center gap-2 bg-[rgba(18,18,24,0.95)] border border-[rgba(255,255,255,0.14)] p-2 backdrop-blur-xl shadow-lg"
                 >
                   <label className="flex items-center gap-1.5 text-[11px] font-mono text-white/70 whitespace-nowrap">
                     FPS

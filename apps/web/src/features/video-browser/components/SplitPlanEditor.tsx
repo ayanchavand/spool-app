@@ -677,7 +677,7 @@ export function SplitPlanEditor({
               >
                 {/* Center drag label indicator */}
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-60 group-hover/window:opacity-100 transition">
-                  <div className="flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white bg-black/60 px-1.5 py-0.5 rounded backdrop-blur-xs">
+                  <div className="rv-on-dark flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white bg-black/60 px-1.5 py-0.5 rounded backdrop-blur-xs">
                     <MoveHorizontal className="h-2.5 w-2.5" />
                     <span>Slide Range</span>
                   </div>
@@ -721,7 +721,7 @@ export function SplitPlanEditor({
                 style={{ left: `${hoverPercent}%` }}
                 className="absolute top-0 bottom-0 w-px bg-white/40 pointer-events-none z-10"
               >
-                <div className="absolute -top-7 -translate-x-1/2 rounded bg-black/95 px-2 py-0.5 font-mono text-[10px] text-white border border-white/20 whitespace-nowrap shadow-xl">
+                <div className="rv-on-dark absolute -top-7 -translate-x-1/2 rounded bg-black/95 px-2 py-0.5 font-mono text-[10px] text-white border border-white/20 whitespace-nowrap shadow-xl">
                   {formatTimecodePrecise(hoverTime)}
                 </div>
               </div>

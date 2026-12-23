@@ -2116,7 +2116,7 @@ export function AnalyzeVideoView({
         style={{
           cursor: isPanning ? "grabbing" : isSpacePressed ? "grab" : "default",
         }}
-        className="relative z-10 flex-1 min-h-[320px] w-full flex items-center justify-center rounded-2xl bg-black overflow-hidden border border-white/10 shadow-2xl transition-all duration-300"
+        className="rv-on-dark relative z-10 flex-1 min-h-[320px] w-full flex items-center justify-center rounded-2xl bg-black overflow-hidden border border-white/10 shadow-2xl transition-all duration-300"
       >
         {/* Shutter flash animation */}
         <div
@@ -2243,7 +2243,7 @@ export function AnalyzeVideoView({
                 onClick={() => setIsDrawMode(true)}
                 disabled={!canEdit}
                 aria-label="Enter Drawing Mode"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-[rgba(12,13,18,0.9)] border border-white/15 text-white/80! enabled:hover:text-white! hover:bg-[rgba(12,13,18,0.98)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="rv-on-dark flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-[rgba(12,13,18,0.9)] border border-white/15 text-white/80! enabled:hover:text-white! hover:bg-[rgba(12,13,18,0.98)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Pencil className="h-3.5 w-3.5 text-[var(--accent)]" />
                 <span className="text-xs font-medium">Draw (D)</span>
@@ -2261,7 +2261,7 @@ export function AnalyzeVideoView({
                   ? "bg-red-950/85 border-red-500/70 text-red-200"
                   : currentFrameArchetype === "breakdown"
                   ? "bg-blue-950/85 border-blue-500/70 text-blue-200"
-                  : "bg-black/85 border-white/20 text-white shadow-lg"
+                  : "rv-on-dark bg-black/85 border-white/20 text-white shadow-lg"
               }`}
             >
               <span
@@ -2313,7 +2313,7 @@ export function AnalyzeVideoView({
         )}
 
         {/* ── Viewport Zoom & Pan Floating Controls Chip ── */}
-        <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1 bg-black/75 border border-white/15 rounded-lg p-1 backdrop-blur-md shadow-2xl">
+        <div className="rv-on-dark absolute bottom-3 right-3 z-30 flex items-center gap-1 bg-black/75 border border-white/15 rounded-lg p-1 backdrop-blur-md shadow-2xl">
           <button
             type="button"
             disabled={viewportZoom <= 0.5}
@@ -2409,7 +2409,7 @@ export function AnalyzeVideoView({
           onClick={() => setShowShortcutModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[rgba(18,18,24,0.98)] border border-white/20 p-5 shadow-2xl flex flex-col gap-4 text-xs"
+            className="rv-on-dark w-full max-w-lg rounded-2xl bg-[rgba(18,18,24,0.98)] border border-white/20 p-5 shadow-2xl flex flex-col gap-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">

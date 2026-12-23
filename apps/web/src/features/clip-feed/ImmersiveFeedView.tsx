@@ -205,7 +205,7 @@ export function ImmersiveFeedView({
 
   return (
     <div
-      className="relative w-full h-[calc(100vh-160px)] min-h-[560px] select-none overflow-hidden rounded-2xl bg-black border border-white/[0.08]"
+      className="rv-on-dark relative w-full h-[calc(100vh-160px)] min-h-[560px] select-none overflow-hidden rounded-2xl bg-black border border-white/[0.08]"
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -279,7 +279,7 @@ export function ImmersiveFeedView({
             transition={motionPhysics.snappy}
             className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
           >
-            <div className="relative flex items-center justify-center w-24 h-24 rounded-full bg-black/65 backdrop-blur-md border border-white/20 text-white shadow-2xl">
+            <div className="rv-on-dark relative flex items-center justify-center w-24 h-24 rounded-full bg-black/65 backdrop-blur-md border border-white/20 text-white shadow-2xl">
               <motion.div
                 initial={{ scale: 0.8, opacity: 0.8 }}
                 animate={{ scale: 1.8, opacity: 0 }}
@@ -302,7 +302,7 @@ export function ImmersiveFeedView({
       <motion.div
         animate={{ opacity: controlsVisible ? 1 : 0 }}
         transition={{ duration: 0.25 }}
-        className={`absolute top-4 right-4 z-20 flex items-center gap-0.5 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
+        className={`rv-on-dark absolute top-4 right-4 z-20 flex items-center gap-0.5 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
           controlsVisible ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
@@ -397,7 +397,7 @@ export function ImmersiveFeedView({
         <motion.div
           animate={{ opacity: controlsVisible ? 1 : 0 }}
           transition={{ duration: 0.25 }}
-          className={`flex shrink-0 flex-col items-center gap-1 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
+          className={`rv-on-dark flex shrink-0 flex-col items-center gap-1 rounded-full bg-black/55 p-1 backdrop-blur-xl border border-white/10 ${
             controlsVisible ? "pointer-events-auto" : "pointer-events-none"
           }`}
         >
@@ -473,7 +473,7 @@ export function ImmersiveFeedView({
                 role="menu"
                 aria-label="More actions"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-0 right-full mr-2 flex w-52 flex-col gap-0.5 rounded-xl border border-white/10 bg-[rgba(14,15,22,0.96)] p-1.5 shadow-2xl backdrop-blur-xl"
+                className="rv-on-dark absolute bottom-0 right-full mr-2 flex w-52 flex-col gap-0.5 rounded-xl border border-white/10 bg-[rgba(14,15,22,0.96)] p-1.5 shadow-2xl backdrop-blur-xl"
               >
                 <button
                   type="button"

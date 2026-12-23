@@ -126,11 +126,11 @@ export function VideoAnalysisGuidesOverlay({
       {letterbox && (
         <>
           <div
-            className="absolute bg-black/85"
+            className="rv-on-dark absolute bg-black/85"
             style={letterbox.axis === "y" ? { left: 0, right: 0, top: 0, height: `${letterbox.pct}%` } : { top: 0, bottom: 0, left: 0, width: `${letterbox.pct}%` }}
           />
           <div
-            className="absolute bg-black/85"
+            className="rv-on-dark absolute bg-black/85"
             style={letterbox.axis === "y" ? { left: 0, right: 0, bottom: 0, height: `${letterbox.pct}%` } : { top: 0, bottom: 0, right: 0, width: `${letterbox.pct}%` }}
           />
         </>

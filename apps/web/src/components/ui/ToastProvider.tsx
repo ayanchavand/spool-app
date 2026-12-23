@@ -122,7 +122,7 @@ function DynamicIslandToast({ toast, onDismiss }: DynamicIslandToastProps) {
       }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`pointer-events-auto relative select-none overflow-hidden bg-black/92 backdrop-blur-2xl text-white border transition-all ${
+      className={`rv-on-dark pointer-events-auto relative select-none overflow-hidden bg-black/92 backdrop-blur-2xl text-white border transition-all ${
         colorStyles.border
       } ${colorStyles.shadow} ${
         hasExtra

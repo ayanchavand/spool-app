@@ -88,7 +88,7 @@ export function ClipCard({
       {/* 16:9 Aspect Ratio Thumbnail Viewport */}
       <div
         ref={containerRef}
-        className={`relative aspect-video w-full overflow-hidden rounded-xl bg-black/90 transition-all duration-200 ${
+        className={`rv-on-dark relative aspect-video w-full overflow-hidden rounded-xl bg-black/90 transition-all duration-200 ${
           active
             ? 'ring-2 ring-[var(--accent)] shadow-[0_0_16px_var(--accent-glow)]'
             : 'group-hover:brightness-105'
@@ -118,13 +118,13 @@ export function ClipCard({
         </div>
 
         {/* Index Overlay Badge (Bottom Left) */}
-        <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--accent)] backdrop-blur-xs border border-white/10 shadow-xs">
+        <span className="rv-on-dark absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--accent)] backdrop-blur-xs border border-white/10 shadow-xs">
           #{pad(index)}
         </span>
 
         {/* YouTube-style Duration Badge (Bottom Right) */}
         {durationText && (
-          <span className="absolute bottom-1 right-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-xs border border-white/10 shadow-xs">
+          <span className="rv-on-dark absolute bottom-1 right-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-xs border border-white/10 shadow-xs">
             {durationText}
           </span>
         )}

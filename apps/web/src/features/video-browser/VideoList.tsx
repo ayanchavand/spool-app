@@ -239,7 +239,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
         whileHover={{ y: -2 }}
         whileTap={{ scale: 0.99 }}
         transition={motionPhysics.snappy}
-        className="relative aspect-video w-full overflow-hidden rounded-none border border-[var(--border-default)] bg-black transition-colors group-hover:border-[var(--border-hover)] focus:outline-none cursor-pointer text-left block"
+        className="rv-on-dark relative aspect-video w-full overflow-hidden rounded-none border border-[var(--border-default)] bg-black transition-colors group-hover:border-[var(--border-hover)] focus:outline-none cursor-pointer text-left block"
         onClick={() => onSelect(video)}
         disabled={disabled}
         aria-busy={isOpening}
@@ -271,13 +271,13 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
           </div>
 
           {rating > 0 && (
-            <div className="absolute top-2 left-2 z-20 flex items-center gap-1 rounded-none bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent)] border border-white/15">
+            <div className="rv-on-dark absolute top-2 left-2 z-20 flex items-center gap-1 rounded-none bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--accent)] border border-white/15">
               <Star className="h-3 w-3 fill-[var(--accent)] text-[var(--accent)]" />
               <span>{rating}</span>
             </div>
           )}
 
-          <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5 rounded-none bg-black/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white border border-white/15">
+          <div className="rv-on-dark absolute top-2 right-2 z-20 flex items-center gap-1.5 rounded-none bg-black/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white border border-white/15">
             <Film className="h-3 w-3 text-[var(--accent)]" />
             <span>{video.clips.length} {video.clips.length === 1 ? 'clip' : 'clips'}</span>
             {video.hasMainVideo === false && (
@@ -287,7 +287,7 @@ const VideoThumbnailCard = memo(function VideoThumbnailCard({
             )}
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 z-20 py-2.5 px-3.5 bg-black/80 flex flex-col gap-0.5 text-left">
+          <div className="rv-on-dark absolute inset-x-0 bottom-0 z-20 py-2.5 px-3.5 bg-black/80 flex flex-col gap-0.5 text-left">
             {showTitle && (
               <h3
                 className="font-bold text-sm sm:text-base text-white group-hover:text-[var(--accent)] transition-colors truncate"

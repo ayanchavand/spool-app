@@ -132,7 +132,7 @@ export const MediaCard = memo(function MediaCard({
           className={`absolute top-2 left-2 w-6 h-6 rounded-md flex items-center justify-center transition-all cursor-pointer ${
             isSelected
               ? "bg-[var(--accent)] text-[var(--accent-text)] ring-1 ring-white/30 shadow-md opacity-100"
-              : "border border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
+              : "rv-on-dark border border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 hover:border-white"
           } rv-stylus-reveal`}
           data-stylus-reveal="true"
         >
@@ -162,7 +162,7 @@ export const MediaCard = memo(function MediaCard({
               e.stopPropagation();
               onClickItem(item);
             }}
-            className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
+            className="rv-on-dark p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
           >
             <Maximize2 size={12} />
           </button>
@@ -175,7 +175,7 @@ export const MediaCard = memo(function MediaCard({
                 e.stopPropagation();
                 setShowMenu(!showMenu);
               }}
-              className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
+              className="rv-on-dark p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white/80 hover:text-white backdrop-blur-md shadow-sm transition-colors cursor-pointer"
             >
               <MoreVertical size={12} />
             </button>
@@ -252,7 +252,7 @@ export const MediaCard = memo(function MediaCard({
 
         {/* Bottom-Left Media Type Badge */}
         <div
-          className="absolute bottom-2 left-2 flex items-center justify-center p-1 rounded-md bg-black/60 backdrop-blur-sm text-white/90 shadow-sm"
+          className="rv-on-dark absolute bottom-2 left-2 flex items-center justify-center p-1 rounded-md bg-black/60 backdrop-blur-sm text-white/90 shadow-sm"
           title={`Type: ${item.type}`}
         >
           {typeIcon}

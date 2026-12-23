@@ -544,7 +544,7 @@ export function PaletteViewerModal({
                           className="h-20 w-full relative flex items-end justify-end p-2"
                           style={{ backgroundColor: color.hex }}
                         >
-                          <span className="rounded bg-black/60 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-white/90">
+                          <span className="rv-on-dark rounded bg-black/60 backdrop-blur-md px-1.5 py-0.5 font-mono text-[0.6rem] text-white/90">
                             #{idx + 1}
                           </span>
                         </div>

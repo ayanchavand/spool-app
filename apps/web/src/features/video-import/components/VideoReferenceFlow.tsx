@@ -279,7 +279,7 @@ export function VideoReferenceFlow({
 
         {videoFile ? (
           <div className="flex flex-col gap-3 p-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)] shadow-xs">
-            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[var(--border-subtle)] flex items-center justify-center">
+            <div className="rv-on-dark relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[var(--border-subtle)] flex items-center justify-center">
               {videoPreviewUrl ? (
                 <video
                   src={videoPreviewUrl}

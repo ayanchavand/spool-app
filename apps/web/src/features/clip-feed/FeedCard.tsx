@@ -241,7 +241,7 @@ export const FeedCard = memo(function FeedCard({
             {/* Media Type Icon Badge (top-left, icon-only) */}
             <div className="absolute left-3 top-3 z-30 flex items-center pointer-events-none">
               <div
-                className="flex items-center justify-center rounded-full bg-black/75 backdrop-blur-md p-1.5 border border-white/10 shadow-sm"
+                className="rv-on-dark flex items-center justify-center rounded-full bg-black/75 backdrop-blur-md p-1.5 border border-white/10 shadow-sm"
                 title={`Type: ${item.mediaType}`}
               >
                 {typeIcon}
@@ -331,7 +331,7 @@ export const FeedCard = memo(function FeedCard({
 
             {/* Video progress scrubber */}
             {isVideoOrClip && showVideo && (
-              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50 z-30 overflow-hidden">
+              <div className="rv-on-dark absolute bottom-0 left-0 right-0 h-1 bg-black/50 z-30 overflow-hidden">
                 <div
                   className="h-full bg-[var(--accent)] transition-all duration-100 ease-linear"
                   style={{ width: `${videoProgress}%` }}
@@ -370,7 +370,7 @@ export const FeedCard = memo(function FeedCard({
                       }}
                       title="Edit tags"
                       aria-label="Edit tags"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
+                      className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
                     >
                       <Tag className="h-3.5 w-3.5" />
                     </motion.button>
@@ -391,7 +391,7 @@ export const FeedCard = memo(function FeedCard({
                     className={`relative flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md border shadow-md cursor-pointer ${
                       isFavorite
                         ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]"
-                        : "bg-black/75 text-white/80 border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)]"
+                        : "rv-on-dark bg-black/75 text-white/80 border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)]"
                     }`}
                   >
                     <AnimatedStar size={14} isFilled={isFavorite} isActive={isFavorite} />
@@ -409,7 +409,7 @@ export const FeedCard = memo(function FeedCard({
                       }}
                       title="Send to Blender (3D Viewport)"
                       aria-label="Send to Blender"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
+                      className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
                     >
                       <BlenderIcon size={14} />
                     </motion.button>
@@ -423,7 +423,7 @@ export const FeedCard = memo(function FeedCard({
                     onClick={handleCopyClick}
                     title="Copy file path"
                     aria-label="Copy file path to clipboard"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 hover:bg-white hover:text-black shadow-md cursor-pointer"
+                    className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 hover:bg-white hover:text-black shadow-md cursor-pointer"
                   >
                     <AnimatedCopyCheck size={14} isCopied={copied} />
                   </motion.button>
@@ -439,7 +439,7 @@ export const FeedCard = memo(function FeedCard({
                     }}
                     title="Extract color palette"
                     aria-label="Extract color palette"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
+                    className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/80 border border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] shadow-md cursor-pointer"
                   >
                     <Palette className="h-3.5 w-3.5" />
                   </motion.button>
@@ -457,7 +457,7 @@ export const FeedCard = memo(function FeedCard({
                       title={globalMuted ? "Unmute preview" : "Mute preview"}
                       aria-label={globalMuted ? "Unmute video preview" : "Mute video preview"}
                       aria-pressed={globalMuted}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] cursor-pointer"
+                      className="rv-on-dark flex h-8 w-8 items-center justify-center rounded-full bg-black/75 backdrop-blur-md text-white/90 border border-white/15 hover:bg-[var(--accent)] hover:text-[var(--accent-text)] hover:border-[var(--accent)] cursor-pointer"
                     >
                       <AnimatedVolume size={14} isMuted={globalMuted} />
                     </motion.button>
@@ -495,7 +495,7 @@ export const FeedCard = memo(function FeedCard({
 
                   {/* Clean Folder Breadcrumb Pill */}
                   {folderBreadcrumbs.length > 0 && (
-                    <div className="inline-flex items-center gap-1 self-start max-w-full rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 border border-white/15 text-[0.6rem] font-mono text-white/90 truncate shadow-xs">
+                    <div className="rv-on-dark inline-flex items-center gap-1 self-start max-w-full rounded-md bg-black/65 backdrop-blur-md px-1.5 py-0.5 border border-white/15 text-[0.6rem] font-mono text-white/90 truncate shadow-xs">
                       <AnimatedFolder size={11} className="text-[var(--accent)] shrink-0" />
                       <div className="flex items-center gap-1 truncate">
                         {folderBreadcrumbs.map((crumb, idx) => (

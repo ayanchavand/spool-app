@@ -643,6 +643,8 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   const showFullLayer = wantFullRes || thumbFailed || isGifMedia;
 
   const noteColor = node.color || "#fbbf24";
+  // Light themes blend the note color toward the text color so it stays readable.
+  const noteTextColor = `color-mix(in srgb, ${node.color === "#ffffff" ? "#f3f4f6" : noteColor} var(--note-color-share, 100%), var(--text-primary))`;
 
   const hasActiveAdjustments =
     Boolean(node.flipH) ||
@@ -866,7 +868,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
           </div>
           <div className="w-[1px] h-3 bg-[var(--accent-border)]" />
           {isRotating && (
-            <div className="absolute -top-7 px-2 py-0.5 rounded-none bg-black/95 border border-[var(--accent-border)] text-[var(--accent)] font-mono text-[10px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
+            <div className="rv-on-dark absolute -top-7 px-2 py-0.5 rounded-none bg-black/95 border border-[var(--accent-border)] text-[var(--accent)] font-mono text-[10px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
               {localRotation}°
             </div>
           )}
@@ -899,7 +901,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
 
       {/* Node Content */}
       {node.loading || (!node.relativePath && node.type !== "text" && node.type !== "palette" && node.type !== "checklist") ? (
-        <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/95 border border-[var(--accent-border)] rounded-none overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
+        <div className="rv-on-dark rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/95 border border-[var(--accent-border)] rounded-none overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
           {/* Loading backdrop pulse */}
           <div
             className="absolute inset-0 bg-[var(--accent-subtle)]/30 animate-pulse"
@@ -1027,7 +1029,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
                 fontSize: `${node.fontSize || 16}px`,
                 fontWeight: node.bold ? "bold" : "normal",
                 fontStyle: node.italic ? "italic" : "normal",
-                color: node.color === "#ffffff" ? "#f3f4f6" : noteColor,
+                color: noteTextColor,
               }}
               value={textValue}
               onChange={(e) => setTextValue(e.target.value)}
@@ -1046,7 +1048,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
                 fontSize: `${node.fontSize || 16}px`,
                 fontWeight: node.bold ? "bold" : "normal",
                 fontStyle: node.italic ? "italic" : "normal",
-                color: node.color === "#ffffff" ? "#f3f4f6" : noteColor,
+                color: noteTextColor,
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();

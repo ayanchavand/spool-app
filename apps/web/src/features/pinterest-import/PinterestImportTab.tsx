@@ -377,7 +377,7 @@ export function PinterestImportTab({ rootPath, onImportSuccess, onCancel }: Pint
                         </div>
                       )}
                       {(pin.imageUrl.includes(".mp4") || pin.imageUrl.includes("/videos/")) && (
-                        <div className="absolute bottom-1 right-1 bg-black/75 rounded p-0.5 text-white">
+                        <div className="rv-on-dark absolute bottom-1 right-1 bg-black/75 rounded p-0.5 text-white">
                           <Play className="w-2.5 h-2.5 fill-current" />
                         </div>
                       )}

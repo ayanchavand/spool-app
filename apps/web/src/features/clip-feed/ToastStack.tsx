@@ -64,7 +64,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                   onDismiss(toast.id);
                 }
               }}
-              className={`pointer-events-auto relative flex items-center gap-3 rounded-full border bg-black/92 backdrop-blur-2xl px-4 py-2 sm:px-5 sm:py-2.5 text-xs text-white shadow-2xl transition-all ${styles.border} ${styles.shadow}`}
+              className={`rv-on-dark pointer-events-auto relative flex items-center gap-3 rounded-full border bg-black/92 backdrop-blur-2xl px-4 py-2 sm:px-5 sm:py-2.5 text-xs text-white shadow-2xl transition-all ${styles.border} ${styles.shadow}`}
             >
               {/* Dynamic Island Leading Icon Pod */}
               <div className={`h-6 w-6 rounded-full flex items-center justify-center shrink-0 ${styles.iconBg}`}>

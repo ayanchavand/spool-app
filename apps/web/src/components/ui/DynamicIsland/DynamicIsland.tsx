@@ -318,7 +318,7 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.94, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="flex items-center gap-2.5 rounded-full border border-emerald-500/35 bg-black/92 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(16,185,129,0.22),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl"
+            className="rv-on-dark flex items-center gap-2.5 rounded-full border border-emerald-500/35 bg-black/92 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(16,185,129,0.22),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl"
           >
             <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400">
               <CheckIcon size={12} />
@@ -340,7 +340,7 @@ export function DynamicIsland({
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             transition={motionPhysics.snappy}
-            className="flex items-center gap-2.5 rounded-full border border-white/15 bg-black/92 hover:bg-black/98 hover:border-white/25 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl transition-all cursor-pointer"
+            className="rv-on-dark flex items-center gap-2.5 rounded-full border border-white/15 bg-black/92 hover:bg-black/98 hover:border-white/25 px-4 py-2 text-xs font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl transition-all cursor-pointer"
           >
             <span
               className="h-2 w-2 rounded-full shrink-0 shadow-xs"
@@ -367,7 +367,7 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.96, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
+            className="rv-on-dark relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
           >
             <form onSubmit={handleSubmitProjectSetup} className="p-4 flex flex-col gap-3">
               {/* Header row */}
@@ -489,7 +489,7 @@ export function DynamicIsland({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.96, opacity: 0, y: -8 }}
             transition={motionPhysics.snappy}
-            className="relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
+            className="rv-on-dark relative flex flex-col w-[min(460px,94vw)] rounded-[26px] border border-white/15 bg-black/92 shadow-[0_20px_50px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden text-white font-sans select-none"
           >
             <div className="p-3.5 flex flex-col gap-2.5">
               {/* Header row */}

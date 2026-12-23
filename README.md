@@ -1,107 +1,118 @@
-# Reference Vault
+<p align="center">
+  <img src="apps/web/public/spool-icon.svg" alt="" width="96">
+</p>
 
-A free, self-hosted reference manager for artists, animators, filmmakers, game devs, or anyone who hoards visual inspiration.
+<h1 align="center">Reference Vault</h1>
 
-I built this because my reference was everywhere. Some videos in a "misc" folder, some images saved to Desktop, a few GIFs buried in Downloads, half a Pinterest board I forgot existed, and a screenshot I definitely downloaded at some point but could never find again when I actually needed it. Every project meant re-digging through the same mess, and a chunk of "working time" was really just "where did I put that reference" time.
+<p align="center">
+  <strong>A reference manager workspace for artists.</strong><br>
+  Collect, find, study, and draw from your reference in one place, on your own computer.
+</p>
 
-Reference Vault is meant to be the one place all of that lives — videos, clips, images, GIFs, screenshots, whatever you've collected, all in a single searchable library instead of scattered across ten different apps and folders. Tag it once, rate it, leave yourself a note on why it mattered, and it's actually findable next time instead of lost in the pile. It all lives on your own computer too, so there's no account or cloud service standing between you and your own reference.
+Reference Vault (the desktop app is called **SPOOL**) is a home for everything you look at while you make things: videos, clips, images, GIFs, and moodboards. It's for animators, illustrators, 3D and concept artists, filmmakers, and anyone else who hoards visual inspiration.
 
-No subscriptions, no cloud sync, no account to sign up for. Just your library, sitting in a folder you control.
+I built this because my reference was everywhere. Some videos in a "misc" folder, some images on the Desktop, a few GIFs buried in Downloads, half a Pinterest board I forgot existed. Every project started with digging through the same mess.
 
-## Why this exists
+Most tools solve one piece of that. One app holds the moodboard, another plays video frame by frame, another runs gesture timers, and none of them share a library. Here they do. Save something once, and you can tag it, pin it to a board, step through it, draw over it, practice from it, or send it to Blender.
 
-A lot of creative tools these days want you paying monthly and storing your stuff on someone else's server. Reference Vault does the opposite:
+No account, no subscription, no cloud. Your library is a folder you control.
 
-- **Your files never leave your computer.** Nothing gets uploaded anywhere.
-- **It's just folders and JSON.** No database to get corrupted, no proprietary format locking you in.
-- **Run it yourself.** It's your machine, your library, your rules.
-- **Free and open source.** No usage caps, no premium tier, no catch.
+## What you can do with it
 
-If you ever decide to stop using this, your files are still just... there, organized in plain folders like they always were. Nothing to export, nothing to migrate.
+### Get everything into one place
 
-## What it does
+- **Drop in files**, or drag images straight out of your browser.
+- **Import public Pinterest boards** from a link.
+- **Paste** images and links directly onto a canvas.
+- **Keep separate projects**, including on external drives. Pick a drive as your workspace, and your project comes back when you plug it in again.
 
-- **Organize big libraries of reference video.** If you've got hundreds of gigs of motion reference scattered across random folders, this gives them an actual home — one you can browse and make sense of instead of digging through a file explorer.
-- **Cut clips directly out of longer footage.** No need to open a video editor just to pull a 5-second walk cycle out of a 20-minute compilation. Trim it right where you're already looking at it, and the clip gets saved alongside the source.
-- **Add metadata, notes, and ratings to videos and clips.** Future-you won't remember why a clip was useful six months from now. A quick note or rating means you can actually tell your good reference from your "seemed important at 2am" reference.
-- **Store inspiration images, GIFs, and short videos.** Not everything is a video to clip — sometimes it's just a piece of concept art or a screenshot that stuck with you. This gives that stuff a proper library too, instead of it dying in a Downloads folder.
-- **Grab frame captures straight from a video.** See a pose or a frame mid-scrub that you want to keep on its own? Pull it out on the spot instead of alt-tabbing into some other tool to screenshot it.
-- **PureRef-style infinite canvas moodboards.** Arrange reference images, GIFs, video clips, and sticky notes on an infinite 2D canvas with smooth pan/zoom, right-click tools, seamless desktop file drop, and side-scrolling clip drawers.
-- **Search and filter across your whole library.** Once you've got hundreds of videos and images, browsing alone stops working. Being able to search by tag, note, or rating is what actually makes a big library usable.
-- **Add your own custom metadata fields if the defaults don't fit your workflow.** Everyone tags reference differently — an animator cares about different things than a concept artist. Instead of forcing one schema on everyone, you can shape the fields around how you actually think.
+### Find it again later
 
-## How it's organized
+- **Tag, rate, and add notes** to videos and clips, and tag your images and GIFs.
+- **Tag Browser:** click a tag to include it, click again to exclude it. Match all or any, then save the combination as a preset. It covers videos and clips.
+- **Custom fields:** add your own, such as shot type, pose, or lighting, and filter by them.
+- **Media Wall:** scroll your whole collection as a masonry wall or one item at a time. Shuffle it when you need a spark, and undo a delete if you slip.
+- **Media Organizer:** sort files into folders, move them in batches or between projects, and note where a folder's reference came from.
 
-Your libraries live in one folder that holds your projects. Each project is a regular folder with this layout:
+### Think on an infinite canvas
 
+A PureRef-style board, connected to your library.
+
+- **Mix media:** images, GIFs, playing video, notes, checklists, color palettes, and arrows.
+- **Arrange quickly:** auto-pack, align, distribute, snap, group, crop, rotate, and flip.
+- **Study while you work:** focus on one reference, compare two side by side or as an overlay, or turn the whole board grayscale to check values.
+- **Loop the moment that matters:** set in and out points on a video, slow it down, or step through frames.
+- **Keep it beside your painting or 3D app:** the desktop app can pin the window on top and let clicks pass through it. Window opacity works on Windows only for now.
+- **Stay organized:** search the board, relink missing files, and export it as a PNG.
+
+### Break down motion
+
+Built for animators who want to know *why* a movement works.
+
+- **Step frame by frame** and shuttle with <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>.
+- **Mark the poses:** key, breakdown, anticipation, and contact.
+- **Loop any section,** forward or back and forth.
+- **See it on 1s, 2s, or 3s** by holding each frame.
+- **Draw on the frames** with onion skinning. Your drawings are saved with the project.
+- **Check composition** with thirds, golden ratio, golden spiral, horizon, and letterbox guides.
+- **Analyze GIFs too.** They're converted to video with their original timing.
+
+### Cut clips without opening an editor
+
+- Mark in and out points on long footage and save several clips in one go. Each clip stays next to its source video.
+- Grab a still with <kbd>C</kbd> or a GIF with <kbd>G</kbd> while you watch.
+
+### Look closer at any image
+
+- Flip it, go grayscale, boost contrast, or invert it to check drawing, values, and silhouette.
+- Overlay a thirds, golden ratio, or square grid.
+- Sketch right on top of it to find the gesture and structure. These sketches last for the session.
+- Pull out a color palette with 10 variations, and copy it as HEX, RGB, HSL, or OKLCH.
+
+### Practice drawing
+
+- Run timed gesture sessions from your whole library, your tags, your favorites, or a single board.
+- Set 15 seconds to 15 minutes per pose, or pick a ready-made session such as a 10-minute warmup or 25-minute croquis.
+- Flip, grayscale, and grid tools work while the timer runs.
+
+### Send it to Blender
+
+- Send images, videos, and analyzed loops into Blender with one click.
+- Bring them in as a reference image, a textured plane, a camera background, or in the Image Editor.
+- Pose marks from the analyzer arrive as **timeline markers on the matching frames**, and the scene frame rate follows.
+- Search your library from Blender's sidebar, and capture the viewport back into it.
+
+Setup is in the [add-on guide](apps/blender-addon/README.md).
+
+### Make it yours
+
+- Nine themes, including light, OLED black, and monochrome.
+- A command palette on <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>K</kbd>, with keyboard shortcuts throughout.
+
+## Your files stay yours
+
+- **Nothing gets uploaded.** Your library stays on your machine.
+- **It's just folders and JSON.** Tags, notes, and boards are plain files you can read and back up. A small search cache speeds things up and can be rebuilt at any time.
+- **No lock-in.** Stop using the app and your files are still there, in normal folders. Nothing to export.
+
+## Get started
+
+There are no ready-made downloads yet, so pick one of these.
+
+### Docker
+
+The simplest way to run it in your browser:
+
+```bash
+git clone https://github.com/ayanchavand/ref-vault.git
+cd ref-vault
+LIBRARY_PATH="/path/to/your/Reference Library" docker compose up -d
 ```
-ReferenceVault/                 ← your projects folder
-│
-└── My Project/
-    ├── library.json            ← custom fields and categories for this project
-    │
-    ├── boards/
-    │   ├── main_board.json
-    │   └── ...
-    │
-    ├── refvault_videos/
-    │   ├── parkour-jump/
-    │   │   ├── main.mp4
-    │   │   ├── metadata.json
-    │   │   ├── clips.json
-    │   │   ├── split_plan.json
-    │   │   └── clips/
-    │   │       ├── scene_01.mp4
-    │   │       └── scene_02.mp4
-    │   │
-    │   └── ...
-    │
-    └── refvault_media/
-        ├── concept-art/
-        ├── gifs/
-        └── ...                 ← any folders you like
-```
 
-**boards/** holds plain JSON files for your PureRef-style infinite moodboards.
+Open [http://localhost:4310](http://localhost:4310). When the app asks for a folder, use `/library`. That's where your folder appears inside the container.
 
-**refvault_videos/** is for long-form reference footage, think motion reference, fight choreography, parkour runs, animal locomotion, camera moves from films, gameplay recordings, dance breakdowns, tutorials, or anything you'd want to sit down and actually study or pull clips from. Each one keeps its own metadata, notes, ratings, and any clips you've made from it, all sitting right next to the source file.
-
-**refvault_media/** is more of a general inspiration dump — concept art, screenshots, stuff you saved off Pinterest, GIFs, whatever. Organize it into any folders you like; tags, ratings and notes for each file sit next to it in a small hidden `.<file>.json`. You can browse it as a randomized feed or drag it onto your canvas boards.
-
-Libraries from older versions that use `refVault_Videos` / `refVault_Media`, or keep `library.json` inside the videos folder, keep working as they are.
-
-## Sharing your library
-
-Since it's all just regular folders, sharing is about as simple as it gets:
-
-- Zip it up and send it to a friend
-- Share it over your local network
-- Use Tailscale to reach it securely from another device without opening anything up to the public internet
-
-No export step, no weird proprietary file to convert. It's already just files.
-
-## Running with Docker (Self-Hosted)
-
-Reference Vault can be run as a containerized local application using Docker or Docker Compose.
-
-### Quick Start with Docker Compose
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/your-username/reference-vault.git
-   cd reference-vault
-   ```
-
-2. **Start the application**:
-   ```bash
-   LIBRARY_PATH="/path/to/your/Reference Library" docker compose up -d
-   ```
-   Replace `/path/to/your/Reference Library` with the local directory on your machine where your reference videos and images live.
-
-3. **Access the web app**:
-   Open [http://localhost:4310](http://localhost:4310) in your browser. When initializing or scanning the library in the app interface, use `/library` as your storage path (this matches the container volume mount).
-
-### Running directly with `docker run`
+<details>
+<summary>Using <code>docker run</code> instead</summary>
 
 ```bash
 docker build -t reference-vault:latest .
@@ -113,24 +124,58 @@ docker run -d \
   reference-vault:latest
 ```
 
-### Local Development with Docker Compose
+</details>
 
-For live hot-reloading development inside containers:
+### Desktop app
+
+You need Node.js 22 or newer, Go, Rust, and FFmpeg.
 
 ```bash
-docker compose -f docker-compose.dev.yml up
+npm install
+npm run desktop:build:linux   # Linux
+npm run desktop:build:win     # Windows
 ```
 
-Access the Vite dev server at [http://localhost:5173](http://localhost:5173).
+On Arch Linux there's also a `PKGBUILD` in [`packaging/arch`](packaging/arch).
 
-## Philosophy
+### Development
 
-Reference Vault isn't trying to own your content — it's just here to help you organize it. Your files stay exactly where they are, and all the metadata sits alongside them in plain, readable JSON. That means backups are trivial, migrating somewhere else doesn't require any special tooling, and you're never at the mercy of an app deciding to shut down or change its pricing.
+You need Node.js 22 or newer, Go, Python 3, and FFmpeg.
+
+```bash
+npm install
+npm run dev:local     # browser, at http://localhost:5173
+npm run desktop:dev   # desktop window, also needs Rust
+```
+
+To run the dev setup in containers: `docker compose -f docker-compose.dev.yml up`.
+
+## How your library is organized
+
+One folder holds your projects. Each project is a regular folder:
+
+```
+ReferenceVault/                 ← your projects folder
+└── My Project/
+    ├── library.json            ← custom fields for this project
+    ├── boards/                 ← canvas boards
+    ├── refvault_videos/        ← long footage, with its clips
+    │   └── parkour-jump/
+    │       ├── main.mp4
+    │       ├── metadata.json
+    │       ├── clips.json
+    │       └── clips/
+    └── refvault_media/         ← images, GIFs, short videos
+        ├── concept-art/
+        └── ...                 ← any folders you like
+```
+
+Tags and notes for each media file sit next to it in a small hidden `.<file>.json`. Libraries from older versions keep working as they are.
+
+## Sharing and other devices
+
+Zip a project and send it, or open the app from another device on your network or through Tailscale. **There's no login**, so anyone who can reach the server can view and delete your files. Only run it on a network you trust, and never expose it to the public internet.
 
 ## Built with
 
-- React
-- TypeScript
-- Go (chi) with a SQLite cache
-- FFmpeg
-- Tauri (desktop app)
+React, TypeScript, Go, SQLite, FFmpeg, and Tauri. The [architecture notes](docs/architecture.md) explain how it fits together.

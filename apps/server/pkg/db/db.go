@@ -58,6 +58,47 @@ func buildVaultDbDSN(dbPath string) string {
 	return fileURI + "?" + params.Encode()
 }
 
+// vaultDbFileSuffixes are the SQLite main, WAL and shared-memory files of a cache DB.
+var vaultDbFileSuffixes = []string{"", "-wal", "-shm"}
+
+// quarantineUnwritableDb moves a cache DB aside when this process cannot write to it
+// (e.g. it was created by a root-owned Docker container or another user). SQLite would
+// otherwise open it read-only and every sync would fail, leaving a stale index whose
+// paths may not match the files on disk. The cache is derived data, so starting a fresh
+// one is safe; the old files are kept as *.unwritable.bak.
+func quarantineUnwritableDb(dbPath string) {
+	unwritable := false
+	for _, suffix := range vaultDbFileSuffixes {
+		f, err := os.OpenFile(dbPath+suffix, os.O_WRONLY, 0)
+		if err == nil {
+			_ = f.Close()
+			continue
+		}
+		if os.IsPermission(err) {
+			unwritable = true
+			break
+		}
+	}
+	if !unwritable {
+		return
+	}
+
+	// Move the main file last so a failure part-way never leaves a fresh DB beside an old WAL.
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		src := dbPath + suffix
+		if _, err := os.Lstat(src); err != nil {
+			continue
+		}
+		dst := src + ".unwritable.bak"
+		_ = os.Remove(dst)
+		if err := os.Rename(src, dst); err != nil {
+			fmt.Fprintf(os.Stderr, "[db] cache %s is not writable and could not be moved aside: %v\n", src, err)
+			return
+		}
+	}
+	fmt.Fprintf(os.Stderr, "[db] cache %s was not writable; moved it aside and rebuilding\n", dbPath)
+}
+
 // GetVaultDb returns a cached *sql.DB connection pool for the given library root.
 func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 	mu.Lock()
@@ -74,6 +115,7 @@ func GetVaultDb(libraryRootPath string) (*sql.DB, error) {
 	}
 
 	dbPath := filepath.Join(vaultDir, "cache.db")
+	quarantineUnwritableDb(dbPath)
 	dsn := buildVaultDbDSN(dbPath)
 
 	db, err := sql.Open("sqlite", dsn)

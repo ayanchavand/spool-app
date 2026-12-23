@@ -217,3 +217,60 @@ export async function getIsFullscreen(): Promise<boolean> {
   );
 }
 
+
+// ── Working-alongside window controls (canvas) ───────────────────────────────
+
+/**
+ * Sets the whole window's opacity (0.3 – 1). Resolves false when unsupported
+ * (browser/Docker, or a platform where the host can't do it yet).
+ */
+export async function setWindowOpacity(opacity: number): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('set_window_opacity', { opacity });
+    return true;
+  } catch (err) {
+    console.warn('[Desktop] Window opacity unavailable:', err);
+    return false;
+  }
+}
+
+/**
+ * Turns click-through on/off. While on, the window ignores the mouse and a global
+ * shortcut (returned label) turns it off again. Resolves the shortcut label on
+ * success, or null on failure / outside the desktop shell.
+ */
+export async function setClickThrough(enabled: boolean): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<string>('set_click_through', { enabled });
+  } catch (err) {
+    console.warn('[Desktop] Click-through unavailable:', err);
+    return null;
+  }
+}
+
+/** Fires when the global shortcut turns click-through off. Returns an unsubscribe. */
+export async function onClickThroughChanged(handler: (enabled: boolean) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    return await listen<boolean>('click-through-changed', (event) => handler(Boolean(event.payload)));
+  } catch {
+    return () => {};
+  }
+}
+
+/**
+ * Exports `blob` through a save dialog opened by the desktop host (Rust), which
+ * writes only to the path the user picks. Resolves the saved path, or null when
+ * cancelled / unavailable.
+ */
+export async function saveBlobWithDialog(blob: Blob, defaultName: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { invoke } = await import('@tauri-apps/api/core');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return await invoke<string | null>('export_png', bytes, { headers: { name: defaultName } });
+}

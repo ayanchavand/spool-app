@@ -281,16 +281,16 @@ export function normalizeNodeDimensions(
 
     if (mode === "matchWidth") {
       const newW = targetWidth;
-      const newH = n.type === "text" ? n.height : Math.round(newW / currentAspect);
+      const newH = n.type === "text" || n.type === "checklist" ? n.height : Math.round(newW / currentAspect);
       return { ...n, width: newW, height: newH };
     } else if (mode === "matchHeight") {
       const newH = targetHeight;
-      const newW = n.type === "text" ? n.width : Math.round(newH * currentAspect);
+      const newW = n.type === "text" || n.type === "checklist" ? n.width : Math.round(newH * currentAspect);
       return { ...n, width: newW, height: newH };
     } else if (mode === "normalizeScale") {
       // Scale to standard 360px base width while keeping aspect ratio
       const baseW = 360;
-      const baseH = n.type === "text" ? n.height : Math.round(baseW / currentAspect);
+      const baseH = n.type === "text" || n.type === "checklist" ? n.height : Math.round(baseW / currentAspect);
       return { ...n, width: baseW, height: baseH };
     }
 

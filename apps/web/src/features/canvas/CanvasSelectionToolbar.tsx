@@ -23,10 +23,13 @@ import {
   Italic,
   LayoutGrid,
   Layers,
+  ListChecks,
   Lock,
   Maximize2,
   MoreHorizontal,
   Palette,
+  Pause,
+  Play,
   RotateCcw,
   RotateCw,
   Sliders,
@@ -37,6 +40,7 @@ import {
   X,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
+import { isGifNode } from "./canvasVideoRegistry";
 import type { AlignmentType, NormalizeDimensionType } from "./canvasLayout";
 import { shortcutLabel, withShortcut, type CanvasCommandId } from "./canvasCommands";
 import { MenuItem, MenuSeparator, handleMenuNavKey, focusFirstItem } from "./CanvasMenu";
@@ -101,8 +105,10 @@ export function CanvasSelectionToolbar({
   const single = count === 1 ? selectedNodes[0]! : null;
   const isMedia = (n: CanvasNode) => n.type === "image" || n.type === "video";
   const hasMedia = selectedNodes.some(isMedia);
+  const gifNodes = selectedNodes.filter(isGifNode);
+  const gifsPlaying = gifNodes.some((n) => !n.paused);
   const singleMedia = single && isMedia(single) ? single : null;
-  const isTextMode = Boolean(single && single.type === "text") && !croppingNode;
+  const isTextMode = Boolean(single && (single.type === "text" || single.type === "checklist")) && !croppingNode;
   const hasGroup = selectedNodes.some((n) => Boolean(n.groupId));
   const allLocked = count > 0 && selectedNodes.every((n) => n.locked);
   const avgOpacity =
@@ -218,8 +224,12 @@ export function CanvasSelectionToolbar({
         <div className="rv-bar-mode-row">
           <div className="rv-bar-segment">
             <div className="rv-bar-label">
-              <FileText size={13} className="text-[var(--accent)]" />
-              <span>Note</span>
+              {single.type === "checklist" ? (
+                <ListChecks size={13} className="text-[var(--accent)]" />
+              ) : (
+                <FileText size={13} className="text-[var(--accent)]" />
+              )}
+              <span>{single.type === "checklist" ? "Checklist" : "Note"}</span>
             </div>
           </div>
           <div className="rv-bar-divider" />
@@ -387,6 +397,15 @@ export function CanvasSelectionToolbar({
                 <Crop size={13} />
                 <span>Crop</span>
               </button>
+            )}
+            {gifNodes.length > 0 && (
+              <IconBtn
+                label={withShortcut(gifsPlaying ? "Pause GIF" : "Play GIF", "playPauseVideo")}
+                active={!gifsPlaying}
+                onClick={() => run("playPauseVideo")}
+              >
+                {gifsPlaying ? <Pause size={13} /> : <Play size={13} />}
+              </IconBtn>
             )}
             <IconBtn label={withShortcut("Rotate 90° Clockwise", "rotateCW")} onClick={() => run("rotateCW")}>
               <RotateCw size={13} />

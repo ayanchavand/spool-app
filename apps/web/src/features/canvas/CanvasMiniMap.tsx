@@ -284,7 +284,7 @@ export const CanvasMiniMap = memo(function CanvasMiniMap({
                 const nh = Math.max(2, Math.round(node.height * scale));
 
                 let fill = "rgba(148, 163, 184, 0.5)"; // slate
-                if (node.type === "text") fill = "rgba(251, 191, 36, 0.6)"; // amber note
+                if (node.type === "text" || node.type === "checklist") fill = "rgba(251, 191, 36, 0.6)"; // amber note
                 else if (node.type === "palette") fill = "rgba(127, 176, 191, 0.6)"; // slate teal
                 else if (node.type === "video") fill = "rgba(56, 189, 248, 0.6)"; // cyan
 

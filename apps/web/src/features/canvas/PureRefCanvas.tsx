@@ -53,6 +53,7 @@ import {
 import type {
   CanvasBoard,
   CanvasBoardInfo,
+  CanvasEdge,
   CanvasGroup,
   CanvasNode,
   CanvasViewport,
@@ -68,9 +69,11 @@ import {
   scanLibrary,
   uploadMediaFile,
   importMediaFromUrl,
+  fetchProjectFavorites,
+  toggleProjectFavorite,
 } from "../../lib/api";
 import { extractMediaFromDataTransfer } from "../../utils/webMediaDrag";
-import { calculateStandardizedDimensions } from "../clip-feed/utils";
+import { buildMediaUrl, buildThumbnailUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
 import { useVaultNavigate } from "../../lib/router";
 import { CanvasNodeComponent } from "./CanvasNodeComponent";
 import { CanvasContextMenu, type ContextMenuPosition } from "./CanvasContextMenu";
@@ -97,13 +100,56 @@ import {
 } from "./canvasLayout";
 import { calculateSnapping, type SnapGuideLine } from "./canvasSnapping";
 import { extractAndSpawnPalette, samplePixelFromImageElement } from "./canvasColorSampling";
-import { CanvasHeaderBar, type CanvasTheme } from "./CanvasHeaderBar";
-import { CanvasToolRail } from "./CanvasToolRail";
+import { CanvasHeaderBar, CANVAS_THEME_OPTIONS, type CanvasTheme } from "./CanvasHeaderBar";
+import { CanvasToolRail, type CanvasTool } from "./CanvasToolRail";
+import { createChecklistNode } from "./CanvasChecklistBody";
+import {
+  CanvasConnectHandles,
+  CanvasEdgeLayer,
+  CanvasEdgeToolbar,
+  computeEdgeGeometry,
+  edgeStrokeWidth,
+  type ConnectPreview,
+} from "./CanvasEdgeLayer";
 import { CanvasSelectionToolbar, type SelectionScreenRect } from "./CanvasSelectionToolbar";
 import { CanvasMiniMap } from "./CanvasMiniMap";
 import { CanvasShortcutModal } from "./CanvasShortcutModal";
 import { useCanvasHistory } from "./useCanvasHistory";
-import { withShortcut, type CanvasCommandContext, type CanvasCommandId } from "./canvasCommands";
+import {
+  VIEW_ONLY_ALLOWED,
+  shortcutLabel,
+  withShortcut,
+  type CanvasCommandContext,
+  type CanvasCommandId,
+} from "./canvasCommands";
+import { CanvasClickThroughHint } from "./CanvasWindowControls";
+import { CanvasCompareView, type CompareMode } from "./CanvasCompareView";
+import { Dialog } from "../../components/ui/Dialog";
+import { Button } from "../../components/ui/Button";
+import {
+  copyPngToClipboard,
+  downloadBlob,
+  exportFileName,
+  exportNodesToPng,
+  type CanvasExportOptions,
+} from "./canvasExport";
+import { CanvasFindBar } from "./CanvasFindBar";
+import { CanvasHoverInfo } from "./CanvasHoverInfo";
+import { CanvasRelinkDialog } from "./CanvasRelinkDialog";
+import { useCanvasLibraryIndex, type LibraryEntry } from "./useCanvasLibraryIndex";
+import { MediaLightbox } from "../clip-feed/MediaLightbox";
+import type { FeedMediaItem } from "../clip-feed/types";
+import { getVideoElement, isGifNode, nextVideoSpeed, stepVideoFrames } from "./canvasVideoRegistry";
+import {
+  getIsAlwaysOnTop,
+  isTauri,
+  onClickThroughChanged,
+  revealInFileManager,
+  saveBlobWithDialog,
+  setClickThrough,
+  setWindowOpacity,
+  toggleAlwaysOnTop,
+} from "../../lib/desktop";
 import { useEscapeLayer } from "./useEscapeLayer";
 import { useCanvasShortcuts, type CanvasCommandHandlers } from "./useCanvasShortcuts";
 import { useBoardPersistence } from "./useBoardPersistence";
@@ -143,6 +189,8 @@ export interface PureRefCanvasProps {
   onToast?: (message: string, type?: "success" | "error" | "info") => void;
 }
 
+const EMPTY_EDGES: CanvasEdge[] = [];
+
 export function PureRefCanvas({
   libraryRoot,
   mediaItems: propMediaItems,
@@ -151,6 +199,10 @@ export function PureRefCanvas({
   onToast,
 }: PureRefCanvasProps) {
   const { sendItem: sendToBlenderWorkspace } = useSendToBlender();
+  // The parent passes a new onToast on every render; board loading must not
+  // depend on its identity or every toast would reload the board from disk.
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
   const [boards, setBoards] = useState<CanvasBoardInfo[]>([]);
   const [currentBoard, setCurrentBoard] = useState<CanvasBoard | null>(null);
   const currentBoardRef = useRef<CanvasBoard | null>(currentBoard);
@@ -162,7 +214,7 @@ export function PureRefCanvas({
   const [contextMenuPos, setContextMenuPos] = useState<ContextMenuPosition | null>(null);
   const [targetContextMenuNode, setTargetContextMenuNode] = useState<CanvasNode | null>(null);
   // Debounced, dirty-checked autosave (see useBoardPersistence).
-  const { isSaving, saveSuccess, scheduleDebouncedSave, flushPendingSave, markBoardSaved, hasPendingSave } =
+  const { isSaving, saveSuccess, saveError, scheduleDebouncedSave, flushPendingSave, markBoardSaved, hasPendingSave } =
     useBoardPersistence({ libraryRoot, onToast });
   const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
   const [pinterestModalOpen, setPinterestModalOpen] = useState<boolean>(false);
@@ -226,6 +278,69 @@ export function PureRefCanvas({
     };
   }, [isZenMode]);
 
+  // ── Working alongside another app (desktop shell) & view-only lock ──────────
+  const isDesktop = isTauri();
+  const [isPinned, setIsPinned] = useState<boolean>(false);
+  const [windowOpacity, setWindowOpacityState] = useState<number>(1);
+  const [isClickThrough, setIsClickThrough] = useState<boolean>(false);
+  const [clickThroughShortcut, setClickThroughShortcut] = useState<string>("Ctrl+Alt+Shift+C");
+  // View-only is a UI preference (not stored in the board file): it survives reloads.
+  const [viewOnly, setViewOnly] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rv_canvas_view_only") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const viewOnlyRef = useRef<boolean>(viewOnly);
+  viewOnlyRef.current = viewOnly;
+  // Compact chrome: while pinned, header / rail / selection toolbar only show near the top edge.
+  const [chromeRevealed, setChromeRevealed] = useState<boolean>(false);
+  const compactChrome = isDesktop && isPinned;
+  const chromeHidden = compactChrome && !chromeRevealed;
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void getIsAlwaysOnTop().then(setIsPinned);
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    void onClickThroughChanged((enabled) => {
+      setIsClickThrough(enabled);
+      if (!enabled) onToastRef.current?.("Click-through: Off", "info");
+    }).then((un) => {
+      if (cancelled) un();
+      else unlisten = un;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      // Leaving the canvas must never leave the whole app translucent or unclickable.
+      void setWindowOpacity(1);
+      void setClickThrough(false);
+    };
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (!compactChrome) {
+      setChromeRevealed(false);
+      return;
+    }
+    const onMove = (e: PointerEvent) => {
+      const top = canvasRef.current?.getBoundingClientRect().top ?? 0;
+      const y = e.clientY - top;
+      // Menus opened from the header keep it visible.
+      const menuOpen = Boolean(document.querySelector('.rv-canvas-floating-header [aria-expanded="true"]'));
+      setChromeRevealed((prev) => menuOpen || (prev ? y < 110 : y < 48));
+    };
+    const onLeave = () => setChromeRevealed(false);
+    window.addEventListener("pointermove", onMove);
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+    };
+  }, [compactChrome]);
+
   // Track previous canvas rect to compensate for Zen mode sidebar/layout transitions seamlessly
   const lastCanvasRectRef = useRef<{ left: number; top: number } | null>(null);
 
@@ -284,9 +399,19 @@ export function PureRefCanvas({
   });
 
   // Transactional Undo / Redo History Stack
-  const { canUndo, canRedo, undo, redo, pushSnapshot, resetHistory } = useCanvasHistory(
-    currentBoard?.nodes || [],
-    currentBoard?.groups || []
+  const {
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    pushSnapshot: pushHistorySnapshot,
+    resetHistory,
+  } = useCanvasHistory(currentBoard?.nodes || [], currentBoard?.groups || [], currentBoard?.edges || []);
+  // Snapshots always carry the board's current arrows (callers set currentBoardRef first).
+  const pushSnapshot = useCallback(
+    (nodes: CanvasNode[], groups: CanvasGroup[] = [], label?: string) =>
+      pushHistorySnapshot(nodes, groups, label, currentBoardRef.current?.edges || []),
+    [pushHistorySnapshot]
   );
 
   // Animated dialog state (replaces window.confirm / window.prompt)
@@ -344,7 +469,7 @@ export function PureRefCanvas({
   });
 
   // Canvas Tool Mode: "select" for marquee selection, "pan" for direct pen/touch canvas drag
-  const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
+  const [canvasTool, setCanvasTool] = useState<CanvasTool>("select");
   // Multi-Touch tracking for two-finger pinch-zoom and pan
   const activePointersRef = useRef<Map<number, { clientX: number; clientY: number }>>(new Map());
   const pinchStartRef = useRef<{
@@ -359,8 +484,14 @@ export function PureRefCanvas({
   const loadBoardData = useCallback(
     async (targetId?: string) => {
       try {
+        // Wait for unsaved edits to reach disk before reading the board back,
+        // otherwise the reload would replace them with the older file.
         if (hasPendingSave()) {
-          flushPendingSave();
+          const saved = await flushPendingSave();
+          if (!saved) {
+            onToastRef.current?.("Board not reloaded: unsaved changes could not be saved yet.", "error");
+            return;
+          }
         }
 
         const boardsRes = await fetchBoards(libraryRoot);
@@ -371,14 +502,14 @@ export function PureRefCanvas({
         const boardRes = await fetchBoard(libraryRoot, idToLoad);
         setCurrentBoard(boardRes.board);
         currentBoardRef.current = boardRes.board;
-        resetHistory(boardRes.board.nodes || [], boardRes.board.groups || []);
+        resetHistory(boardRes.board.nodes || [], boardRes.board.groups || [], boardRes.board.edges || []);
         camera.setNow(boardRes.board.viewport || { x: 0, y: 0, zoom: 1.0 });
         markBoardSaved(boardRes.board);
       } catch (err: any) {
-        onToast?.(err.message || "Failed to load canvas board.", "error");
+        onToastRef.current?.(err.message || "Failed to load canvas board.", "error");
       }
     },
-    [libraryRoot, boardIdParam, onToast, flushPendingSave, resetHistory]
+    [libraryRoot, boardIdParam, flushPendingSave, resetHistory]
   );
 
   const currentBoardIdRef = useRef<string | null>(null);
@@ -437,6 +568,12 @@ export function PureRefCanvas({
           nodes: newNodes,
           viewport: viewportRef.current,
         };
+        // Arrows die with either of their nodes.
+        if (board.edges?.length) {
+          const ids = new Set(newNodes.map((n) => n.id));
+          const edges = board.edges.filter((ed) => ids.has(ed.from) && ids.has(ed.to));
+          if (edges.length !== board.edges.length) updatedBoard.edges = edges;
+        }
         currentBoardRef.current = updatedBoard;
         pushSnapshot(newNodes, board.groups || [], actionLabel);
         scheduleDebouncedSave(updatedBoard, 1000);
@@ -546,6 +683,7 @@ export function PureRefCanvas({
         ...currentBoardRef.current,
         nodes: prevSnap.nodes,
         groups: prevSnap.groups || currentBoardRef.current.groups,
+        edges: prevSnap.edges || currentBoardRef.current.edges,
       };
       setCurrentBoard(updated);
       currentBoardRef.current = updated;
@@ -561,6 +699,7 @@ export function PureRefCanvas({
         ...currentBoardRef.current,
         nodes: nextSnap.nodes,
         groups: nextSnap.groups || currentBoardRef.current.groups,
+        edges: nextSnap.edges || currentBoardRef.current.edges,
       };
       setCurrentBoard(updated);
       currentBoardRef.current = updated;
@@ -657,6 +796,7 @@ export function PureRefCanvas({
   // Patch one group (rename / colour / collapse) as a single undoable step.
   const handleUpdateGroup = useCallback(
     (groupId: string, patch: Partial<CanvasGroup>, label: string) => {
+      if (viewOnlyRef.current) return;
       setCurrentBoard((prev) => {
         if (!prev) return prev;
         const groups = (prev.groups || []).map((g) => (g.id === groupId ? { ...g, ...patch } : g));
@@ -691,6 +831,10 @@ export function PureRefCanvas({
   const handleStartDragSelectedNodes = useCallback(
     (targetNodeId: string, isAltClone: boolean = false) => {
       stopLayoutAnimation();
+      if (viewOnlyRef.current) {
+        dragStartPositionsRef.current = new Map();
+        return;
+      }
       let targetIds = selectedNodeIds.includes(targetNodeId)
         ? selectedNodeIds
         : [targetNodeId];
@@ -843,7 +987,7 @@ export function PureRefCanvas({
           height: Math.max(8, Math.round(s.height * factor)),
           ...(s.origWidth ? { origWidth: Math.round(s.origWidth * factor) } : {}),
           ...(s.origHeight ? { origHeight: Math.round(s.origHeight * factor) } : {}),
-          ...(n.type === "text" && s.fontSize ? { fontSize: Math.max(8, Math.round(s.fontSize * factor)) } : {}),
+          ...((n.type === "text" || n.type === "checklist") && s.fontSize ? { fontSize: Math.max(8, Math.round(s.fontSize * factor)) } : {}),
         };
       });
       const next = { ...prev, nodes };
@@ -903,6 +1047,108 @@ export function PureRefCanvas({
     },
     [selectedNodeIds, updateNodes, onToast]
   );
+
+  // ── Arrows (edges) ──────────────────────────────────────────────────────
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [connectPreview, setConnectPreview] = useState<ConnectPreview | null>(null);
+
+  // Selecting nodes drops the arrow selection (one selection kind at a time).
+  useEffect(() => {
+    if (selectedNodeIds.length > 0) setSelectedEdgeId(null);
+  }, [selectedNodeIds]);
+
+  const updateEdges = useCallback(
+    (updater: (prev: CanvasEdge[]) => CanvasEdge[], actionLabel: string) => {
+      if (viewOnlyRef.current) return;
+      setCurrentBoard((prev) => {
+        if (!prev) return prev;
+        const edges = updater(prev.edges || []);
+        const updatedBoard: CanvasBoard = { ...prev, edges, viewport: viewportRef.current };
+        currentBoardRef.current = updatedBoard;
+        pushSnapshot(prev.nodes, prev.groups || [], actionLabel);
+        scheduleDebouncedSave(updatedBoard, 1000);
+        return updatedBoard;
+      });
+    },
+    [pushSnapshot, scheduleDebouncedSave]
+  );
+
+  const handleAddEdge = useCallback(
+    (from: string, to: string) => {
+      if (from === to) return;
+      const existing = currentBoardRef.current?.edges || [];
+      if (existing.some((ed) => ed.from === from && ed.to === to)) {
+        onToastRef.current?.("Those items are already connected", "info");
+        return;
+      }
+      const id = `edge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      updateEdges((prev) => [...prev, { id, from, to, style: "curved", heads: "end" }], "Add Arrow");
+    },
+    [updateEdges]
+  );
+
+  const handlePatchEdge = useCallback(
+    (edgeId: string, patch: Partial<CanvasEdge>, label: string) => {
+      updateEdges((prev) => prev.map((ed) => (ed.id === edgeId ? { ...ed, ...patch } : ed)), label);
+    },
+    [updateEdges]
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      updateEdges((prev) => prev.filter((ed) => ed.id !== edgeId), "Delete Arrow");
+      setSelectedEdgeId((prev) => (prev === edgeId ? null : prev));
+    },
+    [updateEdges]
+  );
+
+  const handleEditEdgeLabel = useCallback(
+    (edgeId: string) => {
+      if (viewOnlyRef.current) return;
+      const edge = currentBoardRef.current?.edges?.find((ed) => ed.id === edgeId);
+      if (!edge) return;
+      setSelectedNodeIds([]);
+      setSelectedEdgeId(edgeId);
+      setPromptDialog({
+        open: true,
+        title: edge.label ? "Edit Arrow Label" : "Add Arrow Label",
+        label: "Label",
+        placeholder: "e.g. lighting reference for",
+        defaultValue: edge.label || "",
+        onConfirm: (value) => {
+          setPromptDialog((prev) => ({ ...prev, open: false }));
+          handlePatchEdge(edgeId, { label: value.trim() || undefined }, "Arrow Label");
+        },
+      });
+    },
+    [handlePatchEdge]
+  );
+
+  const handleSelectEdge = useCallback((edgeId: string) => {
+    setSelectedNodeIds([]);
+    setSelectedEdgeId(edgeId);
+  }, []);
+
+  /** Chain-connect the selected nodes in the order they were selected. */
+  const handleConnectSelected = useCallback(() => {
+    const ids = selectedNodeIds.filter((id) => currentBoardRef.current?.nodes.some((n) => n.id === id));
+    if (ids.length < 2) return;
+    const existing = currentBoardRef.current?.edges || [];
+    const stamp = Date.now();
+    const added: CanvasEdge[] = [];
+    for (let i = 0; i < ids.length - 1; i++) {
+      const from = ids[i]!;
+      const to = ids[i + 1]!;
+      if (existing.some((ed) => ed.from === from && ed.to === to)) continue;
+      added.push({ id: `edge-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`, from, to, style: "curved", heads: "end" });
+    }
+    if (added.length === 0) {
+      onToastRef.current?.("Those items are already connected", "info");
+      return;
+    }
+    updateEdges((prev) => [...prev, ...added], added.length > 1 ? "Connect Selection" : "Add Arrow");
+    onToastRef.current?.(`Added ${added.length} arrow${added.length > 1 ? "s" : ""}`, "success");
+  }, [selectedNodeIds, updateEdges]);
 
   const navigate = useVaultNavigate();
 
@@ -1399,6 +1645,430 @@ export function PureRefCanvas({
     handleAddTextNode(centerWorld.x - 140, centerWorld.y - 75);
   };
 
+  const handleAddChecklist = (worldX: number, worldY: number) => {
+    const maxZ = Math.max(0, ...(currentBoardRef.current?.nodes.map((n) => n.zIndex) || [0])) + 1;
+    const node = createChecklistNode(worldX, worldY, maxZ);
+    updateNodes((prev) => [...prev, node], "Add Checklist");
+    setSelectedNodeIds([node.id]);
+  };
+
+  const handleAddChecklistAtCenter = () => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const cy = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    const c = screenToWorld(cx, cy);
+    handleAddChecklist(c.x, c.y);
+  };
+
+  const handleTogglePin = async () => {
+    const next = await toggleAlwaysOnTop();
+    setIsPinned(next);
+    onToast?.(next ? "Pinned on top — header hides until the cursor nears the top edge" : "Unpinned", "info");
+  };
+
+  const handleChangeWindowOpacity = (value: number) => {
+    const next = Math.min(1, Math.max(0.3, value));
+    setWindowOpacityState(next);
+    void setWindowOpacity(next).then((ok) => {
+      if (!ok && next < 1) {
+        setWindowOpacityState(1);
+        onToastRef.current?.("Window opacity isn't supported on this platform yet.", "error");
+      }
+    });
+  };
+
+  const handleToggleClickThrough = async () => {
+    const next = !isClickThrough;
+    const label = await setClickThrough(next);
+    if (label === null) {
+      onToast?.("Click-through isn't available (the shortcut may be taken by another app).", "error");
+      return;
+    }
+    setClickThroughShortcut(label);
+    setIsClickThrough(next);
+    onToast?.(next ? `Click-through: On — ${label} turns it off` : "Click-through: Off", "info");
+  };
+
+  const handleToggleViewOnly = () => {
+    setViewOnly((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("rv_canvas_view_only", next ? "1" : "0");
+      } catch {
+        // Storage unavailable; the lock still applies for this session.
+      }
+      if (next) {
+        setCroppingNodeId(null);
+        setContextMenuPos(null);
+      }
+      onToast?.(next ? "View-only lock: On — edits are blocked" : "View-only lock: Off", "info");
+      return next;
+    });
+  };
+
+  // ── Study tools: focus, compare, board-wide value check, video study ───────
+  // View-only state: never saved, never in undo history.
+  type StudyView =
+    | { kind: "focus"; nodeId: string; prev: CanvasViewport }
+    | { kind: "compare"; ids: [string, string]; mode: CompareMode };
+  const [studyView, setStudyView] = useState<StudyView | null>(null);
+  const [boardGrayscale, setBoardGrayscale] = useState<boolean>(false);
+  const focusNodeId = studyView?.kind === "focus" ? studyView.nodeId : null;
+
+  const isMediaNode = (n: CanvasNode | undefined): n is CanvasNode =>
+    Boolean(n && (n.type === "image" || n.type === "video"));
+
+  const handleFocusReference = (nodeId?: string) => {
+    const id = nodeId ?? selectedNodeIds[0];
+    const node = currentBoardRef.current?.nodes.find((n) => n.id === id);
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!node || !rect) return;
+    const zoom = Number(
+      clampZoom(Math.min((rect.width - 140) / Math.max(40, node.width), (rect.height - 140) / Math.max(30, node.height))).toFixed(3)
+    );
+    const prev = studyView?.kind === "focus" ? studyView.prev : { ...viewportRef.current };
+    setStudyView({ kind: "focus", nodeId: node.id, prev });
+    setSelectedNodeIds([node.id]);
+    animateViewportTo(
+      {
+        x: Math.round(rect.width / 2 - (node.x + node.width / 2) * zoom),
+        y: Math.round(rect.height / 2 - (node.y + node.height / 2) * zoom),
+        zoom,
+      },
+      300
+    );
+  };
+
+  const handleExitFocus = () => {
+    if (studyView?.kind !== "focus") return;
+    animateViewportTo(studyView.prev, 300);
+    setStudyView(null);
+  };
+
+  const handleCompare = (mode: CompareMode) => {
+    const picked = (currentBoardRef.current?.nodes || []).filter(
+      (n) => selectedNodeIds.includes(n.id) && isMediaNode(n)
+    );
+    if (picked.length !== 2) {
+      onToast?.("Select exactly two images or videos to compare", "info");
+      return;
+    }
+    setStudyView({ kind: "compare", ids: [picked[0]!.id, picked[1]!.id], mode });
+  };
+
+  const selectedVideoNodes = () =>
+    (currentBoardRef.current?.nodes || []).filter((n) => n.type === "video" && selectedNodeIds.includes(n.id));
+
+  const patchNodes = (ids: string[], patch: (n: CanvasNode) => Partial<CanvasNode>, label: string) => {
+    if (ids.length === 0) return;
+    updateNodes((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, ...patch(n) } : n)), label);
+  };
+
+  const isPlayableNode = (n: CanvasNode) => n.type === "video" || isGifNode(n);
+
+  const handlePlayPauseVideo = () => {
+    const nodes = (currentBoardRef.current?.nodes || []).filter((n) => isPlayableNode(n) && selectedNodeIds.includes(n.id));
+    const shouldPause = nodes.some((n) => !n.paused);
+    patchNodes(nodes.map((n) => n.id), () => ({ paused: shouldPause }), shouldPause ? "Pause" : "Play");
+  };
+
+  const handleToggleAllVideos = () => {
+    const nodes = (currentBoardRef.current?.nodes || []).filter(isPlayableNode);
+    if (nodes.length === 0) return;
+    const shouldPause = nodes.some((n) => !n.paused);
+    patchNodes(nodes.map((n) => n.id), () => ({ paused: shouldPause }), shouldPause ? "Pause All" : "Play All");
+    onToast?.(shouldPause ? "Paused all videos and GIFs" : "Playing all videos and GIFs", "info");
+  };
+
+  const handleStepFrame = (dir: 1 | -1) => {
+    const vids = selectedVideoNodes();
+    for (const n of vids) stepVideoFrames(n.id, dir);
+    patchNodes(vids.filter((n) => !n.paused).map((n) => n.id), () => ({ paused: true }), "Pause Video");
+  };
+
+  const handleCycleVideoSpeed = () => {
+    const vids = selectedVideoNodes();
+    const rate = nextVideoSpeed(vids[0]?.playbackRate);
+    patchNodes(vids.map((n) => n.id), () => ({ playbackRate: rate }), "Video Speed");
+    onToast?.(`Playback speed ${rate}×`, "info");
+  };
+
+  const handleToggleVideoMute = () => {
+    const vids = selectedVideoNodes();
+    const mute = vids.some((n) => n.muted === false);
+    patchNodes(vids.map((n) => n.id), () => ({ muted: mute }), mute ? "Mute Video" : "Unmute Video");
+  };
+
+  const handleSetLoopPoint = (which: "in" | "out") => {
+    const node = selectedVideoNodes()[0];
+    const el = node ? getVideoElement(node.id) : undefined;
+    if (!node || !el) return;
+    const t = Number(el.currentTime.toFixed(3));
+    patchNodes(
+      [node.id],
+      (n) =>
+        which === "in"
+          ? { loopStart: t, loopEnd: n.loopEnd !== undefined && n.loopEnd <= t ? undefined : n.loopEnd }
+          : { loopEnd: t, loopStart: n.loopStart !== undefined && n.loopStart >= t ? undefined : n.loopStart },
+      which === "in" ? "Loop In-Point" : "Loop Out-Point"
+    );
+  };
+
+  const handleClearLoop = () =>
+    patchNodes(selectedVideoNodes().map((n) => n.id), () => ({ loopStart: undefined, loopEnd: undefined }), "Clear Loop");
+
+  const handleToggleBoardGrayscale = () => {
+    setBoardGrayscale((prev) => {
+      onToast?.(prev ? "Board grayscale check: Off" : "Board grayscale check: On (view only)", "info");
+      return !prev;
+    });
+  };
+
+  // A focused/compared node that disappears (delete, undo) ends the study view.
+  useEffect(() => {
+    if (!studyView) return;
+    const ids = studyView.kind === "focus" ? [studyView.nodeId] : studyView.ids;
+    const nodes = currentBoard?.nodes || [];
+    if (!ids.every((id) => nodes.some((n) => n.id === id))) setStudyView(null);
+  }, [currentBoard?.nodes, studyView]);
+
+  // ── Library connection: lightbox, reveal, hover info, find, relink ──────────
+  const library = useCanvasLibraryIndex(libraryRoot);
+  const [hoverInfo, setHoverInfo] = useState<{ node: CanvasNode; x: number; y: number } | null>(null);
+  const [findOpen, setFindOpen] = useState<boolean>(false);
+  const [findQuery, setFindQuery] = useState<string>("");
+  const [findIndex, setFindIndex] = useState<number>(-1);
+  const [lightboxNodeId, setLightboxNodeId] = useState<string | null>(null);
+  const [lightboxRate, setLightboxRate] = useState<number>(1);
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
+  const [relinkNode, setRelinkNode] = useState<CanvasNode | null>(null);
+
+  const centerOnNode = (node: CanvasNode, maxZoom = 1.5) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = Number(
+      clampZoom(
+        Math.min(maxZoom, (rect.width - 160) / Math.max(40, node.width), (rect.height - 160) / Math.max(30, node.height))
+      ).toFixed(3)
+    );
+    animateViewportTo(
+      {
+        x: Math.round(rect.width / 2 - (node.x + node.width / 2) * zoom),
+        y: Math.round(rect.height / 2 - (node.y + node.height / 2) * zoom),
+        zoom,
+      },
+      280
+    );
+  };
+
+  const handleStepFind = (dir: 1 | -1) => {
+    const matches = findMatches;
+    if (matches.length === 0) return;
+    const next = (findIndex + dir + matches.length) % matches.length;
+    setFindIndex(next);
+    const node = matches[next];
+    if (node) centerOnNode(node);
+  };
+
+  const handleOpenFind = (initialQuery?: string) => {
+    setFindOpen(true);
+    if (initialQuery !== undefined) {
+      setFindQuery(initialQuery);
+      setFindIndex(-1);
+    }
+  };
+
+  const handleCloseFind = () => {
+    setFindOpen(false);
+    setFindIndex(-1);
+  };
+
+  const handleRevealInOrganizer = (node: CanvasNode) => {
+    if (!node.relativePath) return;
+    const entry = library.byPath.get(node.relativePath);
+    if (entry?.videoPath) navigate({ view: "VIEW_VIDEO", path: entry.videoPath });
+    else navigate({ view: "ORGANIZE_MEDIA", reveal: node.relativePath });
+  };
+
+  const handleShowInFileManager = (node: CanvasNode) => {
+    if (!node.relativePath) return;
+    const root = libraryRoot.replace(/[\\/]+$/, "");
+    const windows = /^[A-Za-z]:/.test(root) || root.includes("\\");
+    const full = windows
+      ? `${root.replace(/\//g, "\\")}\\${node.relativePath.replace(/\//g, "\\")}`
+      : `${root}/${node.relativePath}`;
+    void revealInFileManager(full);
+  };
+
+  const applyRelink = (nodeId: string, entry: LibraryEntry) => {
+    updateNodes(
+      (prev) =>
+        prev.map((n) =>
+          n.id === nodeId
+            ? { ...n, relativePath: entry.relativePath, type: entry.kind === "video" || entry.kind === "clip" ? "video" : "image" }
+            : n
+        ),
+      "Relink Media"
+    );
+    setRelinkNode(null);
+    onToast?.(`Relinked to ${entry.filename}`, "success");
+  };
+
+  // Probe every media reference (cheap 1-byte range request), then offer filename matches.
+  const handleFindMissing = async () => {
+    const nodes = (currentBoardRef.current?.nodes || []).filter(
+      (n) => (n.type === "image" || n.type === "video") && n.relativePath && !n.loading
+    );
+    if (nodes.length === 0) return;
+    if (!library.ready) {
+      onToast?.("Library index is still loading — try again in a moment", "info");
+      return;
+    }
+    onToast?.(`Checking ${nodes.length} references…`, "info");
+    const missing: CanvasNode[] = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < nodes.length) {
+        const n = nodes[cursor++]!;
+        try {
+          const res = await fetch(buildMediaUrl(libraryRoot, n.relativePath!), { headers: { Range: "bytes=0-0" } });
+          if (!res.ok) missing.push(n);
+        } catch {
+          // Network failure is not proof the file is gone.
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    if (missing.length === 0) {
+      onToast?.("No missing media found", "success");
+      return;
+    }
+    const byName = new Map<string, LibraryEntry[]>();
+    for (const e of library.entries) {
+      const key = e.filename.toLowerCase();
+      byName.set(key, [...(byName.get(key) || []), e]);
+    }
+    const matches: { node: CanvasNode; entry: LibraryEntry }[] = [];
+    for (const n of missing) {
+      const wantVideo = n.type === "video";
+      const candidates = (byName.get((n.relativePath || "").split("/").pop()!.toLowerCase()) || []).filter((e) =>
+        wantVideo ? e.kind === "video" || e.kind === "clip" : e.kind === "image" || e.kind === "gif"
+      );
+      if (candidates.length === 1) matches.push({ node: n, entry: candidates[0]! });
+    }
+    if (matches.length === 0) {
+      onToast?.(`${missing.length} missing reference(s), but no unique filename match in the library. Use Relink… on each.`, "info");
+      return;
+    }
+    setConfirmDialog({
+      open: true,
+      title: "Relink missing media",
+      message: `${missing.length} reference(s) are missing. Found a unique filename match for ${matches.length}:\n\n${matches
+        .slice(0, 6)
+        .map((m) => `${m.node.relativePath} → ${m.entry.relativePath}`)
+        .join("\n")}${matches.length > 6 ? "\n…" : ""}\n\nRelink them?`,
+      confirmLabel: "Relink",
+      onConfirm: () => {
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+        const map = new Map(matches.map((m) => [m.node.id, m.entry]));
+        updateNodes(
+          (prev) =>
+            prev.map((n) => {
+              const e = map.get(n.id);
+              return e ? { ...n, relativePath: e.relativePath } : n;
+            }),
+          "Relink Missing Media"
+        );
+        onToast?.(`Relinked ${matches.length} reference(s)`, "success");
+      },
+    });
+  };
+
+  // Favorites for the lightbox (loaded lazily when it opens).
+  useEffect(() => {
+    if (!lightboxNodeId) return;
+    let cancelled = false;
+    fetchProjectFavorites(libraryRoot)
+      .then((res) => !cancelled && setFavorites(new Set(res.favorites)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lightboxNodeId, libraryRoot]);
+
+  const handleToggleFavorite = (id: string) => {
+    const nowFav = !favorites.has(id);
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (nowFav) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    toggleProjectFavorite(libraryRoot, id, nowFav).catch(() => {
+      setFavorites((prev) => {
+        const next = new Set(prev);
+        if (nowFav) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      onToast?.("Could not update favorites", "error");
+    });
+  };
+
+  // ── Output: export PNG / copy as image ──────────────────────────────────────
+  const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportScale, setExportScale] = useState<1 | 2>(1);
+  const [exportBackground, setExportBackground] = useState<boolean>(true);
+
+  const exportTargetNodes = (): CanvasNode[] => {
+    const nodes = (currentBoardRef.current?.nodes || []).filter(
+      (n) => !isNodeHidden(n, currentBoardRef.current) && !n.loading
+    );
+    return selectedNodeIds.length > 0 ? nodes.filter((n) => selectedNodeIds.includes(n.id)) : nodes;
+  };
+
+  const runExport = async (options: CanvasExportOptions) =>
+    exportNodesToPng(exportTargetNodes(), libraryRoot, options);
+
+  const themeBackground = () => CANVAS_THEME_OPTIONS.find((t) => t.id === canvasTheme)?.bg ?? "#14151b";
+
+  const handleExportPng = async () => {
+    setIsExporting(true);
+    try {
+      const result = await runExport({
+        scale: exportScale,
+        includeBackground: exportBackground,
+        backgroundColor: themeBackground(),
+      });
+      const name = exportFileName(currentBoardRef.current?.name || "board");
+      if (isDesktop) {
+        const saved = await saveBlobWithDialog(result.blob, name);
+        if (saved) onToast?.(`Exported ${result.width}×${result.height} PNG`, "success");
+      } else {
+        downloadBlob(result.blob, name);
+        onToast?.(`Exported ${result.width}×${result.height} PNG`, "success");
+      }
+      if (result.scale < exportScale) onToast?.(`Scaled down to ${result.scale.toFixed(2)}× (board is very large)`, "info");
+      setExportDialogOpen(false);
+    } catch (err) {
+      onToast?.(`Export failed: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleCopyImage = async () => {
+    onToast?.("Copying selection as image…", "info");
+    try {
+      const result = await runExport({ scale: 1, includeBackground: false, backgroundColor: themeBackground() });
+      await copyPngToClipboard(result.blob);
+      onToast?.("Copied selection to the clipboard as an image", "success");
+    } catch (err) {
+      onToast?.(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, "error");
+    }
+  };
+
   const handleNavigateToPractice = () => {
     if (currentBoard) {
       navigate({ view: "GESTURE_DRAWING", boardId: currentBoard.id });
@@ -1417,10 +2087,39 @@ export function PureRefCanvas({
       isCropping: Boolean(croppingNodeId),
       hasNodes: nodes.length > 0,
       hasBoard: Boolean(currentBoard),
+      isDesktop,
+      viewOnly,
+      singleSelected: selected.length === 1,
+      twoMediaSelected: selected.length === 2 && selected.every(isMedia),
+      selectionHasVideo: selected.some((n) => n.type === "video"),
+      boardHasVideo: nodes.some((n) => n.type === "video"),
+      selectionHasPlayable: selected.some((n) => n.type === "video" || isGifNode(n)),
+      boardHasPlayable: nodes.some((n) => n.type === "video" || isGifNode(n)),
+      edgeSelected: Boolean(selectedEdgeId && currentBoard?.edges?.some((ed) => ed.id === selectedEdgeId)),
     };
   })();
 
-  const commandHandlers: CanvasCommandHandlers = {
+  const rawCommandHandlers: CanvasCommandHandlers = {
+    pinOnTop: () => void handleTogglePin(),
+    toggleClickThrough: () => void handleToggleClickThrough(),
+    toggleViewOnly: handleToggleViewOnly,
+    findOnBoard: () => handleOpenFind(),
+    exportPng: () => setExportDialogOpen(true),
+    copyImage: () => void handleCopyImage(),
+    findMissingMedia: () => void handleFindMissing(),
+    focusReference: () => handleFocusReference(),
+    compareTwo: () => handleCompare("side"),
+    compareOverlay: () => handleCompare("overlay"),
+    toggleBoardGrayscale: handleToggleBoardGrayscale,
+    playPauseVideo: handlePlayPauseVideo,
+    toggleAllVideos: handleToggleAllVideos,
+    stepFrameBack: () => handleStepFrame(-1),
+    stepFrameForward: () => handleStepFrame(1),
+    cycleVideoSpeed: handleCycleVideoSpeed,
+    toggleVideoMute: handleToggleVideoMute,
+    setLoopIn: () => handleSetLoopPoint("in"),
+    setLoopOut: () => handleSetLoopPoint("out"),
+    clearLoop: handleClearLoop,
     undo: () => handleUndo(),
     redo: () => handleRedo(),
     duplicate: () => handleDuplicateSelected(),
@@ -1430,7 +2129,13 @@ export function PureRefCanvas({
           .filter((n) => !isNodeHidden(n, currentBoardRef.current))
           .map((n) => n.id)
       ),
-    delete: () => handleDeleteNode(),
+    delete: () => {
+      if (selectedNodeIds.length === 0 && selectedEdgeId && currentBoardRef.current?.edges?.some((ed) => ed.id === selectedEdgeId)) {
+        handleDeleteEdge(selectedEdgeId);
+        return;
+      }
+      handleDeleteNode();
+    },
     zoomIn: () => zoomAroundCenter((z) => z * 1.25),
     zoomOut: () => zoomAroundCenter((z) => z / 1.25),
     zoomReset: () => zoomAroundCenter(() => 1.0, 220),
@@ -1446,6 +2151,17 @@ export function PureRefCanvas({
       setEyedropperHoverColor(null);
     },
     addNote: handleAddNoteAtCenter,
+    addChecklist: handleAddChecklistAtCenter,
+    toggleArrowTool: () => {
+      setIsEyedropperActive(false);
+      setEyedropperHoverColor(null);
+      setCanvasTool((prev) => {
+        const next = prev === "connect" ? "select" : "connect";
+        if (next === "connect") onToastRef.current?.("Arrow tool: drag from one item to another (A or Esc to exit)", "info");
+        return next;
+      });
+    },
+    connectSelected: () => handleConnectSelected(),
     toggleEyedropper: () => handleToggleEyedropper(),
     extractPalette: () => void handleExtractPalette(),
     autoPack: () => handleAutoPack(),
@@ -1493,6 +2209,24 @@ export function PureRefCanvas({
     deleteBoard: () => handleDeleteCurrentBoard(),
   };
 
+  // View-only lock: every command that edits the board is swallowed here, so keyboard,
+  // palette, toolbar and header all obey the same rule.
+  const commandHandlers = Object.fromEntries(
+    (Object.keys(rawCommandHandlers) as CanvasCommandId[]).map((id) => [
+      id,
+      (e?: KeyboardEvent) => {
+        if (viewOnlyRef.current && !VIEW_ONLY_ALLOWED.has(id)) {
+          onToastRef.current?.(
+            `View-only lock is on — press ${shortcutLabel("toggleViewOnly") || "the lock button"} to edit`,
+            "info"
+          );
+          return;
+        }
+        rawCommandHandlers[id](e);
+      },
+    ])
+  ) as CanvasCommandHandlers;
+
   const runCommand = (id: CanvasCommandId, e?: KeyboardEvent) => commandHandlers[id](e);
 
   // Keyboard shortcuts + Ctrl+K palette contribution (see useCanvasShortcuts).
@@ -1506,7 +2240,10 @@ export function PureRefCanvas({
 
   // Escape dismisses one layer at a time, most recently activated first.
   useEscapeLayer(isZenMode, () => setIsZenMode(false));
+  useEscapeLayer(Boolean(focusNodeId), handleExitFocus);
   useEscapeLayer(selectedNodeIds.length > 0, () => setSelectedNodeIds([]));
+  useEscapeLayer(canvasTool === "connect", () => setCanvasTool("select"));
+  useEscapeLayer(Boolean(selectedEdgeId), () => setSelectedEdgeId(null));
   useEscapeLayer(Boolean(croppingNodeId), () => setCroppingNodeId(null));
   useEscapeLayer(isEyedropperActive, () => {
     setIsEyedropperActive(false);
@@ -1562,7 +2299,7 @@ export function PureRefCanvas({
         navigator.clipboard.writeText(sampledHex).catch(() => {});
         onToast?.(`Sampled color ${sampledHex} copied to clipboard!`, "success");
 
-        if (selectedNodeIds.length === 1) {
+        if (selectedNodeIds.length === 1 && !viewOnlyRef.current) {
           const selectedId = selectedNodeIds[0];
           updateNodes((prev) =>
             prev.map((n) =>
@@ -1629,6 +2366,7 @@ export function PureRefCanvas({
 
       if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
         setSelectedNodeIds([]);
+        setSelectedEdgeId(null);
       }
       try {
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -1815,6 +2553,62 @@ export function PureRefCanvas({
     []
   );
 
+  /** Topmost visible node under a world point (unrotated bounds), excluding `excludeId`. */
+  const hitTestNode = useCallback((p: { x: number; y: number }, excludeId?: string): string | null => {
+    const board = currentBoardRef.current;
+    if (!board) return null;
+    let best: CanvasNode | null = null;
+    for (const n of board.nodes) {
+      if (n.id === excludeId || isNodeHidden(n, board)) continue;
+      if (p.x < n.x || p.x > n.x + n.width || p.y < n.y || p.y > n.y + n.height) continue;
+      if (!best || (n.zIndex || 0) >= (best.zIndex || 0)) best = n;
+    }
+    return best?.id ?? null;
+  }, []);
+
+  /** Drag an arrow out of `fromId`; dropping it on another node connects the two. */
+  const handleStartConnect = useCallback(
+    (fromId: string, e: React.PointerEvent) => {
+      if (viewOnlyRef.current) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const start = screenToWorld(e.clientX, e.clientY);
+      setConnectPreview({ fromId, x: start.x, y: start.y, targetId: null });
+
+      const onMove = (ev: PointerEvent) => {
+        const p = screenToWorld(ev.clientX, ev.clientY);
+        const targetId = hitTestNode(p, fromId);
+        setConnectPreview((prev) => (prev ? { ...prev, x: p.x, y: p.y, targetId } : prev));
+      };
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        setConnectPreview(null);
+      };
+      const onUp = (ev: PointerEvent) => {
+        cleanup();
+        const targetId = hitTestNode(screenToWorld(ev.clientX, ev.clientY), fromId);
+        if (targetId) handleAddEdge(fromId, targetId);
+      };
+      const onCancel = () => cleanup();
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    },
+    [screenToWorld, hitTestNode, handleAddEdge]
+  );
+
+  /** Arrow tool: pressing on any node starts a connection instead of a move. */
+  const handleCanvasPointerDownCapture = (e: React.PointerEvent) => {
+    if (canvasTool !== "connect" || e.button !== 0 || isSpacePressed || isEyedropperActive || viewOnlyRef.current) return;
+    const target = e.target as HTMLElement;
+    // Leave toolbars, handles and labels alone.
+    if (target.closest(".rv-sel-toolbar, .rv-canvas-connect-handle, .rv-canvas-edge-label")) return;
+    const fromId = hitTestNode(screenToWorld(e.clientX, e.clientY));
+    if (fromId) handleStartConnect(fromId, e);
+  };
+
   // Refresh media drawer when new items are added
   const refreshMediaLibrary = useCallback(() => {
     if (libraryRoot) {
@@ -1912,6 +2706,7 @@ export function PureRefCanvas({
         (activeEl as HTMLElement)?.isContentEditable;
       if (isInput) return;
 
+      if (viewOnlyRef.current) return;
       if (!e.clipboardData) return;
       const items = Array.from(e.clipboardData.items);
       const imageItem = items.find((item) => item.type.startsWith("image/"));
@@ -1932,8 +2727,8 @@ export function PureRefCanvas({
 
         try {
           const dims = await getLocalMediaDimensions(file);
-          await uploadMediaFile(libraryRoot, fileName, file);
-          const relativePath = `refvault_media/images/${fileName}`;
+          const uploaded = await uploadMediaFile(libraryRoot, fileName, file);
+          const relativePath = uploaded.relativePath || `refvault_media/${fileName}`;
 
           updateNodes((prevNodes) => {
             const newNode = createStandardMediaNode({
@@ -2035,6 +2830,10 @@ export function PureRefCanvas({
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (viewOnlyRef.current) {
+      e.dataTransfer.dropEffect = "none";
+      return;
+    }
     e.dataTransfer.dropEffect = "copy";
 
     // Drop preview: nodes are created with their top-left at the drop point.
@@ -2098,6 +2897,10 @@ export function PureRefCanvas({
     e.stopPropagation();
     setDropPreview(null);
     clearActiveDrawerDrag();
+    if (viewOnlyRef.current) {
+      onToast?.("View-only lock is on — drops are blocked", "info");
+      return;
+    }
     const worldPos = screenToWorld(e.clientX, e.clientY);
 
     const extracted = extractMediaFromDataTransfer(e.dataTransfer);
@@ -2111,15 +2914,15 @@ export function PureRefCanvas({
         const fileName = file.name;
         try {
           // 1. Import file normally to library
-          await uploadMediaFile(libraryRoot, fileName, file);
+          const uploaded = await uploadMediaFile(libraryRoot, fileName, file);
           const isVideo =
             file.type.startsWith("video/") ||
             fileName.endsWith(".mp4") ||
             fileName.endsWith(".webm") ||
             fileName.endsWith(".mov");
-          const relativePath = isVideo
-            ? `refvault_media/videos/${fileName}`
-            : `refvault_media/images/${fileName}`;
+          // Use the path the server reports: it may rename the file to avoid
+          // overwriting an existing one.
+          const relativePath = uploaded.relativePath || `refvault_media/${fileName}`;
 
           // Extract natural dimensions
           const dims = await getLocalMediaDimensions(file);
@@ -2450,6 +3253,32 @@ export function PureRefCanvas({
     [boardNodes, boardGroups]
   );
 
+  const boardEdges = currentBoard?.edges;
+  const visibleNodesById = useMemo(() => new Map(visibleBoardNodes.map((n) => [n.id, n])), [visibleBoardNodes]);
+  const selectedEdge = selectedEdgeId ? boardEdges?.find((ed) => ed.id === selectedEdgeId) ?? null : null;
+  /** Selected arrow's midpoint in viewport-container pixels (anchors its toolbar). */
+  const selectedEdgeMid = (() => {
+    if (!selectedEdge) return null;
+    const from = visibleNodesById.get(selectedEdge.from);
+    const to = visibleNodesById.get(selectedEdge.to);
+    if (!from || !to) return null;
+    const stroke = edgeStrokeWidth(viewport.zoom);
+    const { mid } = computeEdgeGeometry(selectedEdge, from, to, stroke * 4 + 6);
+    return { x: mid.x * viewport.zoom + viewport.x, y: mid.y * viewport.zoom + viewport.y };
+  })();
+
+  /** Find on board: nodes whose filename, tags, note text or palette match the query. */
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!findOpen || !q) return [] as CanvasNode[];
+    return visibleBoardNodes.filter((n) => {
+      const entry = n.relativePath ? library.byPath.get(n.relativePath) : undefined;
+      const hay = `${n.relativePath || ""} ${entry?.tags.join(" ") || ""} ${n.text || ""} ${(n.colors || []).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [findOpen, findQuery, visibleBoardNodes, library.byPath]);
+  const findMatchIds = useMemo(() => new Set(findMatches.map((n) => n.id)), [findMatches]);
+
   /** Members per group, so frames don't each re-filter every node on every render. */
   const groupMembers = useMemo(() => {
     const map = new Map<string, CanvasNode[]>();
@@ -2486,19 +3315,38 @@ export function PureRefCanvas({
     contextMenu: (_e: React.MouseEvent, _n: CanvasNode) => {},
     doubleClick: (_e: React.MouseEvent, _id: string) => {},
     toggleCrop: (_crop: boolean, _id: string) => {},
+    hover: (_n: CanvasNode | null, _x: number, _y: number) => {},
+    relink: (_n: CanvasNode) => {},
   });
   nodeHandlersRef.current = {
     select: (e, id) => {
       handleSelectNode(id, e.shiftKey || e.ctrlKey || e.metaKey);
       handleStartDragSelectedNodes(id, e.altKey);
     },
-    update: (updated) =>
-      updateNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)), "Transform Element"),
+    update: (updated) => {
+      const before = currentBoardRef.current?.nodes.find((n) => n.id === updated.id);
+      const label =
+        updated.type === "checklist" && (before?.items !== updated.items || before?.text !== updated.text)
+          ? "Edit Checklist"
+          : "Transform Element";
+      updateNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)), label);
+    },
     remove: (id) => handleDeleteNode(id),
     contextMenu: (e, n) => handleContextMenu(e, n),
-    doubleClick: (_e, id) => setSelectedNodeIds([id]),
+    doubleClick: (_e, id) => {
+      setSelectedNodeIds([id]);
+      const n = currentBoardRef.current?.nodes.find((item) => item.id === id);
+      if (n && (n.type === "image" || n.type === "video") && !n.loading && !croppingNodeId) handleFocusReference(id);
+    },
     toggleCrop: (crop, id) => setCroppingNodeId(crop ? id : null),
+    hover: (n, x, y) => setHoverInfo(n ? { node: n, x, y } : null),
+    relink: (n) => setRelinkNode(n),
   };
+  const onNodeHoverInfo = useCallback(
+    (n: CanvasNode | null, x: number, y: number) => nodeHandlersRef.current.hover(n, x, y),
+    []
+  );
+  const onNodeRelink = useCallback((n: CanvasNode) => nodeHandlersRef.current.relink(n), []);
   const onNodeSelect = useCallback((e: React.MouseEvent, id: string) => nodeHandlersRef.current.select(e, id), []);
   const onNodeUpdate = useCallback((n: CanvasNode) => nodeHandlersRef.current.update(n), []);
   const onNodeDelete = useCallback((id: string) => nodeHandlersRef.current.remove(id), []);
@@ -2573,6 +3421,7 @@ export function PureRefCanvas({
         onDeleteBoard={handleDeleteCurrentBoard}
         onClearCanvas={handleClearBoard}
         onAddTextNote={() => runCommand("addNote")}
+        onAddChecklist={() => runCommand("addChecklist")}
         onOpenPinterestModal={() => runCommand("importPinterest")}
         onNavigateToPractice={() => runCommand("practiceBoard")}
         onAutoPack={() => runCommand("autoPack")}
@@ -2596,7 +3445,20 @@ export function PureRefCanvas({
         onFitAll={() => runCommand("fitAll")}
         isSaving={isSaving}
         saveSuccess={saveSuccess}
+        saveError={saveError}
         isZenMode={isZenMode}
+        chromeHidden={chromeHidden}
+        windowControls={{
+          isDesktop,
+          isPinned,
+          onTogglePin: () => runCommand("pinOnTop"),
+          windowOpacity,
+          onChangeWindowOpacity: handleChangeWindowOpacity,
+          isClickThrough,
+          onToggleClickThrough: () => runCommand("toggleClickThrough"),
+          viewOnly,
+          onToggleViewOnly: () => runCommand("toggleViewOnly"),
+        }}
         onToggleZenMode={() => runCommand("toggleZen")}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         canvasTheme={canvasTheme}
@@ -2617,7 +3479,8 @@ export function PureRefCanvas({
         isEyedropperActive={isEyedropperActive}
         isCropping={Boolean(croppingNodeId)}
         canCrop={isSingleMediaSelected}
-        hidden={isZenMode}
+        hidden={isZenMode || chromeHidden}
+        viewOnly={viewOnly}
         onSelectTool={() => runCommand("selectTool")}
         onPanTool={() => {
           setIsEyedropperActive(false);
@@ -2625,6 +3488,8 @@ export function PureRefCanvas({
           setCanvasTool("pan");
         }}
         onAddNote={() => runCommand("addNote")}
+        onAddChecklist={() => runCommand("addChecklist")}
+        onToggleArrowTool={() => runCommand("toggleArrowTool")}
         onToggleEyedropper={() => runCommand("toggleEyedropper")}
         onToggleCrop={() => {
           if (croppingNodeId) runCommand("applyCrop");
@@ -2637,11 +3502,12 @@ export function PureRefCanvas({
         ref={canvasRef}
         className={`rv-canvas-viewport rv-canvas-theme-${canvasTheme} ${
           isSpacePressed || canvasTool === "pan" ? "rv-canvas-cursor-grab" : ""
-        } ${isEyedropperActive ? "rv-canvas-eyedropper-cursor" : ""}`}
+        } ${canvasTool === "connect" && !isSpacePressed ? "rv-canvas-cursor-connect" : ""} ${boardGrayscale ? "rv-canvas-board-gray" : ""} ${isEyedropperActive ? "rv-canvas-eyedropper-cursor" : ""}`}
         style={{
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
           backgroundSize: `${36 * viewport.zoom}px ${36 * viewport.zoom}px`,
         }}
+        onPointerDownCapture={handleCanvasPointerDownCapture}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
@@ -2741,6 +3607,7 @@ export function PureRefCanvas({
                 isSelected={members.length > 0 && members.every((n) => selectedNodeIds.includes(n.id))}
                 onHeaderPointerDown={(e) => {
                   setSelectedNodeIds(members.map((n) => n.id));
+                  if (viewOnlyRef.current) return;
                   if (members[0]) handleStartDragSelectedNodes(members[0].id, e.altKey);
                   // Drive the drag from the header via the first member's drag pipeline.
                   const startX = e.clientX;
@@ -2775,6 +3642,18 @@ export function PureRefCanvas({
             );
           })}
 
+          {/* Arrows between nodes (beneath nodes; labels and handles sit above) */}
+          <CanvasEdgeLayer
+            edges={boardEdges || EMPTY_EDGES}
+            nodesById={visibleNodesById}
+            zoom={viewport.zoom}
+            selectedEdgeId={selectedEdgeId}
+            readOnly={viewOnly}
+            preview={connectPreview}
+            onSelectEdge={handleSelectEdge}
+            onEditLabel={handleEditEdgeLabel}
+          />
+
           {/* Render Nodes — wrapped in AnimatePresence for spring pop-in/out */}
           <AnimatePresence initial={false}>
             {visibleBoardNodes.map((node) => (
@@ -2786,6 +3665,17 @@ export function PureRefCanvas({
                 isSelected={selectedNodeIds.includes(node.id)}
                 showTransformHandles={selectedNodeIds.length <= 1}
                 culled={isNodeCulled(node)}
+                readOnly={viewOnly}
+                onHoverInfo={onNodeHoverInfo}
+                onRelink={onNodeRelink}
+                highlight={
+                  findOpen && findMatchIds.has(node.id)
+                    ? findMatches[findIndex]?.id === node.id
+                      ? "current"
+                      : "match"
+                    : undefined
+                }
+                dimmed={Boolean(focusNodeId) && node.id !== focusNodeId}
                 isCropping={croppingNodeId === node.id}
                 onToggleCrop={onNodeToggleCrop}
                 onSelect={onNodeSelect}
@@ -2799,8 +3689,19 @@ export function PureRefCanvas({
             ))}
           </AnimatePresence>
 
+          {/* Connect handles on a single selected node */}
+          {singleNode &&
+            !viewOnly &&
+            !croppingNodeId &&
+            !isSelecting &&
+            canvasTool !== "pan" &&
+            !connectPreview &&
+            !isNodeHidden(singleNode, currentBoard) && (
+              <CanvasConnectHandles node={singleNode} zoom={viewport.zoom} onStart={handleStartConnect} />
+            )}
+
           {/* Multi-selection bounding box with uniform-scale corner handles */}
-          {selectionWorldRect && selectedNodes.length >= 2 && !croppingNodeId && !isSelecting && (
+          {selectionWorldRect && selectedNodes.length >= 2 && !croppingNodeId && !isSelecting && !viewOnly && (
             <CanvasSelectionBounds
               bounds={selectionWorldRect}
               zoom={viewport.zoom}
@@ -2894,9 +3795,24 @@ export function PureRefCanvas({
           </div>
         )}
 
+        {/* Floating arrow toolbar — anchored at the selected arrow's midpoint */}
+        <AnimatePresence>
+          {!isZenMode && !chromeHidden && !viewOnly && !camera.isMoving && selectedEdge && selectedEdgeMid && (
+            <CanvasEdgeToolbar
+              key={`edge-toolbar-${selectedEdge.id}`}
+              edge={selectedEdge}
+              anchor={selectedEdgeMid}
+              containerWidth={containerDimensions.width}
+              onPatch={(patch, label) => handlePatchEdge(selectedEdge.id, patch, label)}
+              onEditLabel={() => handleEditEdgeLabel(selectedEdge.id)}
+              onDelete={() => handleDeleteEdge(selectedEdge.id)}
+            />
+          )}
+        </AnimatePresence>
+
         {/* Floating selection toolbar — anchored above (or below) the selection */}
         <AnimatePresence>
-          {!isZenMode && !isSelecting && !camera.isMoving && selectionScreenRect && selectedNodes.length > 0 && (
+          {!isZenMode && !chromeHidden && !viewOnly && !isSelecting && !camera.isMoving && selectionScreenRect && selectedNodes.length > 0 && (
             <CanvasSelectionToolbar
               key="selection-toolbar"
               selectedNodes={selectedNodes}
@@ -2980,6 +3896,7 @@ export function PureRefCanvas({
         selectedCount={selectedNodeIds.length}
         onClose={() => setContextMenuPos(null)}
         onAddTextNode={handleAddTextNode}
+        onAddChecklist={(x, y) => handleAddChecklist(x, y)}
         onResetView={() => zoomAroundCenter(() => 1.0, 220)}
         onClearBoard={handleClearBoard}
         onDeleteBoard={handleDeleteCurrentBoard}
@@ -3015,7 +3932,168 @@ export function PureRefCanvas({
         onNormalize={handleNormalize}
         onExtractPalette={(node) => handleExtractPalette(node)}
         onToggleEyedropper={handleToggleEyedropper}
+        viewOnly={viewOnly}
+        onOpenLightbox={(n) => setLightboxNodeId(n.id)}
+        onRevealInOrganizer={handleRevealInOrganizer}
+        onShowInFileManager={isDesktop ? handleShowInFileManager : undefined}
+        onRelink={(n) => setRelinkNode(n)}
       />
+
+      {viewOnly && (
+        <div className="rv-canvas-view-only-badge font-mono" role="status">
+          <Eye size={11} aria-hidden="true" />
+          <span>View only</span>
+        </div>
+      )}
+      {findOpen && (
+        <CanvasFindBar
+          query={findQuery}
+          onQueryChange={(q) => {
+            setFindQuery(q);
+            setFindIndex(-1);
+          }}
+          matchCount={findMatches.length}
+          currentIndex={findIndex}
+          onStep={handleStepFind}
+          onClose={handleCloseFind}
+        />
+      )}
+      {hoverInfo && !camera.isMoving && hoverInfo.node.relativePath && (
+        <CanvasHoverInfo
+          x={hoverInfo.x}
+          y={hoverInfo.y}
+          path={hoverInfo.node.relativePath}
+          entry={library.byPath.get(hoverInfo.node.relativePath)}
+        />
+      )}
+      {relinkNode && (
+        <CanvasRelinkDialog
+          node={relinkNode}
+          entries={library.entries}
+          onPick={(entry) => applyRelink(relinkNode.id, entry)}
+          onClose={() => setRelinkNode(null)}
+        />
+      )}
+      {lightboxNodeId &&
+        (() => {
+          const mediaNodes = visibleBoardNodes.filter(
+            (n) => (n.type === "image" || n.type === "video") && n.relativePath && !n.loading
+          );
+          const idx = mediaNodes.findIndex((n) => n.id === lightboxNodeId);
+          const node = mediaNodes[idx];
+          if (!node || !node.relativePath) return null;
+          const rel = node.relativePath;
+          const entry = library.byPath.get(rel);
+          const item: FeedMediaItem = {
+            id: rel,
+            title: rel.split("/").pop() || rel,
+            mediaType: node.type === "video" ? "video" : /\.gif$/i.test(rel) ? "gif" : "image",
+            mediaPath: rel,
+            mediaUrl: buildMediaUrl(libraryRoot, rel),
+            thumbnailUrl: buildThumbnailUrl(libraryRoot, rel),
+            aspectRatio: node.width / Math.max(1, node.height),
+            sizeSpan: "small",
+            tags: entry?.tags || [],
+          };
+          const goTo = (delta: number) => {
+            const next = mediaNodes[(idx + delta + mediaNodes.length) % mediaNodes.length];
+            if (next) setLightboxNodeId(next.id);
+          };
+          return (
+            <MediaLightbox
+              item={item}
+              itemIndex={idx}
+              totalItems={mediaNodes.length}
+              isFavorite={favorites.has(rel)}
+              playbackRate={lightboxRate}
+              rootPath={libraryRoot}
+              onClose={() => setLightboxNodeId(null)}
+              onPrev={() => goTo(-1)}
+              onNext={() => goTo(1)}
+              onToggleFavorite={handleToggleFavorite}
+              onCopyPath={(path) => {
+                navigator.clipboard.writeText(path).catch(() => {});
+                onToast?.("Path copied", "info");
+              }}
+              onOpenPalette={() => {
+                setLightboxNodeId(null);
+                void handleExtractPalette(node);
+              }}
+              onDeleteRequest={() =>
+                onToast?.("Delete library files from the Media Organizer; remove the node here with Delete.", "info")
+              }
+              onSelectTag={(tag) => {
+                setLightboxNodeId(null);
+                handleOpenFind(tag);
+              }}
+              onSetPlaybackRate={setLightboxRate}
+            />
+          );
+        })()}
+      {focusNodeId && (
+        <div className="rv-focus-hint font-mono" role="status">
+          Focus view · Esc to return
+        </div>
+      )}
+      {studyView?.kind === "compare" &&
+        (() => {
+          const ns = (currentBoard?.nodes || []).filter((n) => (studyView.ids as string[]).includes(n.id));
+          const a = ns.find((n) => n.id === studyView.ids[0]);
+          const b = ns.find((n) => n.id === studyView.ids[1]);
+          return a && b ? (
+            <CanvasCompareView
+              nodes={[a, b]}
+              libraryRoot={libraryRoot}
+              mode={studyView.mode}
+              onModeChange={(mode) => setStudyView({ ...studyView, mode })}
+              onExit={() => setStudyView(null)}
+            />
+          ) : null;
+        })()}
+      {isClickThrough && <CanvasClickThroughHint shortcut={clickThroughShortcut} />}
+
+      <Dialog
+        open={exportDialogOpen}
+        onClose={() => setExportDialogOpen(false)}
+        title="Export as PNG"
+        maxWidth="380px"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setExportDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void handleExportPng()} disabled={isExporting}>
+              {isExporting ? "Exporting…" : "Export"}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3 text-xs text-[var(--text-secondary)]">
+          <div>
+            {selectedNodeIds.length > 0
+              ? `Exporting the ${selectedNodeIds.length} selected item(s).`
+              : "Exporting the whole board."}{" "}
+            Videos export their current frame.
+          </div>
+          <div role="radiogroup" aria-label="Scale" className="flex items-center gap-3">
+            <span>Scale</span>
+            {([1, 2] as const).map((v) => (
+              <label key={v} className="flex items-center gap-1">
+                <input type="radio" name="export-scale" checked={exportScale === v} onChange={() => setExportScale(v)} />
+                {v}×
+              </label>
+            ))}
+          </div>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={exportBackground}
+              onChange={(e) => setExportBackground(e.target.checked)}
+            />
+            Include canvas background (off = transparent)
+          </label>
+        </div>
+      </Dialog>
 
       {/* Pinterest Board Import Modal */}
       <PinterestImportModal

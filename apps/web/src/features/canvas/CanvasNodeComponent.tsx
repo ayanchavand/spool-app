@@ -1,9 +1,13 @@
 import { useState, useRef, useEffect, useCallback, memo } from "react";
+import { CanvasVideoControls } from "./CanvasVideoControls";
+import { CanvasChecklistBody } from "./CanvasChecklistBody";
+import { registerVideoElement } from "./canvasVideoRegistry";
 import { motion, useReducedMotion } from "framer-motion";
-import { Lock, RotateCw, Palette, Copy, Check } from "lucide-react";
+import { Lock, RotateCw, Palette, Copy, Check, Pause } from "lucide-react";
+import { PausableGif } from "../../components/media/PausableGif";
 import type { CanvasNode, CanvasCrop } from "@reference-vault/shared";
 
-import { buildMediaUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
+import { buildMediaUrl, buildThumbnailUrl, calculateStandardizedDimensions } from "../clip-feed/utils";
 
 export interface CanvasNodeComponentProps {
   node: CanvasNode;
@@ -27,6 +31,18 @@ export interface CanvasNodeComponentProps {
    * component stays mounted so no exit/enter animation plays while panning.
    */
   culled?: boolean;
+  /** View-only lock: selection still works, but drag/resize/rotate/crop/text edits are off. */
+  readOnly?: boolean;
+  /** Focus view: everything except the focused node is dimmed and click-through. */
+  dimmed?: boolean;
+  /** Find on board: this node matches the search (`current` = the one the camera is on). */
+  highlight?: "match" | "current";
+  /** Frame rate used for frame stepping (video nodes). */
+  fps?: number;
+  /** Pointer rested on the node for a moment (`null` = left): drives the info tooltip. */
+  onHoverInfo?: (node: CanvasNode | null, clientX: number, clientY: number) => void;
+  /** "Relink…" on the missing-media placeholder. */
+  onRelink?: (node: CanvasNode) => void;
 }
 
 type CropHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw" | "pan" | null;
@@ -43,6 +59,10 @@ const RESIZE_CURSORS: Record<ResizeHandle, string> = {
   ne: "nesw-resize",
   sw: "nesw-resize",
 };
+/** On-screen long edge (CSS px) above which the full-resolution image is loaded. */
+const LOD_FULL_THRESHOLD_PX = 400;
+/** Hysteresis: once full-res, stay until the node shrinks below this. */
+const LOD_RELEASE_PX = 320;
 const MIN_NODE_W = 40;
 const MIN_NODE_H = 30;
 
@@ -62,6 +82,12 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   onDoubleClickNode,
   showTransformHandles = true,
   culled = false,
+  readOnly = false,
+  dimmed = false,
+  highlight,
+  fps,
+  onHoverInfo,
+  onRelink,
 }: CanvasNodeComponentProps) {
   const prefersReducedMotion = useReducedMotion();
   const nodeVariants: { initial: any; animate: any; exit: any } = {
@@ -128,6 +154,21 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
   });
 
   const nodeRef = useRef<HTMLDivElement>(null);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverPosRef = useRef({ x: 0, y: 0 });
+  const clearHover = () => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    onHoverInfo?.(null, 0, 0);
+  };
+  useEffect(
+    () => () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    },
+    []
+  );
   const dragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number }>({
     mouseX: 0,
     mouseY: 0,
@@ -203,6 +244,8 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
 
     e.stopPropagation();
     onSelect(e, node.id);
+    // View-only: the node can be selected (focus, compare, inspect) but never moved.
+    if (readOnly) return;
 
     setIsDragging(true);
     dragStartRef.current = {
@@ -258,7 +301,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     let w = s.w + hx * ldx;
     let h = s.h + hy * ldy;
 
-    const lockByDefault = node.type !== "text";
+    const lockByDefault = node.type !== "text" && node.type !== "checklist";
     const lockAspect = e.shiftKey ? !lockByDefault : lockByDefault;
     if (lockAspect && s.w > 0 && s.h > 0) {
       const ratio = s.w / s.h;
@@ -492,7 +535,8 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
 
   const handleVideoMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const video = e.currentTarget;
-    video.play().catch(() => {});
+    video.playbackRate = node.playbackRate ?? 1;
+    if (!node.paused) video.play().catch(() => {});
     const naturalW = video.videoWidth;
     const naturalH = video.videoHeight;
     if (!naturalW || !naturalH) return;
@@ -567,6 +611,37 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     ? buildMediaUrl(libraryRoot, node.relativePath)
     : "";
 
+  // Missing media renders a placeholder element instead of swapping the <img>
+  // src: a swapped-in placeholder image would fire onLoad with its own size and
+  // permanently reshape the node (and autosave that to disk).
+  const [mediaFailed, setMediaFailed] = useState(false);
+  // Level of detail: small-on-screen images use a cached thumbnail; the full image
+  // loads when zoomed in and only replaces the thumbnail once it has decoded.
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [fullReady, setFullReady] = useState(false);
+  useEffect(() => {
+    setMediaFailed(false);
+    setThumbFailed(false);
+    setFullReady(false);
+  }, [mediaUrl]);
+  const isGifMedia = /\.gif$/i.test(node.relativePath || "");
+  const lodFullRef = useRef(false);
+  const lodDpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const renderedLongEdge =
+    Math.max(localPos.width / Math.max(0.01, currentCrop.width), localPos.height / Math.max(0.01, currentCrop.height)) * zoom;
+  const wantFullRes =
+    isCropping || isGifMedia || renderedLongEdge > (lodFullRef.current ? LOD_RELEASE_PX : LOD_FULL_THRESHOLD_PX);
+  lodFullRef.current = wantFullRes;
+  useEffect(() => {
+    if (!wantFullRes) setFullReady(false);
+  }, [wantFullRes]);
+  const thumbSize = Math.min(1200, Math.max(60, Math.round((LOD_FULL_THRESHOLD_PX * lodDpr) / 100) * 100));
+  const thumbUrl = node.relativePath
+    ? `${buildThumbnailUrl(libraryRoot, node.relativePath)}&size=${thumbSize}`
+    : "";
+  const showThumbLayer = !isGifMedia && !thumbFailed && Boolean(thumbUrl) && !(wantFullRes && fullReady);
+  const showFullLayer = wantFullRes || thumbFailed || isGifMedia;
+
   const noteColor = node.color || "#fbbf24";
 
   const hasActiveAdjustments =
@@ -626,6 +701,80 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     });
   };
 
+  const mediaImgStyle: React.CSSProperties = {
+    width: `${(1 / currentCrop.width) * 100}%`,
+    height: `${(1 / currentCrop.height) * 100}%`,
+    left: `-${(currentCrop.x / currentCrop.width) * 100}%`,
+    top: `-${(currentCrop.y / currentCrop.height) * 100}%`,
+    maxWidth: "none",
+    maxHeight: "none",
+    transform: mediaTransform,
+    filter: mediaFilter,
+    opacity: mediaOpacity,
+    transition: "filter 0.15s ease, opacity 0.15s ease",
+  };
+
+  // ── Video playback (persisted per node) ─────────────────────────────────
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const [inView, setInView] = useState(true);
+  const setVideoRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoElRef.current = el;
+      registerVideoElement(node.id, el);
+    },
+    [node.id]
+  );
+  const isVideoNode = node.type === "video";
+  const hasLoopPoints = node.loopStart !== undefined || node.loopEnd !== undefined;
+  const wantPlay = !node.paused && inView && !culled && !mediaFailed;
+
+  useEffect(() => {
+    const v = videoElRef.current;
+    if (!v) return;
+    if (wantPlay) v.play().catch(() => {});
+    else v.pause();
+  }, [wantPlay, mediaUrl, culled]);
+
+  useEffect(() => {
+    const v = videoElRef.current;
+    if (v) v.playbackRate = node.playbackRate ?? 1;
+  }, [node.playbackRate, mediaUrl, culled]);
+
+  // Loop in/out points: frame-accurate wrap (the native `loop` flag is off while set).
+  useEffect(() => {
+    const v = videoElRef.current;
+    if (!v || !isVideoNode || !hasLoopPoints) return;
+    const start = node.loopStart ?? 0;
+    let raf = 0;
+    const tick = () => {
+      const end = node.loopEnd ?? (Number.isFinite(v.duration) ? v.duration : Infinity);
+      if (!v.paused && (v.currentTime >= end || v.currentTime < start - 0.05)) v.currentTime = start;
+      raf = requestAnimationFrame(tick);
+    };
+    const onEnded = () => {
+      v.currentTime = start;
+      if (wantPlay) v.play().catch(() => {});
+    };
+    v.addEventListener("ended", onEnded);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      v.removeEventListener("ended", onEnded);
+    };
+  }, [isVideoNode, hasLoopPoints, node.loopStart, node.loopEnd, wantPlay, culled, mediaUrl]);
+
+  // Videos scrolled out of the visible area stop decoding until they come back.
+  useEffect(() => {
+    const el = nodeRef.current;
+    if (!isVideoNode || !el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      const last = entries[entries.length - 1];
+      if (last) setInView(last.isIntersecting);
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isVideoNode, culled]);
+
   const currentRotation = isRotating ? localRotation : node.rotation || 0;
   const uiScale = Math.min(2.5, Math.max(1, 1 / zoom));
 
@@ -641,7 +790,13 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       ref={nodeRef}
       className={`rv-canvas-node ${isSelected ? "rv-canvas-node-selected" : ""} ${
         isCropping ? "rv-canvas-node-cropping" : ""
-      } ${node.locked ? "rv-canvas-node-locked" : ""}`}
+      } ${node.locked ? "rv-canvas-node-locked" : ""} ${dimmed ? "rv-canvas-node-dimmed" : ""} ${
+        highlight === "current"
+          ? "rv-canvas-node-match-current"
+          : highlight === "match"
+            ? "rv-canvas-node-match"
+            : ""
+      }`}
       style={{
         position: "absolute",
         left: `${localPos.x}px`,
@@ -656,17 +811,35 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       animate="animate"
       exit="exit"
       transition={nodeTransition}
-      onPointerDown={handlePointerDownMove}
-      onPointerMove={handlePointerMove}
+      onPointerDown={(e) => {
+        clearHover();
+        handlePointerDownMove(e);
+      }}
+      onPointerMove={(e) => {
+        handlePointerMove(e);
+        hoverPosRef.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerEnter={(e) => {
+        if (!onHoverInfo || !isMediaNode || e.buttons) return;
+        hoverPosRef.current = { x: e.clientX, y: e.clientY };
+        hoverTimerRef.current = setTimeout(() => {
+          hoverTimerRef.current = null;
+          onHoverInfo(node, hoverPosRef.current.x, hoverPosRef.current.y);
+        }, 500);
+      }}
+      onPointerLeave={clearHover}
       onPointerUp={handlePointerUp}
-      onContextMenu={(e) => onContextMenu(e, node)}
+      onContextMenu={(e) => {
+        clearHover();
+        onContextMenu(e, node);
+      }}
       onDoubleClick={(e) => {
         e.stopPropagation();
         onDoubleClickNode?.(e, node.id);
       }}
     >
       {/* Rotation Handle (visible when selected & not locked & not cropping) */}
-      {isSelected && showTransformHandles && !node.locked && !isCropping && (
+      {isSelected && showTransformHandles && !node.locked && !isCropping && !readOnly && (
         <div
           className="rv-canvas-rotation-handle-group"
           style={{
@@ -700,6 +873,17 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
         </div>
       )}
 
+      {/* Paused GIF: small corner mark, only while selected */}
+      {isGifMedia && node.paused && isSelected && (
+        <div
+          className="rv-canvas-node-paused-badge"
+          style={{ transform: `scale(${uiScale})`, transformOrigin: "top left" }}
+          title="GIF paused (K)"
+        >
+          <Pause size={12} />
+        </div>
+      )}
+
       {/* Locked Badge */}
       {node.locked && (
         <div
@@ -714,7 +898,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       )}
 
       {/* Node Content */}
-      {node.loading || (!node.relativePath && node.type !== "text" && node.type !== "palette") ? (
+      {node.loading || (!node.relativePath && node.type !== "text" && node.type !== "palette" && node.type !== "checklist") ? (
         <div className="rv-canvas-node-loading flex flex-col items-center justify-center h-full w-full bg-[#12141a]/95 border border-[var(--accent-border)] rounded-none overflow-hidden shadow-2xl select-none" style={{ position: "relative" }}>
           {/* Loading backdrop pulse */}
           <div
@@ -757,7 +941,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     onDoubleClickNode?.(e, node.id);
-                    if (!node.locked) setIsEditingText(true);
+                    if (!node.locked && !readOnly) setIsEditingText(true);
                   }}
                 >
                   {textValue || "Color Palette"}
@@ -823,6 +1007,8 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
             })}
           </div>
         </div>
+      ) : node.type === "checklist" ? (
+        <CanvasChecklistBody node={node} readOnly={readOnly || Boolean(node.locked)} onUpdate={onUpdate} />
       ) : node.type === "text" ? (
         <div
           className="rv-canvas-text-note"
@@ -865,7 +1051,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 onDoubleClickNode?.(e, node.id);
-                if (!node.locked) setIsEditingText(true);
+                if (!node.locked && !readOnly) setIsEditingText(true);
               }}
             >
               {textValue ? (
@@ -883,11 +1069,34 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
           onPointerMove={isCropping ? handleCropPointerMove : undefined}
           onPointerUp={isCropping ? handleCropPointerUp : undefined}
         >
+          {mediaFailed ? (
+            <div
+              className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#222] p-2 text-center text-[#888] select-none"
+              title={node.relativePath}
+            >
+              <span className="text-xs font-medium">Media missing</span>
+              <span className="max-w-full truncate text-[10px] opacity-70">{node.relativePath}</span>
+              {onRelink && !readOnly && (
+                <button
+                  type="button"
+                  className="rv-canvas-media-missing-btn"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRelink(node);
+                  }}
+                >
+                  Relink…
+                </button>
+              )}
+            </div>
+          ) : (
           <video
+            ref={setVideoRef}
             src={mediaUrl}
-            autoPlay
-            muted
-            loop
+            autoPlay={!node.paused}
+            muted={node.muted !== false}
+            loop={!hasLoopPoints}
             playsInline
             className="rv-canvas-media-content absolute select-none pointer-events-none"
             style={{
@@ -903,7 +1112,9 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
               transition: "filter 0.15s ease, opacity 0.15s ease",
             }}
             onLoadedMetadata={handleVideoMetadata}
+            onError={() => setMediaFailed(true)}
           />
+          )}
         </div>
       ) : (
         <div
@@ -912,30 +1123,65 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
           onPointerMove={isCropping ? handleCropPointerMove : undefined}
           onPointerUp={isCropping ? handleCropPointerUp : undefined}
         >
-          <img
-            src={mediaUrl}
-            alt={node.relativePath || "Reference image"}
-            className="rv-canvas-media-content absolute select-none pointer-events-none"
-            style={{
-              width: `${(1 / currentCrop.width) * 100}%`,
-              height: `${(1 / currentCrop.height) * 100}%`,
-              left: `-${(currentCrop.x / currentCrop.width) * 100}%`,
-              top: `-${(currentCrop.y / currentCrop.height) * 100}%`,
-              maxWidth: "none",
-              maxHeight: "none",
-              transform: mediaTransform,
-              filter: mediaFilter,
-              opacity: mediaOpacity,
-              transition: "filter 0.15s ease, opacity 0.15s ease",
-            }}
-            draggable={false}
-            onLoad={handleImageLoad}
-            onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='12'%3EMedia Missing%3C/text%3E%3C/svg%3E";
-            }}
-          />
+          {mediaFailed ? (
+            <div
+              className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#222] p-2 text-center text-[#888] select-none"
+              title={node.relativePath}
+            >
+              <span className="text-xs font-medium">Media missing</span>
+              <span className="max-w-full truncate text-[10px] opacity-70">{node.relativePath}</span>
+              {onRelink && !readOnly && (
+                <button
+                  type="button"
+                  className="rv-canvas-media-missing-btn"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRelink(node);
+                  }}
+                >
+                  Relink…
+                </button>
+              )}
+            </div>
+          ) : (
+          <>
+            {showThumbLayer && (
+              <img
+                key="lod-thumb"
+                src={thumbUrl}
+                alt={node.relativePath || "Reference image"}
+                className="rv-canvas-media-content absolute select-none pointer-events-none"
+                style={mediaImgStyle}
+                draggable={false}
+                onLoad={handleImageLoad}
+                onError={() => setThumbFailed(true)}
+              />
+            )}
+            {showFullLayer && (
+              <PausableGif
+                key="lod-full"
+                paused={isGifMedia && Boolean(node.paused)}
+                src={mediaUrl}
+                alt={node.relativePath || "Reference image"}
+                className="rv-canvas-media-content absolute select-none pointer-events-none"
+                style={{ ...mediaImgStyle, opacity: showThumbLayer && !fullReady ? 0 : mediaOpacity, transition: "filter 0.15s ease" }}
+                draggable={false}
+                onLoad={(e) => {
+                  handleImageLoad(e);
+                  const img = e.currentTarget;
+                  (img.decode ? img.decode() : Promise.resolve()).catch(() => {}).then(() => setFullReady(true));
+                }}
+                onError={() => setMediaFailed(true)}
+              />
+            )}
+          </>
+          )}
         </div>
+      )}
+
+      {isVideoNode && !isCropping && !node.loading && !mediaFailed && (
+        <CanvasVideoControls node={node} libraryRoot={libraryRoot} uiScale={uiScale} fps={fps} onUpdate={onUpdate} />
       )}
 
       {/* Direct Trimming Handles (visible when isCropping is active) */}
@@ -1024,7 +1270,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
       )}
 
       {/* Resize Handles — 8 directions (visible when selected alone, not locked, not cropping) */}
-      {isSelected && showTransformHandles && !node.locked && !isCropping && (
+      {isSelected && showTransformHandles && !node.locked && !isCropping && !readOnly && (
         <>
           {RESIZE_HANDLES.map((h) => {
             const size = 9 * uiScale;
@@ -1042,7 +1288,7 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 title={
-                  node.type === "text"
+                  node.type === "text" || node.type === "checklist"
                     ? "Drag to resize • Shift keeps proportions"
                     : "Drag to resize • Shift resizes freely"
                 }
@@ -1085,12 +1331,24 @@ export const CanvasNodeComponent = memo(function CanvasNodeComponent({
     prev.node.flipV === next.node.flipV &&
     prev.node.crop === next.node.crop &&
     prev.node.colors === next.node.colors &&
+    prev.node.items === next.node.items &&
     prev.node.relativePath === next.node.relativePath &&
     prev.node.loading === next.node.loading &&
     prev.isSelected === next.isSelected &&
     prev.isCropping === next.isCropping &&
     prev.showTransformHandles === next.showTransformHandles &&
     prev.culled === next.culled &&
+    prev.readOnly === next.readOnly &&
+    prev.dimmed === next.dimmed &&
+    prev.highlight === next.highlight &&
+    prev.fps === next.fps &&
+    prev.onHoverInfo === next.onHoverInfo &&
+    prev.onRelink === next.onRelink &&
+    prev.node.playbackRate === next.node.playbackRate &&
+    prev.node.loopStart === next.node.loopStart &&
+    prev.node.loopEnd === next.node.loopEnd &&
+    prev.node.paused === next.node.paused &&
+    prev.node.muted === next.node.muted &&
     prev.node.origWidth === next.node.origWidth &&
     prev.node.origHeight === next.node.origHeight &&
     prev.zoom === next.zoom &&

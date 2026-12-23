@@ -12,6 +12,7 @@ import {
   Keyboard,
   Search,
   StickyNote,
+  ListChecks,
   Pin,
   Timer,
   Layers,
@@ -24,6 +25,7 @@ import {
 import type { CanvasBoard, CanvasBoardInfo } from "@reference-vault/shared";
 import { useLiveViewport, type CanvasNavMode, type ViewportStore } from "./useCanvasViewport";
 import { shortcutLabel, withShortcut } from "./canvasCommands";
+import { CanvasWindowControls, type CanvasWindowControlsProps } from "./CanvasWindowControls";
 import {
   CanvasDropdown,
   MenuItem,
@@ -50,6 +52,7 @@ export interface CanvasHeaderBarProps {
   onClearCanvas: () => void;
   // Add menu
   onAddTextNote: () => void;
+  onAddChecklist: () => void;
   onOpenPinterestModal: () => void;
   onNavigateToPractice: () => void;
   onOpenMediaDrawer: () => void;
@@ -83,6 +86,12 @@ export interface CanvasHeaderBarProps {
   // Save state
   isSaving: boolean;
   saveSuccess: boolean;
+  /** The latest save failed; changes are not on disk yet (retrying). */
+  saveError?: boolean;
+  /** Compact chrome: slide the header out of view (pinned window, cursor away from the top edge). */
+  chromeHidden?: boolean;
+  /** Working-alongside controls (pin, opacity, click-through, view-only lock). */
+  windowControls: CanvasWindowControlsProps;
 }
 
 /**
@@ -98,17 +107,20 @@ export function CanvasHeaderBar(props: CanvasHeaderBarProps) {
     onRedo,
     isZenMode,
     onOpenShortcuts,
+    chromeHidden,
+    windowControls,
   } = props;
+  const hidden = isZenMode || Boolean(chromeHidden);
 
   return (
     <motion.header
       className="rv-canvas-floating-header"
       initial={{ opacity: 0, x: "-50%", y: -16 }}
       animate={{
-        opacity: isZenMode ? 0 : 1,
-        y: isZenMode ? -52 : 0,
+        opacity: hidden ? 0 : 1,
+        y: hidden ? -52 : 0,
         x: "-50%",
-        pointerEvents: isZenMode ? "none" : "auto",
+        pointerEvents: hidden ? "none" : "auto",
       }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       onPointerDown={(e) => e.stopPropagation()}
@@ -151,6 +163,10 @@ export function CanvasHeaderBar(props: CanvasHeaderBarProps) {
           <ZoomStepper {...props} />
           <ViewMenu {...props} />
         </div>
+
+        <div className="rv-header-divider" />
+
+        <CanvasWindowControls {...windowControls} />
 
         <div className="rv-header-divider" />
 
@@ -219,10 +235,17 @@ function BoardMenu({
   onClearCanvas,
   isSaving,
   saveSuccess,
+  saveError,
 }: CanvasHeaderBarProps) {
   const [search, setSearch] = useState("");
   const filtered = boards.filter((b) => b.name.toLowerCase().includes(search.toLowerCase()));
-  const syncText = isSaving ? "Saving…" : saveSuccess ? "Saved" : "Synced";
+  const syncText = isSaving
+    ? "Saving…"
+    : saveError
+      ? "Not saved — retrying"
+      : saveSuccess
+        ? "Saved"
+        : "Synced";
   const nodeCount = currentBoard?.nodes.length || 0;
 
   return (
@@ -238,7 +261,9 @@ function BoardMenu({
           title={`Switch or manage boards • ${syncText}`}
         >
           <span
-            className={`rv-board-sync-dot ${isSaving ? "rv-board-sync-saving" : "rv-board-sync-synced"}`}
+            className={`rv-board-sync-dot ${
+              isSaving ? "rv-board-sync-saving" : saveError ? "rv-board-sync-error" : "rv-board-sync-synced"
+            }`}
             aria-label={syncText}
           />
           <span className="rv-board-name-truncate">{currentBoard?.name || "Main Board"}</span>
@@ -335,6 +360,7 @@ function BoardMenu({
 
 function AddMenu({
   onAddTextNote,
+  onAddChecklist,
   onOpenPinterestModal,
   onNavigateToPractice,
   onOpenMediaDrawer,
@@ -366,6 +392,15 @@ function AddMenu({
             onSelect={() => {
               close();
               onAddTextNote();
+            }}
+          />
+          <MenuItem
+            icon={<ListChecks size={13} />}
+            label="Checklist"
+            shortcut={shortcutLabel("addChecklist")}
+            onSelect={() => {
+              close();
+              onAddChecklist();
             }}
           />
           <MenuItem

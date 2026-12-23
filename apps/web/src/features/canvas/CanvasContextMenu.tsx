@@ -31,6 +31,10 @@ import {
   Shapes,
   Sliders,
   Eraser,
+  FolderTree,
+  FolderOpen,
+  Link2,
+  ListChecks,
 } from "lucide-react";
 import type { CanvasNode } from "@reference-vault/shared";
 import { BlenderIcon } from "../../components/ui/BlenderIcon";
@@ -58,6 +62,7 @@ export interface CanvasContextMenuProps {
   selectedCount?: number;
   onClose: () => void;
   onAddTextNode: (canvasX: number, canvasY: number) => void;
+  onAddChecklist: (canvasX: number, canvasY: number) => void;
   onResetView: () => void;
   onClearBoard: () => void;
   /** @deprecated Board deletion lives in the board menu; kept for API compatibility. */
@@ -85,6 +90,14 @@ export interface CanvasContextMenuProps {
   onNormalize?: (mode: NormalizeDimensionType) => void;
   onExtractPalette?: (node: CanvasNode) => void;
   onToggleEyedropper?: () => void;
+  /** View-only lock: edit actions are hidden. */
+  viewOnly?: boolean;
+  // Library connection (media nodes)
+  onOpenLightbox?: (node: CanvasNode) => void;
+  onRevealInOrganizer?: (node: CanvasNode) => void;
+  /** Desktop only. */
+  onShowInFileManager?: (node: CanvasNode) => void;
+  onRelink?: (node: CanvasNode) => void;
 }
 
 const COLOR_OPTIONS = [
@@ -215,6 +228,11 @@ function NodeMenu({
   onDistribute,
   onNormalize,
   onExtractPalette,
+  onOpenLightbox,
+  onRevealInOrganizer,
+  onShowInFileManager,
+  onRelink,
+  ...props
 }: CanvasContextMenuProps & {
   targetNode: CanvasNode;
   selectedCount: number;
@@ -237,13 +255,58 @@ function NodeMenu({
   const closeSub = () => setOpenSub(null);
   const id = targetNode.id;
 
+  const viewOnly = Boolean(props.viewOnly);
   const title = multi
     ? `${selectedCount} items selected`
     : targetNode.type === "text"
       ? "Note"
+      : targetNode.type === "checklist"
+        ? "Checklist"
       : targetNode.type === "video"
         ? "Video"
         : "Image";
+
+  const hasFile = isMedia && !multi && Boolean(targetNode.relativePath) && !targetNode.loading;
+  const libraryItems = hasFile ? (
+    <>
+      {onOpenLightbox && (
+        <MenuItem
+          icon={<Maximize2 size={13} />}
+          label="Open in Lightbox"
+          onMouseEnter={closeSub}
+          onSelect={act(() => onOpenLightbox(targetNode))}
+        />
+      )}
+      {onRevealInOrganizer && (
+        <MenuItem
+          icon={<FolderTree size={13} />}
+          label="Reveal in Media Organizer"
+          onMouseEnter={closeSub}
+          onSelect={act(() => onRevealInOrganizer(targetNode))}
+        />
+      )}
+      {onShowInFileManager && (
+        <MenuItem
+          icon={<FolderOpen size={13} />}
+          label="Show in File Manager"
+          onMouseEnter={closeSub}
+          onSelect={act(() => onShowInFileManager(targetNode))}
+        />
+      )}
+    </>
+  ) : null;
+
+  if (viewOnly) {
+    return (
+      <>
+        <MenuLabel>{title}</MenuLabel>
+        {libraryItems}
+        <div className="rv-cmenu-hint" role="presentation">
+          <span>View-only lock is on. Press {shortcutLabel("toggleViewOnly") || "the lock button"} to edit.</span>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -256,6 +319,15 @@ function NodeMenu({
           shortcut={sc("toggleCrop")}
           onMouseEnter={closeSub}
           onSelect={act(() => onStartCrop(id))}
+        />
+      )}
+      {libraryItems}
+      {hasFile && onRelink && (
+        <MenuItem
+          icon={<Link2 size={13} />}
+          label="Relink…"
+          onMouseEnter={closeSub}
+          onSelect={act(() => onRelink(targetNode))}
         />
       )}
       {isMedia && !multi && onExtractPalette && (
@@ -430,10 +502,10 @@ function NodeMenu({
         </Submenu>
       )}
 
-      {targetNode.type === "text" && (
+      {(targetNode.type === "text" || targetNode.type === "checklist") && (
         <>
           <MenuSeparator />
-          <MenuLabel>Note Color</MenuLabel>
+          <MenuLabel>{targetNode.type === "checklist" ? "Checklist Color" : "Note Color"}</MenuLabel>
           <div className="rv-cmenu-swatches" role="group" aria-label="Note color">
             {COLOR_OPTIONS.map((c) => (
               <button
@@ -501,10 +573,12 @@ function CanvasMenuItems({
   act,
   closeSub,
   onAddTextNode,
+  onAddChecklist,
   onAutoPack,
   onToggleEyedropper,
   onResetView,
   onClearBoard,
+  viewOnly,
 }: CanvasContextMenuProps & {
   position: ContextMenuPosition;
   act: (fn: () => void) => () => void;
@@ -513,14 +587,25 @@ function CanvasMenuItems({
   return (
     <>
       <MenuLabel>Canvas</MenuLabel>
-      <MenuItem
-        icon={<FileText size={13} />}
-        label="Add Text Note Here"
-        shortcut={shortcutLabel("addNote") || undefined}
-        onMouseEnter={closeSub}
-        onSelect={act(() => onAddTextNode(position.canvasX, position.canvasY))}
-      />
-      {onAutoPack && (
+      {!viewOnly && (
+        <MenuItem
+          icon={<FileText size={13} />}
+          label="Add Text Note Here"
+          shortcut={shortcutLabel("addNote") || undefined}
+          onMouseEnter={closeSub}
+          onSelect={act(() => onAddTextNode(position.canvasX, position.canvasY))}
+        />
+      )}
+      {!viewOnly && (
+        <MenuItem
+          icon={<ListChecks size={13} />}
+          label="Add Checklist Here"
+          shortcut={shortcutLabel("addChecklist") || undefined}
+          onMouseEnter={closeSub}
+          onSelect={act(() => onAddChecklist(position.canvasX, position.canvasY))}
+        />
+      )}
+      {onAutoPack && !viewOnly && (
         <MenuItem
           icon={<LayoutGrid size={13} />}
           label="Auto-Pack All Items"
@@ -528,7 +613,7 @@ function CanvasMenuItems({
           onSelect={act(onAutoPack)}
         />
       )}
-      {onToggleEyedropper && (
+      {onToggleEyedropper && !viewOnly && (
         <MenuItem
           icon={<Pipette size={13} />}
           label="Color Eyedropper"
@@ -542,8 +627,12 @@ function CanvasMenuItems({
         shortcut={shortcutLabel("zoomReset") || undefined}
         onSelect={act(onResetView)}
       />
-      <MenuSeparator />
-      <MenuItem icon={<Eraser size={13} />} label="Clear Canvas…" danger onSelect={act(onClearBoard)} />
+      {!viewOnly && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={<Eraser size={13} />} label="Clear Canvas…" danger onSelect={act(onClearBoard)} />
+        </>
+      )}
     </>
   );
 }

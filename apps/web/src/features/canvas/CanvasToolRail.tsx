@@ -1,8 +1,8 @@
 import { motion } from "framer-motion";
-import { Crop, Hand, MousePointer2, Pipette, StickyNote } from "lucide-react";
+import { Crop, Hand, ListChecks, MousePointer2, MoveUpRight, Pipette, StickyNote } from "lucide-react";
 import { withShortcut } from "./canvasCommands";
 
-export type CanvasTool = "select" | "pan";
+export type CanvasTool = "select" | "pan" | "connect";
 
 export interface CanvasToolRailProps {
   tool: CanvasTool;
@@ -10,9 +10,13 @@ export interface CanvasToolRailProps {
   isCropping: boolean;
   canCrop: boolean;
   hidden: boolean;
+  /** View-only lock: editing tools are disabled. */
+  viewOnly?: boolean;
   onSelectTool: () => void;
   onPanTool: () => void;
   onAddNote: () => void;
+  onAddChecklist: () => void;
+  onToggleArrowTool: () => void;
   onToggleEyedropper: () => void;
   onToggleCrop: () => void;
 }
@@ -27,9 +31,12 @@ export function CanvasToolRail({
   isCropping,
   canCrop,
   hidden,
+  viewOnly = false,
   onSelectTool,
   onPanTool,
   onAddNote,
+  onAddChecklist,
+  onToggleArrowTool,
   onToggleEyedropper,
   onToggleCrop,
 }: CanvasToolRailProps) {
@@ -66,8 +73,27 @@ export function CanvasToolRail({
 
       <div className="rv-tool-rail-sep" />
 
-      <RailButton label={withShortcut("Add Text Note", "addNote")} onClick={onAddNote}>
+      <RailButton
+        label={withShortcut("Add Text Note", "addNote")}
+        disabled={viewOnly}
+        onClick={onAddNote}
+      >
         <StickyNote size={15} />
+      </RailButton>
+      <RailButton
+        label={withShortcut("Add Checklist", "addChecklist")}
+        disabled={viewOnly}
+        onClick={onAddChecklist}
+      >
+        <ListChecks size={15} />
+      </RailButton>
+      <RailButton
+        label={withShortcut("Arrow — drag between items to connect", "toggleArrowTool")}
+        active={tool === "connect" && !isEyedropperActive}
+        disabled={viewOnly}
+        onClick={onToggleArrowTool}
+      >
+        <MoveUpRight size={15} />
       </RailButton>
       <RailButton
         label={withShortcut("Color Eyedropper", "toggleEyedropper")}
@@ -83,7 +109,7 @@ export function CanvasToolRail({
             : "Crop — select a single image or video"
         }
         active={isCropping}
-        disabled={!canCrop && !isCropping}
+        disabled={viewOnly || (!canCrop && !isCropping)}
         onClick={onToggleCrop}
       >
         <Crop size={15} />

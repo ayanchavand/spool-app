@@ -1,20 +1,26 @@
 import { useState, useRef, useCallback } from "react";
-import type { CanvasNode, CanvasGroup } from "@reference-vault/shared";
+import type { CanvasNode, CanvasGroup, CanvasEdge } from "@reference-vault/shared";
 
 export interface CanvasHistorySnapshot {
   nodes: CanvasNode[];
   groups?: CanvasGroup[];
+  edges?: CanvasEdge[];
   label?: string;
   timestamp: number;
 }
 
 const MAX_HISTORY_STEPS = 50;
 
-export function useCanvasHistory(initialNodes: CanvasNode[] = [], initialGroups: CanvasGroup[] = []) {
+export function useCanvasHistory(
+  initialNodes: CanvasNode[] = [],
+  initialGroups: CanvasGroup[] = [],
+  initialEdges: CanvasEdge[] = []
+) {
   const [history, setHistory] = useState<CanvasHistorySnapshot[]>([
     {
       nodes: initialNodes,
       groups: initialGroups,
+      edges: initialEdges,
       timestamp: Date.now(),
     },
   ]);
@@ -27,13 +33,14 @@ export function useCanvasHistory(initialNodes: CanvasNode[] = [], initialGroups:
   currentIndexRef.current = currentIndex;
 
   const pushSnapshot = useCallback(
-    (nodes: CanvasNode[], groups: CanvasGroup[] = [], label?: string) => {
+    (nodes: CanvasNode[], groups: CanvasGroup[] = [], label?: string, edges: CanvasEdge[] = []) => {
       const currentSnap = historyRef.current[currentIndexRef.current];
       // Avoid pushing duplicate identical states
       if (
         currentSnap &&
         JSON.stringify(currentSnap.nodes) === JSON.stringify(nodes) &&
-        JSON.stringify(currentSnap.groups || []) === JSON.stringify(groups || [])
+        JSON.stringify(currentSnap.groups || []) === JSON.stringify(groups || []) &&
+        JSON.stringify(currentSnap.edges || []) === JSON.stringify(edges || [])
       ) {
         return;
       }
@@ -42,6 +49,7 @@ export function useCanvasHistory(initialNodes: CanvasNode[] = [], initialGroups:
       const newSnapshot: CanvasHistorySnapshot = {
         nodes,
         groups,
+        edges,
         label,
         timestamp: Date.now(),
       };
@@ -80,17 +88,21 @@ export function useCanvasHistory(initialNodes: CanvasNode[] = [], initialGroups:
     return null;
   }, []);
 
-  const resetHistory = useCallback((nodes: CanvasNode[], groups: CanvasGroup[] = []) => {
-    const initial: CanvasHistorySnapshot = {
-      nodes,
-      groups,
-      timestamp: Date.now(),
-    };
-    setHistory([initial]);
-    setCurrentIndex(0);
-    historyRef.current = [initial];
-    currentIndexRef.current = 0;
-  }, []);
+  const resetHistory = useCallback(
+    (nodes: CanvasNode[], groups: CanvasGroup[] = [], edges: CanvasEdge[] = []) => {
+      const initial: CanvasHistorySnapshot = {
+        nodes,
+        groups,
+        edges,
+        timestamp: Date.now(),
+      };
+      setHistory([initial]);
+      setCurrentIndex(0);
+      historyRef.current = [initial];
+      currentIndexRef.current = 0;
+    },
+    []
+  );
 
   return {
     canUndo: currentIndex > 0,

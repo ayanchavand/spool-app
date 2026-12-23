@@ -28,10 +28,35 @@ export type CanvasCommandId =
   | "toggleZen"
   | "toggleMinimap"
   | "toggleShortcuts"
+  // Working alongside another app (desktop shell) & view-only lock
+  | "pinOnTop"
+  | "toggleClickThrough"
+  | "toggleViewOnly"
   | "togglePanTool"
   | "selectTool"
+  // Study tools
+  | "focusReference"
+  | "compareTwo"
+  | "compareOverlay"
+  | "toggleBoardGrayscale"
+  | "findOnBoard"
+  | "exportPng"
+  | "copyImage"
+  | "findMissingMedia"
+  | "playPauseVideo"
+  | "toggleAllVideos"
+  | "stepFrameBack"
+  | "stepFrameForward"
+  | "cycleVideoSpeed"
+  | "toggleVideoMute"
+  | "setLoopIn"
+  | "setLoopOut"
+  | "clearLoop"
   // Tools & insert
   | "addNote"
+  | "addChecklist"
+  | "toggleArrowTool"
+  | "connectSelected"
   | "toggleEyedropper"
   | "extractPalette"
   // Layout
@@ -66,7 +91,7 @@ export type CanvasCommandId =
   | "clearCanvas"
   | "deleteBoard";
 
-export type CanvasCommandSection = "view" | "history" | "insert" | "layout" | "transform" | "board";
+export type CanvasCommandSection = "view" | "history" | "insert" | "layout" | "transform" | "study" | "board";
 
 export interface KeyBinding {
   /** Compared against `KeyboardEvent.key` (case-insensitive for letters). */
@@ -89,7 +114,63 @@ export interface CanvasCommandContext {
   isCropping: boolean;
   hasNodes: boolean;
   hasBoard: boolean;
+  /** Running inside the Tauri desktop shell (window controls available). */
+  isDesktop: boolean;
+  /** Board-level view-only lock is on: edits are blocked, navigation is not. */
+  viewOnly: boolean;
+  /** Exactly one node selected (any type). */
+  singleSelected: boolean;
+  /** Exactly two image/video nodes selected. */
+  twoMediaSelected: boolean;
+  /** Selection contains a video node. */
+  selectionHasVideo: boolean;
+  /** Board contains at least one video node. */
+  boardHasVideo: boolean;
+  /** Selection contains a video or GIF node (both can play/pause). */
+  selectionHasPlayable: boolean;
+  /** Board contains at least one video or GIF node. */
+  boardHasPlayable: boolean;
+  /** An arrow (edge) is selected. */
+  edgeSelected: boolean;
 }
+
+/**
+ * Commands that stay available while the view-only lock is on: navigation,
+ * focus/inspection and window controls. Everything else mutates the board.
+ */
+export const VIEW_ONLY_ALLOWED: ReadonlySet<CanvasCommandId> = new Set<CanvasCommandId>([
+  "selectAll",
+  "zoomIn",
+  "zoomOut",
+  "zoomReset",
+  "frameSelected",
+  "fitAll",
+  "toggleZen",
+  "toggleMinimap",
+  "toggleShortcuts",
+  "pinOnTop",
+  "toggleClickThrough",
+  "toggleViewOnly",
+  "togglePanTool",
+  "selectTool",
+  "practiceBoard",
+  "focusReference",
+  "compareTwo",
+  "compareOverlay",
+  "toggleBoardGrayscale",
+  "findOnBoard",
+  "exportPng",
+  "copyImage",
+  "playPauseVideo",
+  "toggleAllVideos",
+  "stepFrameBack",
+  "stepFrameForward",
+  "cycleVideoSpeed",
+  "toggleVideoMute",
+  "setLoopIn",
+  "setLoopOut",
+  "clearLoop",
+]);
 
 export interface CanvasCommandDef {
   id: CanvasCommandId;
@@ -131,6 +212,22 @@ export const CANVAS_COMMANDS: CanvasCommandDef[] = [
     when: hasSelection,
   },
   {
+    id: "copyImage",
+    label: "Copy Selection as Image",
+    description: "Copy the selection to the clipboard as a PNG image",
+    section: "history",
+    bindings: [{ key: "c", mod: true }],
+    when: hasSelection,
+  },
+  {
+    id: "exportPng",
+    label: "Export as PNG…",
+    description: "Export the selection (or whole board) as a PNG image",
+    section: "history",
+    bindings: [{ key: "e", mod: true, shift: true }],
+    when: (c) => c.hasNodes,
+  },
+  {
     id: "selectAll",
     label: "Select All",
     section: "history",
@@ -142,7 +239,7 @@ export const CANVAS_COMMANDS: CanvasCommandDef[] = [
     label: "Delete Selection",
     section: "history",
     bindings: [{ key: "Delete" }, { key: "Backspace" }],
-    when: hasSelection,
+    when: (c) => hasSelection(c) || c.edgeSelected,
   },
 
   // ── Layout (mod combos first so they win over bare letters) ───────────
@@ -178,6 +275,29 @@ export const CANVAS_COMMANDS: CanvasCommandDef[] = [
   },
 
   // ── View ───────────────────────────────────────────────────────────────
+  {
+    id: "pinOnTop",
+    label: "Pin Window on Top",
+    description: "Keep this window above other apps (desktop)",
+    section: "view",
+    bindings: [{ key: "p", alt: true }],
+    when: (c) => c.isDesktop,
+  },
+  {
+    id: "toggleClickThrough",
+    label: "Toggle Click-Through",
+    description: "Let mouse clicks pass through the window (desktop; exit with the global shortcut)",
+    section: "view",
+    bindings: [{ key: "t", alt: true }],
+    when: (c) => c.isDesktop,
+  },
+  {
+    id: "toggleViewOnly",
+    label: "Toggle View-Only Lock",
+    description: "Block edits (drag, resize, delete, drop); pan, zoom and focus still work",
+    section: "view",
+    bindings: [{ key: "l", alt: true }],
+  },
   {
     id: "toggleZen",
     label: "Toggle Zen Mode",
@@ -219,12 +339,128 @@ export const CANVAS_COMMANDS: CanvasCommandDef[] = [
     when: notCropping,
   },
   {
+    id: "focusReference",
+    label: "Focus Reference",
+    description: "Fit one reference and dim the rest (Esc returns)",
+    section: "study",
+    bindings: [{ key: "f" }],
+    when: (c) => c.singleSelected && !c.isCropping,
+  },
+  {
     id: "frameSelected",
     label: "Frame Selected",
     description: "Frame selection (or fit all when nothing is selected)",
     section: "view",
     bindings: [{ key: "f" }],
     when: notCropping,
+  },
+
+  // ── Study tools ────────────────────────────────────────────────────────
+  {
+    id: "compareTwo",
+    label: "Compare Two Side by Side",
+    description: "Compare two selected references side by side (Esc exits)",
+    section: "study",
+    bindings: [{ key: "c" }],
+    when: (c) => c.twoMediaSelected,
+  },
+  {
+    id: "compareOverlay",
+    label: "Compare Two as Overlay",
+    description: "Overlay two selected references at 50% with a wipe slider",
+    section: "study",
+    bindings: [{ key: "c", shift: true }],
+    when: (c) => c.twoMediaSelected,
+  },
+  {
+    id: "toggleBoardGrayscale",
+    label: "Board-Wide Grayscale Check",
+    description: "Check values of the whole board (view only, not saved)",
+    section: "study",
+    bindings: [{ key: "g", alt: true, shift: true }],
+    when: (c) => c.hasNodes,
+  },
+  {
+    id: "findOnBoard",
+    label: "Find on Board",
+    description: "Find nodes by filename or tag (Enter cycles matches)",
+    section: "study",
+    bindings: [{ key: "f", mod: true }],
+    when: (c) => c.hasNodes,
+  },
+  {
+    id: "findMissingMedia",
+    label: "Find Missing Media…",
+    description: "Match missing references to library files by filename",
+    section: "board",
+    when: (c) => c.hasNodes,
+  },
+  {
+    id: "playPauseVideo",
+    label: "Play / Pause Video or GIF",
+    section: "study",
+    bindings: [{ key: "k" }],
+    when: (c) => c.selectionHasPlayable,
+  },
+  {
+    id: "toggleAllVideos",
+    label: "Pause / Play All Videos and GIFs",
+    section: "study",
+    bindings: [{ key: "k", shift: true }],
+    when: (c) => c.boardHasPlayable,
+  },
+  {
+    id: "stepFrameBack",
+    label: "Step Frame Back",
+    description: "Step video back one frame (24 fps unless known)",
+    section: "study",
+    bindings: [{ key: "," }],
+    displayKeys: [",", "."],
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "stepFrameForward",
+    label: "Step Frame Forward",
+    section: "study",
+    bindings: [{ key: "." }],
+    hideFromCheatSheet: true,
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "cycleVideoSpeed",
+    label: "Cycle Video Speed (0.25x / 0.5x / 1x)",
+    section: "study",
+    bindings: [{ key: "j" }],
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "toggleVideoMute",
+    label: "Mute / Unmute Video",
+    section: "study",
+    bindings: [{ key: "n" }],
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "setLoopIn",
+    label: "Set Loop In-Point",
+    description: "Set loop in-point at the playhead",
+    section: "study",
+    bindings: [{ code: "BracketLeft", alt: true }],
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "setLoopOut",
+    label: "Set Loop Out-Point",
+    description: "Set loop out-point at the playhead",
+    section: "study",
+    bindings: [{ code: "BracketRight", alt: true }],
+    when: (c) => c.selectionHasVideo,
+  },
+  {
+    id: "clearLoop",
+    label: "Clear Loop Points",
+    section: "study",
+    when: (c) => c.selectionHasVideo,
   },
 
   // ── Transform & crop (crop-mode keys before their normal meaning) ─────
@@ -420,6 +656,29 @@ export const CANVAS_COMMANDS: CanvasCommandDef[] = [
     when: (c) => c.hasBoard,
   },
   {
+    id: "addChecklist",
+    label: "Add Checklist",
+    description: "Add a checklist at the view center",
+    section: "insert",
+    bindings: [{ key: "t", shift: true }],
+    when: (c) => c.hasBoard,
+  },
+  {
+    id: "toggleArrowTool",
+    label: "Arrow Tool",
+    description: "Arrow tool: drag from one item to another to connect them",
+    section: "insert",
+    bindings: [{ key: "a" }],
+    when: (c) => c.hasBoard,
+  },
+  {
+    id: "connectSelected",
+    label: "Connect Selected with Arrows",
+    description: "Chain-connect the selected items in selection order",
+    section: "insert",
+    when: (c) => c.selectedCount >= 2,
+  },
+  {
     id: "toggleEyedropper",
     label: "Color Eyedropper",
     description: "Color eyedropper (sample hex)",
@@ -564,6 +823,7 @@ const SECTION_TITLES: Record<CanvasCommandSection | "pointer", string> = {
   insert: "Tools & Insert",
   layout: "Layout & Grouping",
   transform: "Transforms & Artist Checks",
+  study: "Study Tools",
   board: "Board",
 };
 
@@ -586,6 +846,7 @@ export function getShortcutSections(): ShortcutSectionData[] {
     "insert",
     "layout",
     "transform",
+    "study",
   ];
   return order.map((section) => {
     if (section === "pointer") {

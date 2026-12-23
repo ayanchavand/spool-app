@@ -11,6 +11,7 @@ import {
   MousePointer2,
   PenTool,
   Folder,
+  ScanEye,
 } from "lucide-react";
 import { getShortcutSections, type ShortcutSectionData } from "./canvasCommands";
 import { useEscapeLayer } from "./useEscapeLayer";
@@ -30,6 +31,7 @@ const SECTION_ICONS: Record<
   insert: PenTool,
   layout: LayoutGrid,
   transform: Sliders,
+  study: ScanEye,
   board: Folder,
 };
 

@@ -1,0 +1,90 @@
+# Maintainer: ayanchavand
+#
+# Local PKGBUILD for SPOOL (Reference Vault desktop).
+# Builds from the surrounding working tree (committed + uncommitted, respecting
+# .gitignore), so run it from this directory:
+#
+#   cd packaging/arch && makepkg -si
+#
+# ffmpeg/ffprobe are taken from the system package instead of being bundled.
+
+pkgname=spool
+pkgver=1.8.1
+pkgrel=1
+pkgdesc="Self-hosted, filesystem-first reference manager (videos, clips, images, canvas boards)"
+arch=('x86_64')
+url="https://github.com/ayanchavand/ref-vault"
+license=('custom')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'ffmpeg' 'hicolor-icon-theme')
+makedepends=('go' 'rust' 'cargo' 'nodejs' 'npm' 'git')
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+_repo="$(realpath "$startdir/../..")"
+
+pkgver() {
+  node -p "require('$srcdir/ref-vault/apps/desktop/src-tauri/tauri.conf.json').version"
+}
+
+prepare() {
+  # Snapshot the working tree (tracked + untracked, minus ignored and deleted files).
+  rm -rf "$srcdir/ref-vault"
+  mkdir -p "$srcdir/ref-vault"
+  git -C "$_repo" ls-files -z -co --exclude-standard \
+    | (cd "$_repo" && while IFS= read -r -d '' f; do [[ -e $f ]] && printf '%s\0' "$f"; done) \
+    | tar -C "$_repo" --null -T - -cf - \
+    | tar -C "$srcdir/ref-vault" -xf -
+
+  cd "$srcdir/ref-vault"
+  npm ci --no-audit --no-fund
+
+  cd apps/server
+  export GOPATH="$srcdir/gopath"
+  go mod download
+}
+
+build() {
+  cd "$srcdir/ref-vault"
+
+  # Go server sidecar
+  export GOPATH="$srcdir/gopath"
+  export CGO_ENABLED=0
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  mkdir -p apps/desktop/src-tauri/resources/bin
+  (cd apps/server && go build -ldflags "-s -w" -o ../desktop/src-tauri/resources/bin/server ./cmd/server)
+
+  # Tauri shell (beforeBuildCommand builds the web app)
+  export CARGO_HOME="$srcdir/cargo-home"
+  export CARGO_TARGET_DIR="$srcdir/ref-vault/apps/desktop/src-tauri/target"
+  cd apps/desktop
+  npx tauri build --no-bundle
+}
+
+package() {
+  cd "$srcdir/ref-vault/apps/desktop/src-tauri"
+
+  install -Dm755 target/release/SPOOL "$pkgdir/usr/lib/spool/SPOOL"
+  install -Dm755 resources/bin/server "$pkgdir/usr/lib/spool/resources/bin/server"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /usr/lib/spool/SPOOL "$pkgdir/usr/bin/spool"
+
+  install -Dm644 icons/32x32.png      "$pkgdir/usr/share/icons/hicolor/32x32/apps/spool.png"
+  install -Dm644 icons/64x64.png      "$pkgdir/usr/share/icons/hicolor/64x64/apps/spool.png"
+  install -Dm644 icons/128x128.png    "$pkgdir/usr/share/icons/hicolor/128x128/apps/spool.png"
+  install -Dm644 icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/spool.png"
+  install -Dm644 icons/icon.png       "$pkgdir/usr/share/icons/hicolor/512x512/apps/spool.png"
+
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/spool.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=SPOOL
+GenericName=Reference Manager
+Comment=$pkgdesc
+Exec=spool
+Icon=spool
+Terminal=false
+Categories=Graphics;AudioVideo;Utility;
+StartupWMClass=SPOOL
+DESKTOP
+}

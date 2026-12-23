@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Folder,
@@ -35,7 +35,7 @@ interface FolderTreeProps {
   onMoveFolderToFolder: (sourceFolderPath: string, targetFolderPath: string) => void;
 }
 
-export function FolderTree({
+export const FolderTree = memo(function FolderTree({
   folders,
   activePath,
   activeSmartBucket,
@@ -117,9 +117,7 @@ export function FolderTree({
             node={rootNode}
             depth={0}
             activePath={activeSmartBucket === null ? activePath : null}
-            onSelectFolder={(p) => {
-              onSelectFolder(p);
-            }}
+            onSelectFolder={onSelectFolder}
             onCreateSubfolder={onCreateSubfolder}
             onRenameFolder={onRenameFolder}
             onDeleteFolder={onDeleteFolder}
@@ -130,7 +128,7 @@ export function FolderTree({
       </div>
     </div>
   );
-}
+});
 
 interface FolderTreeNodeItemProps {
   node: MediaFolderNode;
@@ -144,7 +142,7 @@ interface FolderTreeNodeItemProps {
   onMoveFolderToFolder: (sourceFolderPath: string, targetFolderPath: string) => void;
 }
 
-function FolderTreeNodeItem({
+const FolderTreeNodeItem = memo(function FolderTreeNodeItem({
   node,
   depth,
   activePath,
@@ -188,7 +186,7 @@ function FolderTreeNodeItem({
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
-    setIsDragOver(true);
+    if (!isDragOver) setIsDragOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -395,4 +393,4 @@ function FolderTreeNodeItem({
       </AnimatePresence>
     </div>
   );
-}
+});

@@ -63,8 +63,41 @@ import type {
   MediaTypeFilter,
   SmartBucketFilter,
 } from "./types";
+import { useSearchParams } from "react-router-dom";
 import { useLibraryConfig } from "../../lib/queries";
-import type { MediaFolderNode, FolderMetadata, LibraryConfig } from "@reference-vault/shared";
+import type {
+  MediaFolderNode,
+  FolderMetadata,
+  LibraryConfig,
+  ScannedMediaItem,
+  BatchMoveMediaItemResult,
+} from "@reference-vault/shared";
+
+/** Same ordering as String.prototype.localeCompare, without per-call locale setup. */
+const nameCollator = new Intl.Collator();
+
+function toOrganizerItem(item: ScannedMediaItem, rootPath: string): OrganizerMediaItem {
+  const filename = item.relativePath.split("/").pop() || item.relativePath;
+  const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+
+  // Compute folder category relative to refvault_media
+  const relDir = item.relativePath.substring(0, item.relativePath.lastIndexOf("/"));
+  const cleanDir = relDir
+    .replace(/^refvault_media\/?/i, "")
+    .replace(/^refVault_Media\/?/i, "");
+
+  return {
+    ...item,
+    id: item.relativePath,
+    filename,
+    title: cleanTitle,
+    folderCategory: cleanDir,
+    // relativePath contains the filename; "\n" keeps a query from matching across fields.
+    searchText: [item.relativePath, ...(item.tags || [])].join("\n").toLowerCase(),
+    mediaUrl: apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
+    thumbnailUrl: apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
+  };
+}
 
 const VideoImport = lazy(() =>
   import("../video-import/VideoImport").then((m) => ({ default: m.VideoImport }))
@@ -100,6 +133,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   const [isFolderMetaModalOpen, setIsFolderMetaModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  const [revealParams, setRevealParams] = useSearchParams();
+  const revealPath = revealParams.get("reveal");
   const [sortBy, setSortBy] = useState<"name-asc" | "name-desc" | "size-desc" | "size-asc">("name-asc");
   const [viewMode, setViewMode] = useState<MediaViewMode>(() => {
     try {
@@ -161,7 +196,9 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
 
   // ─── Selection State ───────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
+  // A ref, not state: changing it must not re-create handleToggleSelect (which
+  // would re-render every mounted card on each click).
+  const lastSelectedIdxRef = useRef<number | null>(null);
 
   // ─── Modals State ──────────────────────────────────────────────────────────
   const [showMoveModal, setShowMoveModal] = useState(false);
@@ -243,9 +280,12 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   );
 
   // ─── Load Data ─────────────────────────────────────────────────────────────
-  const loadData = useCallback(async (force = false) => {
+  // force=true makes the server rescan the disk; only the Refresh button and
+  // imports need that. After our own changes the server cache is already up to
+  // date, so mutations patch local state instead (see below).
+  const loadData = useCallback(async (force = false, quiet = false) => {
     try {
-      if (force) setIsRefreshing(true);
+      if (force || quiet) setIsRefreshing(true);
       else setIsLoading(true);
 
       const [foldersRes, mediaRes] = await Promise.all([
@@ -254,29 +294,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       ]);
 
       setFolders(foldersRes.folders || []);
-
-      const items: OrganizerMediaItem[] = (mediaRes.items || []).map((item, idx) => {
-        const filename = item.relativePath.split("/").pop() || `Item ${idx + 1}`;
-        const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-
-        // Compute folder category relative to refvault_media
-        const relDir = item.relativePath.substring(0, item.relativePath.lastIndexOf("/"));
-        const cleanDir = relDir
-          .replace(/^refvault_media\/?/i, "")
-          .replace(/^refVault_Media\/?/i, "");
-
-        return {
-          ...item,
-          id: item.relativePath,
-          filename,
-          title: cleanTitle,
-          folderCategory: cleanDir,
-          mediaUrl: apiUrl(`/api/media?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
-          thumbnailUrl: apiUrl(`/api/media/thumbnail?rootPath=${encodeURIComponent(rootPath)}&mediaPath=${encodeURIComponent(item.relativePath)}`),
-        };
-      });
-
-      setMediaItems(items);
+      setMediaItems((mediaRes.items || []).map((item) => toOrganizerItem(item, rootPath)));
     } catch (err) {
       showToast({
         type: "error",
@@ -288,6 +306,43 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       setIsRefreshing(false);
     }
   }, [rootPath, showToast]);
+
+  /** Re-read the server cache without a disk rescan and without the loading state. */
+  const reloadQuiet = useCallback(() => loadData(false, true), [loadData]);
+
+  const refreshFolders = useCallback(async () => {
+    try {
+      const res = await getMediaFolders(rootPath);
+      setFolders(res.folders || []);
+    } catch {
+      // Folder tree stays as it was; the next reload fixes it.
+    }
+  }, [rootPath]);
+
+  /** Apply server-reported moves to local items and selection. */
+  const applyMoved = useCallback((moved: BatchMoveMediaItemResult[] | undefined) => {
+    if (!moved || moved.length === 0) return;
+    const byOld = new Map(moved.map((m) => [m.oldPath, m]));
+    setMediaItems((prev) =>
+      prev.map((item) => {
+        const m = byOld.get(item.relativePath);
+        if (!m) return item;
+        return toOrganizerItem({ ...item, relativePath: m.newPath, tags: m.tags ?? item.tags }, rootPath);
+      })
+    );
+  }, [rootPath]);
+
+  const applyDeleted = useCallback((paths: string[]) => {
+    if (paths.length === 0) return;
+    const gone = new Set(paths);
+    setMediaItems((prev) => prev.filter((item) => !gone.has(item.relativePath)));
+    setSelectedIds((prev) => {
+      if (![...prev].some((id) => gone.has(id))) return prev;
+      const next = new Set(prev);
+      gone.forEach((id) => next.delete(id));
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -332,8 +387,31 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     return computeCounts(folders);
   }, [folders, folderCountMap]);
 
+  // ─── Reveal a file requested via /organize?reveal=<relativePath> (e.g. from the canvas) ───
+  useEffect(() => {
+    if (!revealPath || isLoading) return;
+    const item = mediaItems.find((i) => i.relativePath === revealPath);
+    if (item) {
+      setMediaTypeFilter("all");
+      setActiveSmartBucket(item.folderCategory ? null : "all");
+      setActiveFolderPath(item.folderCategory || null);
+      setSearchQuery(item.filename);
+      setSelectedIds(new Set([item.id]));
+    }
+    setRevealParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("reveal");
+        return next;
+      },
+      { replace: true }
+    );
+  }, [revealPath, isLoading, mediaItems, setRevealParams]);
+
   // ─── Filtered Items Calculation ────────────────────────────────────────────
   const filteredItems = useMemo(() => {
+    const q = debouncedSearchQuery.trim() ? debouncedSearchQuery.toLowerCase() : "";
+    const normActiveFolder = activeFolderPath ? activeFolderPath.toLowerCase() : "";
     return visibleMediaItems.filter((item) => {
       // 1. Media type filter
       if (mediaTypeFilter !== "all") {
@@ -347,25 +425,18 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         if (item.folderCategory !== "") return false;
       } else if (activeSmartBucket === null && activeFolderPath) {
         const normItemFolder = item.folderCategory.toLowerCase();
-        const normActiveFolder = activeFolderPath.toLowerCase();
         if (normItemFolder !== normActiveFolder && !normItemFolder.startsWith(normActiveFolder + "/")) {
           return false;
         }
       }
 
-      // 3. Search query
-      if (debouncedSearchQuery.trim()) {
-        const q = debouncedSearchQuery.toLowerCase();
-        const matchesName = item.filename.toLowerCase().includes(q);
-        const matchesPath = item.relativePath.toLowerCase().includes(q);
-        const matchesTags = item.tags && item.tags.some((t) => t.toLowerCase().includes(q));
-        if (!matchesName && !matchesPath && !matchesTags) return false;
-      }
+      // 3. Search query (filename is part of relativePath, so searchText covers it)
+      if (q && !item.searchText.includes(q)) return false;
 
       return true;
     }).sort((a, b) => {
-      if (sortBy === "name-asc") return a.filename.localeCompare(b.filename);
-      if (sortBy === "name-desc") return b.filename.localeCompare(a.filename);
+      if (sortBy === "name-asc") return nameCollator.compare(a.filename, b.filename);
+      if (sortBy === "name-desc") return nameCollator.compare(b.filename, a.filename);
       if (sortBy === "size-desc") return b.sizeBytes - a.sizeBytes;
       if (sortBy === "size-asc") return a.sizeBytes - b.sizeBytes;
       return 0;
@@ -405,6 +476,11 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     overscan: 4,
   });
 
+  // Row height depends on column count; drop cached sizes when it changes.
+  useEffect(() => {
+    gridVirtualizer.measure();
+  }, [columnCount, gridVirtualizer]);
+
   // Table virtualizer: each virtual row = 1 item
   const TABLE_ROW_HEIGHT = 52;
   const tableVirtualizer = useVirtualizer({
@@ -430,28 +506,50 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     ).length;
   }, [visibleMediaItems]);
 
-  // Selected items array
+  const itemById = useMemo(() => new Map(visibleMediaItems.map((i) => [i.id, i])), [visibleMediaItems]);
+
+  // Selected items array (O(selected), not O(library), per selection change)
   const selectedItems = useMemo(() => {
-    return visibleMediaItems.filter((i) => selectedIds.has(i.id));
-  }, [visibleMediaItems, selectedIds]);
+    const out: OrganizerMediaItem[] = [];
+    selectedIds.forEach((id) => {
+      const item = itemById.get(id);
+      if (item) out.push(item);
+    });
+    return out;
+  }, [itemById, selectedIds]);
 
   const selectedPaths = useMemo(() => {
     return selectedItems.map((i) => i.relativePath);
   }, [selectedItems]);
 
-  // Keep selectedPaths accessible to drag handler without passing as prop to every card
+  // Keep selection accessible to drag handler without passing as prop to every card
   const selectedPathsRef = useRef<string[]>([]);
   selectedPathsRef.current = selectedPaths;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+
+  // Position of each item in the current view, read through refs so the card
+  // callbacks below keep a stable identity.
+  const filteredIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredItems.forEach((item, idx) => map.set(item.id, idx));
+    return map;
+  }, [filteredItems]);
+  const filteredItemsRef = useRef(filteredItems);
+  filteredItemsRef.current = filteredItems;
+  const filteredIndexByIdRef = useRef(filteredIndexById);
+  filteredIndexByIdRef.current = filteredIndexById;
 
   // ─── Selection Handlers ────────────────────────────────────────────────────
   const handleToggleSelect = useCallback((item: OrganizerMediaItem, e: React.MouseEvent) => {
-    const itemIndex = filteredItems.findIndex((i) => i.id === item.id);
+    const itemIndex = filteredIndexByIdRef.current.get(item.id) ?? -1;
+    const lastSelectedIdx = lastSelectedIdxRef.current;
 
     if (e.shiftKey && lastSelectedIdx !== null && itemIndex !== -1) {
       // Range selection
       const start = Math.min(lastSelectedIdx, itemIndex);
       const end = Math.max(lastSelectedIdx, itemIndex);
-      const rangeIds = filteredItems.slice(start, end + 1).map((i) => i.id);
+      const rangeIds = filteredItemsRef.current.slice(start, end + 1).map((i) => i.id);
 
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -466,9 +564,9 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         else next.add(item.id);
         return next;
       });
-      setLastSelectedIdx(itemIndex);
+      lastSelectedIdxRef.current = itemIndex;
     }
-  }, [filteredItems, lastSelectedIdx]);
+  }, []);
 
   const handleSelectAll = useCallback(() => {
     setSelectedIds(new Set(filteredItems.map((i) => i.id)));
@@ -476,7 +574,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
 
   const handleDeselectAll = useCallback(() => {
     setSelectedIds(new Set());
-    setLastSelectedIdx(null);
+    lastSelectedIdxRef.current = null;
   }, []);
 
   // Global Escape key listener to clear active selection or close menus
@@ -516,17 +614,17 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   ]);
 
   // ─── Folder Navigation Handlers ────────────────────────────────────────────
-  const handleSelectFolder = (path: string) => {
+  const handleSelectFolder = useCallback((path: string) => {
     setActiveFolderPath(path);
     setActiveSmartBucket(null);
     setSelectedIds(new Set());
-  };
+  }, []);
 
-  const handleSelectSmartBucket = (bucket: SmartBucketFilter) => {
+  const handleSelectSmartBucket = useCallback((bucket: SmartBucketFilter) => {
     setActiveSmartBucket(bucket);
     setActiveFolderPath(null);
     setSelectedIds(new Set());
-  };
+  }, []);
 
   // ─── Action Handlers ───────────────────────────────────────────────────────
   const handleMoveBatch = () => {
@@ -564,7 +662,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   // Stable callback for drag-start — reads selectedPaths from ref, no prop drilling
   const handleItemDragStart = useCallback((item: OrganizerMediaItem, e: React.DragEvent) => {
     const currentSelected = selectedPathsRef.current;
-    const isItemSelected = currentSelected.includes(item.relativePath);
+    const isItemSelected = selectedIdsRef.current.has(item.id);
     const pathsToMove = isItemSelected && currentSelected.length > 0 ? currentSelected : [item.relativePath];
     const payload = JSON.stringify({ mediaPaths: pathsToMove });
     e.dataTransfer.setData("application/json", payload);
@@ -594,9 +692,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
   }, [previewIndex, filteredItems]);
 
   const handlePreviewItem = useCallback((item: OrganizerMediaItem) => {
-    const idx = filteredItems.findIndex((i) => i.id === item.id);
-    setPreviewIndex(idx !== -1 ? idx : 0);
-  }, [filteredItems]);
+    setPreviewIndex(filteredIndexByIdRef.current.get(item.id) ?? 0);
+  }, []);
 
   const handlePrevPreviewItem = useCallback(() => {
     if (filteredItems.length === 0) return;
@@ -623,12 +720,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         title: "File Deleted",
         message: `Deleted "${item.title}".`,
       });
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      await loadData(true);
+      applyDeleted([item.mediaPath]);
     } catch (err) {
       showToast({
         type: "error",
@@ -636,7 +728,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         message: err instanceof Error ? err.message : "Failed to delete file.",
       });
     }
-  }, [rootPath, showToast, loadData]);
+  }, [rootPath, showToast, applyDeleted]);
 
   const handleCopyPath = useCallback((path: string) => {
     navigator.clipboard.writeText(path);
@@ -671,7 +763,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       setSelectedIds(new Set());
-      await loadData(true);
+      await reloadQuiet();
       window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
@@ -700,7 +792,8 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       setSelectedIds(new Set());
-      await loadData(true);
+      applyMoved(res.movedItems);
+      void refreshFolders();
       if (targetCategory) {
         setActiveFolderPath(targetCategory.replace(/^refvault_media\/?/i, ""));
         setActiveSmartBucket(null);
@@ -714,7 +807,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     }
   };
 
-  const handleDropMediaToFolder = async (targetFolderPath: string, paths: string[]) => {
+  const handleDropMediaToFolder = useCallback(async (targetFolderPath: string, paths: string[]) => {
     try {
       const res = await batchMoveMedia({
         rootPath,
@@ -729,7 +822,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       setSelectedIds(new Set());
-      await loadData(true);
+      applyMoved(res.movedItems);
       window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
@@ -738,7 +831,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         message: err instanceof Error ? err.message : "Failed to move dropped files.",
       });
     }
-  };
+  }, [rootPath, showToast, applyMoved]);
 
   const handleDeleteBatch = async () => {
     if (selectedPaths.length === 0) return;
@@ -759,7 +852,12 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       setSelectedIds(new Set());
-      await loadData(true);
+      if (res.deletedCount === selectedPaths.length) {
+        applyDeleted(selectedPaths);
+      } else {
+        // Some files were kept (e.g. locked): re-read the cache to see which.
+        await reloadQuiet();
+      }
     } catch (err) {
       showToast({
         type: "error",
@@ -778,12 +876,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         title: "File Deleted",
         message: `Deleted "${item.filename}".`,
       });
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      await loadData(true);
+      applyDeleted([item.relativePath]);
     } catch (err) {
       showToast({
         type: "error",
@@ -791,14 +884,14 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         message: err instanceof Error ? err.message : "Failed to delete file.",
       });
     }
-  }, [rootPath, showToast, loadData]);
+  }, [rootPath, showToast, applyDeleted]);
 
   // ─── Folder CRUD Handlers ──────────────────────────────────────────────────
-  const handleOpenCreateFolder = (parentPath = "") => {
+  const handleOpenCreateFolder = useCallback((parentPath = "") => {
     setCreateFolderParent({ path: parentPath });
     setNewFolderNameInput("");
     setShowCreateFolderModal(true);
-  };
+  }, []);
 
   const handleConfirmCreateFolder = async () => {
     if (!newFolderNameInput.trim() || !createFolderParent) return;
@@ -816,7 +909,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       setShowCreateFolderModal(false);
-      await loadData(true);
+      await refreshFolders();
       setActiveFolderPath(res.folderPath);
       setActiveSmartBucket(null);
     } catch (err) {
@@ -828,11 +921,11 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     }
   };
 
-  const handleOpenRenameFolder = (folderPath: string, currentName: string) => {
+  const handleOpenRenameFolder = useCallback((folderPath: string, currentName: string) => {
     setFolderToRename({ path: folderPath, currentName });
     setRenameInput(currentName);
     setShowRenameModal(true);
-  };
+  }, []);
 
   const handleConfirmRenameFolder = async () => {
     if (!folderToRename || !renameInput.trim()) return;
@@ -853,7 +946,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       if (activeFolderPath === folderToRename.path) {
         setActiveFolderPath(res.newFolderPath);
       }
-      await loadData(true);
+      await reloadQuiet();
       window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
@@ -864,10 +957,10 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     }
   };
 
-  const handleOpenDeleteFolder = (folder: MediaFolderNode) => {
+  const handleOpenDeleteFolder = useCallback((folder: MediaFolderNode) => {
     setFolderToDelete(folder);
     setShowDeleteFolderDialog(true);
-  };
+  }, []);
 
   const handleConfirmDeleteFolder = async (folderPath: string, mode: "delete_all" | "move_to_parent") => {
     try {
@@ -890,7 +983,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         setActiveFolderPath(null);
         setActiveSmartBucket("all");
       }
-      await loadData(true);
+      await reloadQuiet();
       window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
@@ -901,7 +994,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
     }
   };
 
-  const handleMoveFolderToFolder = async (sourceFolderPath: string, targetFolderPath: string) => {
+  const handleMoveFolderToFolder = useCallback(async (sourceFolderPath: string, targetFolderPath: string) => {
     try {
       const res = await moveMediaFolder({
         rootPath,
@@ -919,16 +1012,16 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
       });
 
       // Update activeFolderPath if the moved folder (or ancestor) was active
-      if (activeFolderPath) {
-        if (activeFolderPath.toLowerCase() === sourceFolderPath.toLowerCase()) {
-          setActiveFolderPath(res.newFolderPath);
-        } else if (activeFolderPath.toLowerCase().startsWith(sourceFolderPath.toLowerCase() + "/")) {
-          const suffix = activeFolderPath.substring(sourceFolderPath.length);
-          setActiveFolderPath(res.newFolderPath + suffix);
+      setActiveFolderPath((current) => {
+        if (!current) return current;
+        if (current.toLowerCase() === sourceFolderPath.toLowerCase()) return res.newFolderPath;
+        if (current.toLowerCase().startsWith(sourceFolderPath.toLowerCase() + "/")) {
+          return res.newFolderPath + current.substring(sourceFolderPath.length);
         }
-      }
+        return current;
+      });
 
-      await loadData(true);
+      await reloadQuiet();
       window.dispatchEvent(new CustomEvent("rv-media-moved"));
     } catch (err) {
       showToast({
@@ -937,7 +1030,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         message: err instanceof Error ? err.message : "Failed to move folder.",
       });
     }
-  };
+  }, [rootPath, showToast, reloadQuiet]);
 
   const handleCleanOrphans = async () => {
     try {
@@ -1196,7 +1289,7 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
             totalFileCount={mediaItems.length}
             onSelectFolder={handleSelectFolder}
             onSelectSmartBucket={handleSelectSmartBucket}
-            onCreateSubfolder={(parentPath) => handleOpenCreateFolder(parentPath)}
+            onCreateSubfolder={handleOpenCreateFolder}
             onRenameFolder={handleOpenRenameFolder}
             onDeleteFolder={handleOpenDeleteFolder}
             onDropMediaToFolder={handleDropMediaToFolder}
@@ -1478,7 +1571,6 @@ export function MediaOrganizer({ rootPath, libraryConfig }: MediaOrganizerProps)
         onMoveToProjectClick={handleMoveToProjectBatch}
         onDeleteClick={handleDeleteBatch}
         onSendToBlenderClick={() => {
-          const selectedItems = mediaItems.filter((i) => selectedIds.has(i.id));
           if (selectedItems.length === 0) return;
           sendMultipleToBlender(
             selectedItems.map((i) => ({

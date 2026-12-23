@@ -9,6 +9,8 @@ export interface OrganizerMediaItem extends ScannedMediaItem {
   filename: string;
   title: string;
   folderCategory: string; // e.g. "images/concepts" or "images"
+  /** Lowercased path + tags, precomputed so search does not lowercase per keystroke. */
+  searchText: string;
   mediaUrl: string;
   thumbnailUrl: string;
 }

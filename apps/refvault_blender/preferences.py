@@ -43,7 +43,7 @@ class SpoolPreferences(AddonPreferences):
 
     auto_sync_fps: BoolProperty(
         name="Auto-Sync Video FPS",
-        description="Automatically adjust scene framerate when importing reference videos",
+        description="Set the scene framerate to match videos sent from the Video Analyzer",
         default=True,
     ) # type: ignore
 

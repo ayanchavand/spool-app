@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Spool Integration",
     "author": "Spool Team",
-    "version": (1, 4, 0),
+    "version": (1, 5, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar (N) > Spool Tab",
     "description": "Receive references sent from Spool and import into Blender",
@@ -32,6 +32,7 @@ class SpoolItem(PropertyGroup):
     thumbnail_path: StringProperty(name="Thumbnail Path", default="") # type: ignore
     icon_id: IntProperty(name="Icon ID", default=0) # type: ignore
     timestamp: IntProperty(name="Timestamp", default=0) # type: ignore
+    analysis: StringProperty(name="Analysis", default="") # type: ignore
 
 
 # Backwards compatibility alias

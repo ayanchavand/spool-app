@@ -1,5 +1,6 @@
 import bpy
 import os
+from .image_utils import setup_video_image_user
 
 
 def attach_as_camera_background(filepath: str, opacity: float = 0.6) -> bpy.types.Object:
@@ -34,12 +35,11 @@ def attach_as_camera_background(filepath: str, opacity: float = 0.6) -> bpy.type
     bg.alpha = opacity
     bg.display_depth = 'BACK'
     
-    # If video file, enable frame auto refresh
+    # If video file, enable frame auto refresh & cyclic looping
     ext = os.path.splitext(filepath)[1].lower()
     if ext in (".mp4", ".mkv", ".mov", ".avi", ".webm"):
-        bg.image_user.use_auto_refresh = True
-        bg.image_user.frame_duration = 100000
-        bg.image_user.frame_start = 1
+        if hasattr(bg, "image_user") and bg.image_user:
+            setup_video_image_user(bg.image_user, img)
         
     return camera_obj
 

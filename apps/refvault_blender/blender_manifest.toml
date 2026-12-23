@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "spool"
-version = "1.4.0"
+version = "1.5.0"
 name = "Spool Integration"
-tagline = "Receive references sent from Spool and import into Blender in real time"
+tagline = "Import references sent from Spool in real time"
 maintainer = "Spool Team <contact@spool.app>"
 type = "add-on"
 

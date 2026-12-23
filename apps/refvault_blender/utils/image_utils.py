@@ -10,6 +10,24 @@ def get_image_aspect_ratio(image: bpy.types.Image) -> float:
     return 1.0
 
 
+def setup_video_image_user(image_user, img):
+    """Configures ImageUser for video/loop playback with auto-refresh and cyclic looping."""
+    if not image_user:
+        return
+    try:
+        image_user.use_auto_refresh = True
+        if hasattr(image_user, "use_cyclic"):
+            image_user.use_cyclic = True
+        frame_dur = getattr(img, "frame_duration", 0)
+        if frame_dur and frame_dur > 0:
+            image_user.frame_duration = frame_dur
+        else:
+            image_user.frame_duration = 100000
+        image_user.frame_start = 1
+    except Exception:
+        pass
+
+
 def import_as_empty_image(filepath: str, name: str = "Spool_RefImage", scale: float = 2.0) -> bpy.types.Object:
     """
     Imports image as a direct Blender Reference Image (Empty Image object).
@@ -28,9 +46,7 @@ def import_as_empty_image(filepath: str, name: str = "Spool_RefImage", scale: fl
     ext = os.path.splitext(filepath)[1].lower()
     is_video = ext in (".mp4", ".mkv", ".mov", ".avi", ".webm")
     if is_video and hasattr(empty_obj, "image_user") and empty_obj.image_user:
-        empty_obj.image_user.use_auto_refresh = True
-        empty_obj.image_user.frame_duration = 100000
-        empty_obj.image_user.frame_start = 1
+        setup_video_image_user(empty_obj.image_user, img)
 
     empty_obj.scale = (1.0, 1.0, 1.0)
     
@@ -155,10 +171,8 @@ def import_as_plane(filepath: str, name: str = "Spool_Plane", scale: float = 2.0
     tex_node.location = (-200, 0)
     tex_node.image = img
     
-    if is_video:
-        tex_node.image_user.use_auto_refresh = True
-        tex_node.image_user.frame_duration = 100000
-        tex_node.image_user.frame_start = 1
+    if is_video and hasattr(tex_node, "image_user") and tex_node.image_user:
+        setup_video_image_user(tex_node.image_user, img)
         
     links.new(tex_node.outputs["Color"], bsdf_node.inputs["Base Color"])
     links.new(bsdf_node.outputs["BSDF"], output_node.inputs["Surface"])
@@ -181,11 +195,16 @@ def open_in_image_editor(filepath: str, name: str = "Spool_Image") -> bool:
     if not context or not hasattr(context, "screen") or not context.screen:
         return True
 
+    ext = os.path.splitext(filepath)[1].lower()
+    is_video = ext in (".mp4", ".mkv", ".mov", ".avi", ".webm")
+
     # 1. Look for existing IMAGE_EDITOR area in current screen/workspace
     for area in context.screen.areas:
         if area.type == 'IMAGE_EDITOR':
             if area.spaces.active:
                 area.spaces.active.image = img
+                if is_video and hasattr(area.spaces.active, "image_user") and area.spaces.active.image_user:
+                    setup_video_image_user(area.spaces.active.image_user, img)
                 area.tag_redraw()
                 return True
 
@@ -220,6 +239,8 @@ def open_in_image_editor(filepath: str, name: str = "Spool_Image") -> bool:
                     area.type = 'IMAGE_EDITOR'
                     if area.spaces.active:
                         area.spaces.active.image = img
+                        if is_video and hasattr(area.spaces.active, "image_user") and area.spaces.active.image_user:
+                            setup_video_image_user(area.spaces.active.image_user, img)
                     area.tag_redraw()
                     return True
         except Exception as e:

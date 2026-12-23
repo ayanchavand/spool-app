@@ -14,6 +14,7 @@ A native Blender 4.2+ / 5.x extension and add-on for **Spool**. Access your self
   - **3D Textured Plane**: Spawns a 3D mesh plane matching media aspect ratio with material texture / video shader.
   - **Camera Background**: Attaches video/image directly as background reference to active camera.
   - **Image Editor**: Opens reference directly in Blender's Image Editor space (auto-splits workspace if needed).
+- **Video Analyzer Handoff**: Analyzed videos arrive at the framerate you planned in, with every pose marker as a timeline marker on the same frame. The scene framerate follows (turn off with **Auto-Sync Video FPS** in the add-on preferences). Sending another analyzed video replaces the markers from the previous one; your own markers stay.
 - **Bi-Directional Viewport Capture**: One-click viewport snapshot operator to save current 3D Viewport state back to Spool with custom title, tags, and notes.
 - **Pie Menu (`Shift + Alt + R`)**: Quick access menu in 3D Viewport for search refresh, connection testing, and viewport capture.
 

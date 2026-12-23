@@ -1,4 +1,5 @@
 import bpy
+import json
 import threading
 import time
 import os
@@ -9,6 +10,17 @@ from ..api_client import SpoolAPIClient
 from ..preferences import get_preferences
 from ..utils.image_utils import import_as_plane, import_as_empty_image, open_in_image_editor
 from ..utils.camera_utils import attach_as_camera_background
+from ..utils.timeline_utils import apply_analysis
+
+ANALYSIS_FIELDS = ("analyzed", "fps", "frameCount", "markers")
+
+
+def queued_analysis(item) -> dict:
+    """Reads the analysis stored on a queued item."""
+    try:
+        return json.loads(getattr(item, "analysis", "") or "{}")
+    except ValueError:
+        return {}
 
 
 class BridgeManager:
@@ -110,12 +122,13 @@ class BridgeManager:
             title = item.get("title", os.path.basename(rel_path) if rel_path else "Reference")
             m_type = item.get("mediaType", "image")
             req_mode = item.get("importMode")
+            analysis = {k: item[k] for k in ANALYSIS_FIELDS if k in item}
 
             if not rel_path:
                 continue
 
             if auto_import:
-                self._import_item_now(context, client, rel_path, title, req_mode, prefs, root_path=root_path)
+                self._import_item_now(context, client, rel_path, title, req_mode, prefs, root_path=root_path, analysis=analysis)
                 imported_count += 1
             else:
                 queue = getattr(scene, "spool_incoming_queue", None) or getattr(scene, "refvault_incoming_queue", None)
@@ -126,7 +139,9 @@ class BridgeManager:
                     q_item.root_path = root_path
                     q_item.title = title
                     q_item.media_type = m_type
-                    q_item.timestamp = item.get("timestamp", int(time.time() * 1000))
+                    # Seconds: milliseconds don't fit Blender's 32-bit integers
+                    q_item.timestamp = int(item.get("timestamp", time.time() * 1000) // 1000)
+                    q_item.analysis = json.dumps(analysis)
                     print(f"[Spool Bridge] 📋 Queued incoming reference: '{title}' (root='{root_path}')")
 
         # Refresh viewport areas to show new items immediately
@@ -137,7 +152,7 @@ class BridgeManager:
 
         return None
 
-    def _import_item_now(self, context, client, relative_path: str, title: str, import_mode: str = None, prefs = None, root_path: str = ""):
+    def _import_item_now(self, context, client, relative_path: str, title: str, import_mode: str = None, prefs = None, root_path: str = "", analysis: dict = None):
         if not prefs:
             prefs = get_preferences(context)
         scene = context.scene if (context and hasattr(context, "scene") and context.scene) else (bpy.data.scenes[0] if bpy.data.scenes else None)
@@ -182,6 +197,7 @@ class BridgeManager:
                 print(f"[Spool Bridge] ✨ Opened reference in Image Editor section!")
             else:
                 import_as_empty_image(local_path, name=title, scale=scale)
+            apply_analysis(scene, analysis, sync_fps=getattr(prefs, "auto_sync_fps", True))
         except Exception as e:
             print(f"[Spool Bridge] ❌ Error importing '{title}': {e}")
 
@@ -290,7 +306,7 @@ class SPOOL_OT_import_queued_item(Operator):
 
         mgr = BridgeManager.get_instance()
         root_path = getattr(item, "root_path", "")
-        mgr._import_item_now(context, client, item.relative_path, item.title, target_mode, prefs, root_path=root_path)
+        mgr._import_item_now(context, client, item.relative_path, item.title, target_mode, prefs, root_path=root_path, analysis=queued_analysis(item))
 
         # Remove from queue
         queue.remove(self.queue_index)
@@ -320,7 +336,7 @@ class SPOOL_OT_import_all_queue(Operator):
         target_mode = getattr(scene, "spool_active_import_mode", getattr(scene, "refvault_active_import_mode", "EMPTY"))
         for item in list(queue):
             root_path = getattr(item, "root_path", "")
-            mgr._import_item_now(context, client, item.relative_path, item.title, target_mode, prefs, root_path=root_path)
+            mgr._import_item_now(context, client, item.relative_path, item.title, target_mode, prefs, root_path=root_path, analysis=queued_analysis(item))
 
         queue.clear()
         self.report({'INFO'}, f"Imported {count} items from queue!")

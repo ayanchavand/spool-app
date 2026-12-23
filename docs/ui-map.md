@@ -860,7 +860,7 @@ Configuration center for studio modules, custom metadata taxonomy, display setti
 
 #### UI Elements & Data Specifications
 1. **Tab 1: Creative Tools Modules (`FeaturesSettingsTab.tsx`)**:
-   - Modular feature toggles: AI Privacy Shield, Gesture Drawing Studio, Blender 3D Bridge, Pinterest Importer. Disabling cleanly hides buttons across the entire app.
+   - Modular feature toggles: Gesture Drawing Studio, Blender 3D Bridge, Pinterest Importer. Disabling cleanly hides buttons across the entire app.
 2. **Tab 2: Project & Storage (`ProjectSettingsTab.tsx`)**:
    - Workspace display name editor, physical folder location display, Cover Thumbnail batch regenerator, Orphan metadata sidecar cleaner.
 3. **Tab 3: Custom Tags & Schema Builder (`CategoriesSettingsTab.tsx`)**:

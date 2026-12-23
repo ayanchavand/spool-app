@@ -121,15 +121,17 @@ Setup is in the [add-on guide](apps/blender-addon/README.md).
 
 ## Get started
 
-There are no ready-made downloads yet, so pick one of these.
+### Download
+
+Get the Windows installer and the Blender add-on from the [latest release](https://github.com/ayanchavand/spool-app/releases/latest). On other systems, use Docker or build the desktop app yourself.
 
 ### Docker
 
 The simplest way to run it in your browser:
 
 ```bash
-git clone https://github.com/ayanchavand/ref-vault.git
-cd ref-vault
+git clone https://github.com/ayanchavand/spool-app.git
+cd spool-app
 LIBRARY_PATH="/path/to/your/Reference Library" docker compose up -d
 ```
 

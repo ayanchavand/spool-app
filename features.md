@@ -15,14 +15,12 @@ A comprehensive reference catalog of all frontend features, workspaces, user int
 7. [Media Organizer & Hierarchical File Tree](#7-media-organizer--hierarchical-file-tree)
 8. [Tag Browser & 3-State Boolean Discovery Engine](#8-tag-browser--3-state-boolean-discovery-engine)
 9. [Media & Video Ingestion Engine](#9-media--video-ingestion-engine)
-10. [AI Privacy Shield & Content Sanitization Studio](#10-ai-privacy-shield--content-sanitization-studio)
-11. [Multi-Aspect AI Media Sorter](#11-multi-aspect-ai-media-sorter)
-12. [Pinterest Board Importer](#12-pinterest-board-importer)
-13. [Blender 3D Native DCC Integration Bridge](#13-blender-3d-native-dcc-integration-bridge)
-14. [Storage Analytics & Vault Telemetry](#14-storage-analytics--vault-telemetry)
-15. [Custom Categories & Schema Management](#15-custom-categories--schema-management)
-16. [Studio Themes, Display Settings & Focus Modes](#16-studio-themes-display-settings--focus-modes)
-17. [Master Keyboard Shortcuts Reference](#17-master-keyboard-shortcuts-reference)
+10. [Pinterest Board Importer](#10-pinterest-board-importer)
+11. [Blender 3D Native DCC Integration Bridge](#11-blender-3d-native-dcc-integration-bridge)
+12. [Storage Analytics & Vault Telemetry](#12-storage-analytics--vault-telemetry)
+13. [Custom Categories & Schema Management](#13-custom-categories--schema-management)
+14. [Studio Themes, Display Settings & Focus Modes](#14-studio-themes-display-settings--focus-modes)
+15. [Master Keyboard Shortcuts Reference](#15-master-keyboard-shortcuts-reference)
 
 ---
 
@@ -47,7 +45,7 @@ A comprehensive reference catalog of all frontend features, workspaces, user int
 - **Keyboard Shortcuts**: Number shortcuts (`⌘1` through `⌘8`, `⌘,`) for one-press view switching.
 
 ### Modular Feature Toggles
-- **Custom Studio Modules**: Enable or disable major features (AI Privacy Shield, Gesture Drawing, Blender 3D Bridge, Pinterest Importer) based on workflow needs. Disabling a feature cleanly hides its associated UI elements, action buttons, and badges throughout the entire app.
+- **Custom Studio Modules**: Enable or disable major features (Gesture Drawing, Blender 3D Bridge, Pinterest Importer) based on workflow needs. Disabling a feature cleanly hides its associated UI elements, action buttons, and badges throughout the entire app.
 
 ---
 
@@ -150,7 +148,6 @@ The **Media Wall (`ClipFeed.tsx`)** is a Pinterest-style masonry feed designed f
   - Star Favorite toggle (`S` key).
   - Open 10-Style Color Palette Viewer (`P` key).
   - Send to Blender 3D Viewport (`Shift + B`).
-  - Open AI Censor Studio.
   - Tag Editor modal.
   - Copy relative path.
 - **Instant Deletion with Undo (`Ctrl + Z` / `Cmd + Z`)**:
@@ -209,7 +206,6 @@ Opening any image, GIF, or video opens the full-screen **Media Lightbox (`MediaL
 - **Add to Moodboard Canvas (`B` key)**: Drops the active media item directly onto the active PureRef canvas board.
 - **Start Gesture Practice**: Launch a timed figure sketching session seeded with the item's tags.
 - **Send to Blender (`Shift + B`)**: Transmits reference directly to the Blender 3D viewport.
-- **Censor Studio Toggle**: Open AI Censorship studio or toggle between Original and Censored companion copies.
 
 ---
 
@@ -353,7 +349,6 @@ The **Media Organizer (`MediaOrganizer.tsx`)** provides a dual-pane file managem
 - **Unorganized / Root Files**: Isolate loose media files placed at the library root that lack folder categorization.
 - **Starred / Favorites**: Quick access to favorited reference assets.
 - **Format Filter**: Quick filter by Images, Videos, or GIFs.
-- **Strict Privacy Mode**: Toggle showing only AI-censored protected assets.
 
 ### Folder Metadata & Banner (`FolderInfoBanner.tsx`, `FolderMetaModal.tsx`)
 - **Folder Cover Images**: Assign any image as the visual cover for its folder.
@@ -410,58 +405,7 @@ Reference Vault provides multiple frictionless paths to ingest visual assets wit
 
 ---
 
-## 10. AI Privacy Shield & Content Sanitization Studio
-
-An embedded local computer vision censorship engine powered by fine-tuned YOLO11 models (`erax-censor-cli`) running on local GPUs (CUDA/NVENC) or CPU.
-
-### 11 Procedural Censorship Shaders (`CensorStyleCustomizer.tsx`)
-1. **Gaussian Blur**: Natural feathered blur with adjustable radius (10px–95px) and edge feathering.
-2. **Frosted Glass**: Textured icy glass refraction with noise distortion.
-3. **Pixel Mosaic (JAV Style)**: Classic pixelated mosaic grid with variable block scale (4px–64px).
-4. **Solid Blackout**: Clean opaque blackout rectangles or ellipses with customizable color.
-5. **Anime Stamp**: Stylized Japanese manga stamp badge with custom text (e.g., `[CENSORED]`), custom badge background/text colors, and rotation angle.
-6. **Vignette Halo**: Deep radial dark shadow halo gradient.
-7. **Heart Sticker**: Emoji heart sticker badge with outline toggle.
-8. **Sparkle Star**: Golden anime sparkle star with adjustable point count (4–16 points) and aura glow.
-9. **Cyber Glitch**: Cyberpunk RGB color channel shift and horizontal scanline slicing.
-10. **Manga Halftone**: Comic book dot matrix screentone screening.
-11. **Cyber Neon**: Glowing cyan and magenta sci-fi energy shield.
-
-### Image Censor Studio (`CensorModal.tsx`)
-- **Interactive Before / After Split Slider**: Swipe slider to inspect coverage and aesthetic quality before committing changes.
-- **Anatomical Target Filtering**: Choose specific detection classes (`All Anatomy`, `Nipples / Breasts Only`, `Genitalia Only`, `Buttocks`, `Sexual Acts / Insertions`).
-- **Adaptive Chroma Boundary Fitting**: Uses LAB and YCrCb color space contour analysis to fit smooth anatomical ellipses rather than harsh square boxes.
-- **Margin & Feather Sliders**: Fine-tune boundary scale, expansion margins, and edge softness.
-- **Censor Presets Manager (`censorPresets.ts`)**: Save custom shader and target combinations as reusable presets.
-- **Non-Destructive Companion Workflow**: Generates `_censored.png` companion copies sitting right next to the original files, leaving unedited high-res originals 100% untouched.
-
-### Video Censor Studio (`CensorVideoModal.tsx`)
-- **Fast Sub-Sample Preview Grid (`VideoSamplePreviewGrid.tsx`)**: Samples 3 to 18 representative frames across the entire video in under 300 milliseconds.
-- **Frame-by-Frame Before/After Inspection**: Verify shader coverage across sampled frames before processing long video files.
-- **Real-Time Video Processing Telemetry**: Live progress tracking displaying active frame number, total frames, detections count, FPS speed, elapsed time, and remaining ETA.
-- **Companion Video Output**: Exports stream-safe `_censored.mp4` video files directly alongside the master video.
-
----
-
-## 11. Multi-Aspect AI Media Sorter
-
-The **AI Media Sorter (`MediaSorterSection.tsx`)** automatically scans unstructured image reference folders and organizes matching images into categorized subfolders based on fine-grained computer vision detection rules.
-
-### Sorter Rules & Presets
-- `breast_only`: Segregates images containing upper anatomy, strictly excluding lower genitalia or sexual acts.
-- `breast_and_vagina`: Segregates images containing both upper and lower female anatomy.
-- `breast_and_penis`: Segregates images containing upper female anatomy and male anatomy.
-- `genitals_only`: Segregates images containing lower anatomy while excluding breasts.
-- `sexual_acts`: Segregates multi-person contact and interaction poses.
-- `custom`: Custom rule builder allowing users to choose required detection classes, excluded detection classes, and match modes (`exact`, `contains_all`, `contains_any`).
-
-### Scope & Execution
-- Configure scan scope to **Root Folder Only**, **All Subfolders Recursively**, or a **Specific Subfolder**.
-- Moves matching files atomically and updates SQLite cache databases in seconds.
-
----
-
-## 12. Pinterest Board Importer
+## 10. Pinterest Board Importer
 
 The **Pinterest Importer (`PinterestImportModal.tsx`, `PinterestImportTab.tsx`)** downloads public boards and sections directly into organized vault folders.
 
@@ -475,7 +419,7 @@ The **Pinterest Importer (`PinterestImportModal.tsx`, `PinterestImportTab.tsx`)*
 
 ---
 
-## 13. Blender 3D Native DCC Integration Bridge
+## 11. Blender 3D Native DCC Integration Bridge
 
 Reference Vault connects directly with Blender 4.2+ via its native add-on (`apps/refvault_blender` & `useSendToBlender.ts`).
 
@@ -490,7 +434,7 @@ Reference Vault connects directly with Blender 4.2+ via its native add-on (`apps
 
 ---
 
-## 14. Storage Analytics & Vault Telemetry
+## 12. Storage Analytics & Vault Telemetry
 
 The **Stats Suite (`Stats.tsx`)** provides visual telemetry into disk consumption, format distribution, and library growth.
 
@@ -506,7 +450,7 @@ The **Stats Suite (`Stats.tsx`)** provides visual telemetry into disk consumptio
 
 ---
 
-## 15. Custom Categories & Schema Management
+## 13. Custom Categories & Schema Management
 
 The **Custom Categories Manager (`CategoriesSettingsTab.tsx`)** allows users to build personalized metadata schemas tailored to their creative discipline.
 
@@ -523,7 +467,7 @@ The **Custom Categories Manager (`CategoriesSettingsTab.tsx`)** allows users to 
 
 ---
 
-## 16. Studio Themes, Display Settings & Focus Modes
+## 14. Studio Themes, Display Settings & Focus Modes
 
 ### Studio Color Themes (`themeContext.tsx`, `ThemeSelector.tsx`)
 RefVault includes 5 bespoke dark studio themes:
@@ -540,7 +484,7 @@ RefVault includes 5 bespoke dark studio themes:
 
 ---
 
-## 17. Master Keyboard Shortcuts Reference
+## 15. Master Keyboard Shortcuts Reference
 
 ### Global Navigation
 | Shortcut | Action |

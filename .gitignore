@@ -24,6 +24,9 @@ scratch_benchmark_lib/
 *.db-shm
 *.db-wal
 
+# Personal helper script
+/scripts/reload.sh
+
 # Tooling and editor state.
 .vite/
 .eslintcache

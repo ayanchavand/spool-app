@@ -24,7 +24,6 @@
     "desktop:build:no-package": "python3 scripts/build_desktop_linux.py --no-package",
     "desktop:build:no-bundle": "python3 scripts/build_desktop_linux.py --no-bundle",
     "server:build": "cd apps/server && go build -o bin/server ./cmd/server",
-    "reload": "bash scripts/reload.sh",
     "addon:zip": "python3 scripts/build_blender_addon.py"
   },
   "engines": {

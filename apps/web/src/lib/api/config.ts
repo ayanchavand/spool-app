@@ -1,8 +1,6 @@
 import type {
   ApiErrorResponse,
   ValidateLibraryRootResponse,
-  InitLibraryRequest,
-  InitLibraryResponse,
   GetLibraryConfigRequest,
   GetLibraryConfigResponse,
   PutLibraryConfigRequest,
@@ -32,27 +30,6 @@ export async function validateLibraryRoot(
   }
 
   return payload as ValidateLibraryRootResponse;
-}
-
-/**
- * Initializes a new reference vault directory structure with root subfolders.
- */
-export async function initLibrary(
-  request: InitLibraryRequest,
-): Promise<InitLibraryResponse> {
-  const response = await fetch("/api/library/init", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(request),
-  });
-  const payload: unknown = await response.json();
-
-  if (!response.ok) {
-    const error = payload as ApiErrorResponse;
-    throw new ApiError(error.message || "The library workspace could not be created.");
-  }
-
-  return payload as InitLibraryResponse;
 }
 
 /**

@@ -139,7 +139,7 @@ export function uploadMediaFile(
   file: File,
   folderOrProgress?: string | ((percent: number) => void),
   maybeProgress?: (percent: number) => void,
-): Promise<{ success: boolean }> {
+): Promise<{ success: boolean; relativePath?: string }> {
   let folder: string | undefined;
   let onProgress: ((percent: number) => void) | undefined;
 

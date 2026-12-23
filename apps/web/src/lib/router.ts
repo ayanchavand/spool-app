@@ -7,7 +7,7 @@ import { useCallback, useMemo } from "react";
 export type Route =
   | { view: "SELECT_LIBRARY" }
   | { view: "BROWSE_LIBRARY" }
-  | { view: "ORGANIZE_MEDIA" }
+  | { view: "ORGANIZE_MEDIA"; /** Library-relative media path to reveal (select + filter to its folder). */ reveal?: string }
   | { view: "BROWSE_TAGS" }
   | { view: "CLIP_FEED" }
   | { view: "CANVAS"; boardId?: string }
@@ -24,7 +24,7 @@ export type Route =
 export function routeToPath(route: Route): string {
   switch (route.view) {
     case "ORGANIZE_MEDIA":
-      return "/organize";
+      return route.reveal ? `/organize?reveal=${encodeURIComponent(route.reveal)}` : "/organize";
     case "BROWSE_TAGS":
       return "/tags";
     case "CLIP_FEED":

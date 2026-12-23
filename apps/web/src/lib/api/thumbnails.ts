@@ -2,6 +2,10 @@ import type {
   ApiErrorResponse,
   CaptureFrameRequest,
   CaptureFrameResponse,
+  CreateGifRequest,
+  CreateGifResponse,
+  GifToMP4Request,
+  GifToMP4Response,
 } from "@reference-vault/shared";
 import { apiUrl, ApiError } from "./client";
 
@@ -29,6 +33,55 @@ export async function captureFrame(
   }
 
   return payload as CaptureFrameResponse;
+}
+
+/**
+ * Exports a short animated GIF from a video into the library's media folder (gifs/).
+ */
+export async function createGif(request: CreateGifRequest): Promise<CreateGifResponse> {
+  const response = await fetch(apiUrl("/api/videos/create-gif"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError("Failed to parse GIF export response.");
+  }
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "The GIF could not be created.");
+  }
+
+  return payload as CreateGifResponse;
+}
+
+/**
+ * Converts a library GIF to a constant-frame-rate MP4 (cached under .vault/gif-mp4/)
+ * so it can be analyzed frame by frame or sent to Blender at its real speed.
+ */
+export async function convertGifToMp4(request: GifToMP4Request): Promise<GifToMP4Response> {
+  const response = await fetch(apiUrl("/api/media/gif-mp4"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError("Failed to parse GIF conversion response.");
+  }
+
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "The GIF could not be converted.");
+  }
+
+  return payload as GifToMP4Response;
 }
 
 /**

@@ -3,8 +3,9 @@ import type {
   BlenderSendRequest,
   BlenderSendResponse,
   BlenderStatusResponse,
+  TrimLoopSendRequest,
 } from "@reference-vault/shared";
-import { ApiError } from "./client";
+import { ApiError, apiUrl } from "./client";
 
 /**
  * Dispatches an image, cropped bounding box, or video timestamp reference directly into Blender 3D.
@@ -21,6 +22,26 @@ export async function sendToBlender(
   if (!response.ok) {
     const error = payload as ApiErrorResponse;
     throw new ApiError(error.message || "Failed to send reference to Blender.");
+  }
+  return payload as BlenderSendResponse;
+}
+
+/**
+ * Sends an analyzed video, or a loop of it, at the analysis framerate with its pose markers
+ * and optionally its sketches.
+ */
+export async function sendAnalyzedToBlender(
+  request: TrimLoopSendRequest
+): Promise<BlenderSendResponse> {
+  const response = await fetch(apiUrl("/api/blender/trim-loop-send"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const error = payload as ApiErrorResponse;
+    throw new ApiError(error.message || "Failed to send the analyzed video to Blender.");
   }
   return payload as BlenderSendResponse;
 }

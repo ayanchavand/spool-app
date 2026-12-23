@@ -9,6 +9,10 @@
   Collect, find, study, and draw from your reference in one place, on your own computer.
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/canvas.webp" alt="A canvas board with grouped paintings, sculpture, and costumes, plus two video clips, a note, a checklist, and a color palette">
+</p>
+
 Reference Vault (the desktop app is called **SPOOL**) is a home for everything you look at while you make things: videos, clips, images, GIFs, and moodboards. It's for animators, illustrators, 3D and concept artists, filmmakers, and anyone else who hoards visual inspiration.
 
 I built this because my reference was everywhere. Some videos in a "misc" folder, some images on the Desktop, a few GIFs buried in Downloads, half a Pinterest board I forgot existed. Every project started with digging through the same mess.
@@ -34,6 +38,14 @@ No account, no subscription, no cloud. Your library is a folder you control.
 - **Media Wall:** scroll your whole collection as a masonry wall or one item at a time. Shuffle it when you need a spark, and undo a delete if you slip.
 - **Media Organizer:** sort files into folders, move them in batches or between projects, and note where a folder's reference came from.
 
+<p align="center">
+  <img src="docs/screenshots/media-wall.webp" alt="The Media Wall showing paintings, sculpture, drawings, and dance clips in a masonry layout">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/tag-browser.webp" alt="The Tag Browser in the light theme, filtered to clips tagged twirl">
+</p>
+
 ### Think on an infinite canvas
 
 A PureRef-style board, connected to your library.
@@ -48,6 +60,10 @@ A PureRef-style board, connected to your library.
 ### Break down motion
 
 Built for animators who want to know *why* a movement works.
+
+<p align="center">
+  <img src="docs/screenshots/analyzer.webp" alt="The video analyzer on a dance frame marked as a key pose, with gesture lines drawn over it and a timeline of pose marks and loops">
+</p>
 
 - **Step frame by frame** and shuttle with <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>.
 - **Mark the poses:** key, breakdown, anticipation, and contact.
@@ -69,11 +85,19 @@ Built for animators who want to know *why* a movement works.
 - Sketch right on top of it to find the gesture and structure. These sketches last for the session.
 - Pull out a color palette with 10 variations, and copy it as HEX, RGB, HSL, or OKLCH.
 
+<p align="center">
+  <img src="docs/screenshots/palette.webp" alt="A 12-color palette extracted from a painting, with buttons for 10 variations" width="720">
+</p>
+
 ### Practice drawing
 
 - Run timed gesture sessions from your whole library, your tags, your favorites, or a single board.
 - Set 15 seconds to 15 minutes per pose, or pick a ready-made session such as a 10-minute warmup or 25-minute croquis.
 - Flip, grayscale, and grid tools work while the timer runs.
+
+<p align="center">
+  <img src="docs/screenshots/practice.webp" alt="A timed practice session showing a red chalk figure study with a thirds grid and a countdown">
+</p>
 
 ### Send it to Blender
 
@@ -179,3 +203,5 @@ Zip a project and send it, or open the app from another device on your network o
 ## Built with
 
 React, TypeScript, Go, SQLite, FFmpeg, and Tauri. The [architecture notes](docs/architecture.md) explain how it fits together.
+
+The screenshots use CC0 artwork and film. [See the credits](docs/screenshots/README.md).

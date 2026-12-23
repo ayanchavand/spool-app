@@ -85,8 +85,10 @@ export function MediaBatchFlow({
     for (const f of newFiles) {
       const ext = f.name.substring(f.name.lastIndexOf(".")).toLowerCase();
       const isSupported = [
-        ".gif", ".mp4", ".webm", ".mov", ".mkv", ".avi",
-        ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg"
+        // Keep in sync with the server's /api/media/upload allow-list.
+        ".gif", ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v", ".flv",
+        ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".svg",
+        ".tif", ".tiff", ".tga", ".exr", ".hdr"
       ].includes(ext);
 
       if (isSupported) {
@@ -142,6 +144,7 @@ export function MediaBatchFlow({
     setImportStatus("uploading");
 
     const folderParam = targetFolder || undefined;
+    let tagFailures = 0;
 
     try {
       for (let i = 0; i < mediaFiles.length; i++) {
@@ -149,7 +152,7 @@ export function MediaBatchFlow({
         setUploadingFileName(currentFile.name);
         setUploadingIndex(i);
 
-        await uploadMediaFile(
+        const uploadRes = await uploadMediaFile(
           rootPath,
           currentFile.name,
           currentFile,
@@ -161,17 +164,28 @@ export function MediaBatchFlow({
         );
 
         if (mediaTags.length > 0) {
-          const relPath = folderParam
-            ? `refvault_media/${folderParam}/${currentFile.name}`
-            : `refvault_media/${currentFile.name}`;
+          // Tag the file where it actually landed: the server may rename it to
+          // avoid overwriting, and the media folder may use legacy casing.
+          const relPath = uploadRes.relativePath;
           try {
+            if (!relPath) throw new Error("upload did not report its path");
             await updateMediaTags({
               rootPath,
               mediaRelativePath: relPath,
               tags: mediaTags,
             });
-          } catch {}
+          } catch {
+            tagFailures++;
+          }
         }
+      }
+
+      if (tagFailures > 0) {
+        showToast({
+          type: "warning",
+          title: "Some tags not applied",
+          message: `Tags could not be applied to ${tagFailures} of ${mediaFiles.length} file(s).`,
+        });
       }
 
       setImportStatus("done");

@@ -353,21 +353,14 @@ export function SplitPlanEditor({
       } else if (e.shiftKey && (e.key === ' ' || e.code === 'Space')) {
         e.preventDefault();
         toggleAuditionSelection();
-      } else if (!e.shiftKey && (e.key === ' ' || e.code === 'Space')) {
-        // Plain Space: Standard Play/Pause playback
-        if (videoRef?.current) {
-          e.preventDefault();
-          if (videoRef.current.paused) {
-            videoRef.current.play().catch(() => {});
-          } else {
-            videoRef.current.pause();
-          }
-        }
       }
+      // Plain Space is left to the surrounding VideoPlayer, which owns play/pause.
+      // Keys handled here call preventDefault so the player skips them (e.g. M = marker, not mute).
     }
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    // Capture phase so this runs before the VideoPlayer's window listener.
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [
     handleSetInToPlayhead,
     handleSetOutToPlayhead,

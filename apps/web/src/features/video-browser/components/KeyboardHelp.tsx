@@ -15,6 +15,7 @@ export function KeyboardHelp({ isOpen, onClose }: KeyboardHelpProps) {
     { key: ', / .', description: 'Step 1 frame backward / forward' },
     { key: 'Shift + , / .', description: 'Jump 5 frames backward / forward' },
     { key: 'C', description: 'Capture frame snapshot' },
+    { key: 'G', description: 'Create GIF from current time' },
     { key: 'P', description: 'Toggle Picture-in-Picture mode' },
     { key: 'F', description: 'Toggle Fullscreen mode' },
     { key: 'M', description: 'Add clip segment marker at current time' },

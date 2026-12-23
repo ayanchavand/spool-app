@@ -14,17 +14,22 @@ import {
   FastForward,
   MoreHorizontal,
   Loader2,
+  ImagePlay,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AnimatedPlayPause,
   AnimatedVolume,
   AnimatedMaximize,
 } from '../../../components/ui/animated-icons';
-import { captureFrame, ApiError } from '../../../lib/api';
+import { captureFrame, createGif, ApiError } from '../../../lib/api';
+import { queryKeys } from '../../../lib/queries';
+import { GIF_MAX_SECONDS, GIF_MIN_SECONDS, readGifSeconds, writeGifSeconds } from '../../../lib/gifSettings';
 import { KeyboardHelp } from './KeyboardHelp';
 import { useToast } from '../../../components/ui/ToastProvider';
 
 const TIME_DISPLAY_STORAGE_KEY = 'rv.player.timeDisplay';
+
 const SPEED_OPTIONS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4];
 
 type TimeDisplayMode = 'timecode' | 'frames';
@@ -132,6 +137,7 @@ export function VideoPlayer({
   const videoRef = externalVideoRef || internalVideoRef;
 
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
 
   const [isPaused, setIsPaused] = useState(true);
   const [playRate, setPlayRate] = useState(1);
@@ -143,6 +149,9 @@ export function VideoPlayer({
 
   const [isCapturing, setIsCapturing] = useState(false);
   const [shutterFlash, setShutterFlash] = useState(false);
+  const [isCreatingGif, setIsCreatingGif] = useState(false);
+  const [gifSeconds, setGifSeconds] = useState<number>(readGifSeconds);
+  const [gifSecondsDraft, setGifSecondsDraft] = useState<string>(() => String(readGifSeconds()));
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
 
   // One time readout that toggles between timecode and frame count (remembered).
@@ -651,9 +660,49 @@ export function VideoPlayer({
     }
   }
 
+  function commitGifSeconds(raw: string) {
+    const next = writeGifSeconds(parseFloat(raw));
+    setGifSeconds(next);
+    setGifSecondsDraft(String(next));
+  }
+
+  // One-click GIF: export `gifSeconds` from the current playhead into the media library.
+  async function handleCreateGif() {
+    const video = videoRef.current;
+    if (!video || isCreatingGif) return;
+    const start = video.currentTime;
+    setIsCreatingGif(true);
+    try {
+      const response = await createGif({
+        rootPath,
+        mediaPath: selectedMediaPath,
+        start,
+        duration: gifSeconds,
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.media(rootPath) });
+      const filename = response.savedPath.split('/').pop() || 'clip.gif';
+      showToast({
+        type: 'success',
+        title: 'GIF Created',
+        message: `Saved ${gifSeconds}s GIF as "${filename}".`,
+      });
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Failed to create GIF.';
+      showToast({ type: 'error', title: 'GIF Failed', message: msg });
+    } finally {
+      setIsCreatingGif(false);
+    }
+  }
+
+  // The shortcut listener below is not re-bound on every render; read the latest handler.
+  const createGifRef = useRef(handleCreateGif);
+  createGifRef.current = handleCreateGif;
+
   // Global Keyboard listener for Pro Shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      // A nested editor (Clip Studio) already handled this key.
+      if (e.defaultPrevented) return;
       const activeEl = document.activeElement;
       const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
       if (isTyping) return;
@@ -706,6 +755,9 @@ export function VideoPlayer({
         if (videoRef.current && videoRef.current.paused) {
           handleCaptureFrame();
         }
+      } else if (keyLower === 'g') {
+        e.preventDefault();
+        void createGifRef.current();
       } else if (keyLower === 'p') {
         e.preventDefault();
         handleTogglePiP();
@@ -1002,6 +1054,35 @@ export function VideoPlayer({
         >
           {isCapturing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
         </ControlButton>
+
+        {/* One-click GIF from the playhead, with an editable length (seconds, remembered) */}
+        <div className="flex shrink-0 items-center rounded-lg hover:bg-[var(--surface-3)]">
+          <ControlButton
+            label={isCreatingGif ? 'Creating GIF…' : `Create ${gifSeconds}s GIF from current time (G)`}
+            onClick={handleCreateGif}
+            disabled={isCreatingGif}
+          >
+            {isCreatingGif ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlay className="h-4 w-4" />}
+          </ControlButton>
+          <label className="flex items-center pr-2 font-mono text-xs text-[var(--text-secondary)]" title="GIF length in seconds">
+            <input
+              type="number"
+              inputMode="decimal"
+              min={GIF_MIN_SECONDS}
+              max={GIF_MAX_SECONDS}
+              step={0.5}
+              value={gifSecondsDraft}
+              onChange={(e) => setGifSecondsDraft(e.target.value)}
+              onBlur={(e) => commitGifSeconds(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              aria-label="GIF length in seconds"
+              className="w-8 bg-transparent text-right tabular-nums [appearance:textfield] focus:outline-none focus-visible:text-[var(--text-primary)] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            s
+          </label>
+        </div>
 
         {/* Mute, with the volume slider revealed on hover / focus */}
         <div className="group/vol flex shrink-0 items-center">

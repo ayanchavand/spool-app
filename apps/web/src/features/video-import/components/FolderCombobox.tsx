@@ -40,11 +40,20 @@ export function FolderCombobox({
   const [subfolderName, setSubfolderName] = useState("");
   const [pathCopied, setPathCopied] = useState(false);
 
-  // Sync if prop changes externally
+  // Last value this component reported to the parent. The parent echoes it
+  // back as `selectedFolder`; only a value that differs from it is a real
+  // external change (e.g. Pinterest preview suggesting a board folder). Without
+  // this guard the echoed "parent/sub" was copied into existingFolder and the
+  // subfolder was appended again on every render ("sub/sub/sub...").
+  const lastEmittedRef = React.useRef(selectedFolder);
+
   React.useEffect(() => {
-    if (selectedFolder !== existingFolder) {
-      setExistingFolder(selectedFolder);
-    }
+    if (selectedFolder === lastEmittedRef.current) return;
+    lastEmittedRef.current = selectedFolder;
+    setExistingFolder(selectedFolder);
+    setSubfolderName("");
+    setCustomPath("");
+    setIsCustomMode(false);
   }, [selectedFolder]);
 
   const flattenedFolders = useMemo(() => flattenFolderNodes(folders), [folders]);
@@ -57,15 +66,21 @@ export function FolderCombobox({
     }
     return target
       .replace(/\\/g, "/")
-      .replace(/^refvault_media\/?/i, "")
-      .replace(/^refVault_Media\/?/i, "")
-      .replace(/^\/+|\/+$/g, "");
+      .replace(/^refvault_media(\/|$)/i, "")
+      .split("/")
+      .map((seg) => seg.trim())
+      .filter((seg) => seg !== "" && seg !== "." && seg !== "..")
+      .join("/");
   }, [isCustomMode, customPath, existingFolder, subfolderName]);
 
   const hasIllegalChars = useMemo(() => {
     const raw = isCustomMode ? customPath : subfolderName;
-    return /[:*?"<>|]/.test(raw);
+    return /[:*?"<>|]/.test(raw) || /(^|[\\/])\.\.([\\/]|$)/.test(raw);
   }, [isCustomMode, customPath, subfolderName]);
+
+  // When the existing folder isn't in the list (e.g. a suggested new folder),
+  // still show it in the select instead of silently displaying the root.
+  const existingIsListed = existingFolder === "" || flattenedFolders.some((f) => f.path === existingFolder);
 
   const handleCopyPath = () => {
     const full = `refvault_media/${effectiveTarget || ""}`.replace(/\/+$/, "");
@@ -81,6 +96,8 @@ export function FolderCombobox({
 
   // Sync to parent when effective target changes
   React.useEffect(() => {
+    if (effectiveTarget === lastEmittedRef.current) return;
+    lastEmittedRef.current = effectiveTarget;
     onChangeFolder(effectiveTarget);
   }, [effectiveTarget, onChangeFolder]);
 
@@ -95,8 +112,10 @@ export function FolderCombobox({
           type="button"
           disabled={disabled}
           onClick={() => {
+            // Start the new-folder path from the current selection so toggling
+            // modes doesn't silently reset the destination to the media root.
+            setCustomPath(isCustomMode ? "" : existingFolder);
             setIsCustomMode((prev) => !prev);
-            setCustomPath("");
             setSubfolderName("");
           }}
           className="text-xs font-semibold text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer select-none"
@@ -129,7 +148,7 @@ export function FolderCombobox({
           {hasIllegalChars ? (
             <p className="text-xs text-rose-400 flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              Folder name cannot contain : * ? " &lt; &gt; |
+              Folder name cannot contain : * ? " &lt; &gt; | or ..
             </p>
           ) : (
             <p className="text-[11px] text-[var(--text-tertiary)] font-mono">
@@ -147,6 +166,9 @@ export function FolderCombobox({
             className="rv-input w-full text-xs font-mono cursor-pointer py-2 pl-3 pr-8 appearance-none bg-[var(--surface-2)]"
           >
             <option value="">📁 / (Root Vault Media Folder)</option>
+            {!existingIsListed && (
+              <option value={existingFolder}>📁 {existingFolder} (new)</option>
+            )}
             {flattenedFolders.map((f) => (
               <option key={f.path} value={f.path}>
                 {"\u00A0\u00A0".repeat(f.depth)}📁 {f.name} ({f.path})
@@ -165,6 +187,12 @@ export function FolderCombobox({
               className="text-xs font-mono flex-1 h-8"
             />
           </div>
+          {hasIllegalChars && (
+            <p className="text-xs text-rose-400 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              Folder name cannot contain : * ? " &lt; &gt; | or ..
+            </p>
+          )}
         </div>
       )}
 

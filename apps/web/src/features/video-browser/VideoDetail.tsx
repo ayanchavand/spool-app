@@ -7,6 +7,7 @@ import { VideoPlayer } from './components/VideoPlayer';
 import { MetadataPanel } from './components/MetadataPanel';
 import { ClipCard } from './components/ClipCard';
 import { SplitPlanEditor } from './components/SplitPlanEditor';
+import { parseFramerate } from '../../lib/video';
 import {
   Scissors,
   Film,
@@ -444,13 +445,12 @@ export function VideoDetail({
           <button
             type="button"
             onClick={() => {
-              const parsedFps = video.framerate ? parseFloat(video.framerate) : undefined;
               navigate({
                 view: 'ANALYZE_VIDEO',
                 mediaPath: selectedMediaPath,
                 initialTime: currentTime,
                 backView: 'VIEW_VIDEO',
-                framerate: parsedFps && !isNaN(parsedFps) && parsedFps > 0 ? parsedFps : undefined,
+                framerate: parseFramerate(video.framerate) ?? undefined,
               });
             }}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-text)] hover:brightness-110 text-xs font-semibold transition cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-0)]"

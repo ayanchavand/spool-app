@@ -32,38 +32,43 @@ If you ever decide to stop using this, your files are still just... there, organ
 
 ## How it's organized
 
-Your library is split into three main folders:
+Your libraries live in one folder that holds your projects. Each project is a regular folder with this layout:
 
 ```
-Reference Library/
+ReferenceVault/                 ← your projects folder
 │
-├── boards/
-│   ├── main_board.json
-│   └── ...
-│
-├── videos/
-│   ├── Parkour Jump/
-│   │   ├── main.mp4
-│   │   ├── metadata.json
-│   │   ├── clips.json
-│   │   ├── split_plan.json
-│   │   └── clips/
-│   │       ├── Jump 01.mp4
-│   │       └── Jump 02.mp4
-│   │
-│   └── ...
-│
-└── media/
-    ├── images/
-    ├── gifs/
-    └── videos/
+└── My Project/
+    ├── library.json            ← custom fields and categories for this project
+    │
+    ├── boards/
+    │   ├── main_board.json
+    │   └── ...
+    │
+    ├── refvault_videos/
+    │   ├── parkour-jump/
+    │   │   ├── main.mp4
+    │   │   ├── metadata.json
+    │   │   ├── clips.json
+    │   │   ├── split_plan.json
+    │   │   └── clips/
+    │   │       ├── scene_01.mp4
+    │   │       └── scene_02.mp4
+    │   │
+    │   └── ...
+    │
+    └── refvault_media/
+        ├── concept-art/
+        ├── gifs/
+        └── ...                 ← any folders you like
 ```
 
 **boards/** holds plain JSON files for your PureRef-style infinite moodboards.
 
-**videos/** is for long-form reference footage, think motion reference, fight choreography, parkour runs, animal locomotion, camera moves from films, gameplay recordings, dance breakdowns, tutorials, or anything you'd want to sit down and actually study or pull clips from. Each one keeps its own metadata, notes, ratings, and any clips you've made from it, all sitting right next to the source file.
+**refvault_videos/** is for long-form reference footage, think motion reference, fight choreography, parkour runs, animal locomotion, camera moves from films, gameplay recordings, dance breakdowns, tutorials, or anything you'd want to sit down and actually study or pull clips from. Each one keeps its own metadata, notes, ratings, and any clips you've made from it, all sitting right next to the source file.
 
-**media/** is more of a general inspiration dump — concept art, screenshots, stuff you saved off Pinterest, GIFs, whatever. You can browse it as a randomized feed or drag it onto your canvas boards.
+**refvault_media/** is more of a general inspiration dump — concept art, screenshots, stuff you saved off Pinterest, GIFs, whatever. Organize it into any folders you like; tags, ratings and notes for each file sit next to it in a small hidden `.<file>.json`. You can browse it as a randomized feed or drag it onto your canvas boards.
+
+Libraries from older versions that use `refVault_Videos` / `refVault_Media`, or keep `library.json` inside the videos folder, keep working as they are.
 
 ## Sharing your library
 

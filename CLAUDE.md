@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Reference Vault (desktop product name **SPOOL**): a self-hosted, filesystem-first reference manager (videos, clips, images, GIFs, PureRef-style canvas boards). The user's library is plain folders + JSON sidecars; nothing is uploaded anywhere. `features.md` catalogs frontend features; `README.md` is user-facing.
 
-Note: README says the backend is Fastify/TypeScript and the Docker port is 4310 — the server is actually **Go** (chi router), and defaults to port **4320** (Docker sets `PORT=4310`).
+Note: the server is **Go** (chi router) and defaults to port **4320**; Docker sets `PORT=4310`.
 
 ## Monorepo layout (npm workspaces: `apps/*`, `packages/*`)
 
@@ -45,7 +45,7 @@ Requires Node >= 22 and Go (Docker uses 1.26). There is no lint script defined a
 ## Architecture notes
 
 - **Runs in three modes** — browser dev, Docker, Tauri desktop. `apps/web/src/lib/desktop.ts` (`isTauri()`) gates native features (directory picker, opener) and must degrade gracefully in browser/Docker. Routing (`src/lib/router.ts`) uses a typed `Route` union and works in both hash (desktop) and history (browser) modes.
-- **Filesystem is the source of truth.** Library layout: `boards/*.json`, `videos/<name>/{main.mp4,metadata.json,clips.json,split_plan.json,clips/}`, `media/{images,gifs,videos}`. Per-item tags/rating/notes/custom fields live in JSON sidecars (`services/sidecar.go`, with an in-memory cache). A SQLite cache (`modernc.org/sqlite`, pure Go, at `<library>/.vault/cache.db`, WAL mode) is a derived index for fast search — it can be rebuilt by scanning (`services/scanner.go`); don't treat it as authoritative.
+- **Filesystem is the source of truth.** A *projects folder* (config `projectsRoot`) holds projects; a project is a folder containing `refvault_videos/` or `refvault_media/` (`services.IsProjectDir`). Project layout: `library.json`, `boards/*.json`, `refvault_videos/<name>/{main.mp4,metadata.json,clips.json,split_plan.json,clips/}`, `refvault_media/**`. All layout names and the legacy `refVault_Videos`/`refVault_Media` spelling go through `services/layout.go` (`MediaDirPath`, `VideosDirPath`, `StripMediaPrefix`, `InitProject` — the only scaffold). Listing projects and looking up folders never create anything. Per-item tags/rating/notes/custom fields live in JSON sidecars (`services/sidecar.go`, with an in-memory cache). A SQLite cache (`modernc.org/sqlite`, pure Go, at `<library>/.vault/cache.db`, WAL mode) is a derived index for fast search — it can be rebuilt by scanning (`services/scanner.go`); don't treat it as authoritative.
 - **Backend services** (`pkg/services`): ffmpeg wrapper + binary resolver (`ffmpeg.go`, `binary_resolver.go`), clip trimming (`video_trim.go`), import (`import_manager.go`, `import_url.go`, `pinterest.go`), `boards.go` (canvas), `organizer.go`, `drive_*` (drive detection, platform-split via `_windows.go`/`_other.go`), `stats.go`, `annotations.go`, `blender.go`. Routes in `pkg/routes/*_routes.go` are thin handlers; `routes.go` holds shared helpers like `sendJSON`/`sendError` and `isContained` (symlink-aware path containment check — use it for any user-supplied path).
 - **Frontend data flow:** `src/lib/api.ts` / `lib/api/*` are the HTTP client, `lib/queries.ts` the TanStack Query hooks; types come from `packages/shared`. Keep shared request/response types there in sync with Go `pkg/models/types.go`.
 - Vite production build splits vendor chunks manually (`vite.config.ts`); Tauri `frontendDist` is `apps/web/dist`.

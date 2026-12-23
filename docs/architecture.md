@@ -36,6 +36,12 @@ Keep shared request/response types in `packages/shared` in sync with `apps/serve
   .vault/{favorites.json, thumbs/, cache.db}
 ```
 
+Projects are found by one function, `services.FindProjects`: the folder itself, then two levels below it. A folder is a project only when it holds a videos or media folder. External drives also carry a hidden `.refvault.txt` in their root with the last project opened there and a drive id. It is a pointer, never proof of a project, and the id lets the app follow a drive that comes back under another letter. While a drive is unplugged the local workspace stands in and the saved settings are left alone.
+
+## Video analysis and Blender
+
+Analyzer frame *n* is the picture on screen at `n / fps`, where fps is the framerate chosen in the analyzer. The browser (`video-analyzer/frameTime.ts`), the clip renderer (`services.TrimAnnotatedLoopToTemp`) and the add-on (`utils/timeline_utils.py`) all follow that rule. Every "Send to Blender" button checks for a saved analysis. If there is one, `/api/blender/trim-loop-send` renders the video at that framerate (or sends the original when it already matches) along with its pose markers. The add-on sets the scene framerate and creates the timeline markers. `apps/refvault_blender` is a copy of `apps/blender-addon`; keep them identical.
+
 ## Library-root selection
 
 The web app remembers the last selected root in browser `localStorage` as a convenience only. The server does not persist it. If it is missing or invalid, the user selects a library folder again.

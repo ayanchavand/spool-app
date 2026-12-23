@@ -269,6 +269,34 @@ The **Canvas (`PureRefCanvas.tsx`)** is a GPU-accelerated, infinite 2D spatial w
 - **Transactional Undo / Redo (`Ctrl + Z` / `Ctrl + Y`)**: Full undo/redo history stack for all moves, transforms, styling, and grouping actions.
 - **High-Efficiency Auto-Save**: Debounced auto-save with SHA-256 state fingerprinting and `AbortController` protection to eliminate redundant disk writes.
 
+### Working Alongside Another App (`CanvasWindowControls.tsx`)
+The board doubles as a second monitor for the artist's eyes while they work in Blender, Krita or Photoshop.
+- **Pin on Top (`Alt + P`, desktop only)**: Keeps the SPOOL window above other apps (uses the Tauri `toggle_always_on_top` command); the header button shows the pinned state.
+- **Window Opacity (30-100%, desktop only)**: Header slider fades the entire window (`set_window_opacity`; Windows only for now, other platforms report it as unsupported).
+- **Click-Through (`Alt + T`, desktop only)**: The window ignores the mouse so clicks reach the app underneath. A global shortcut (`Ctrl + Alt + Shift + C`, registered with the Tauri global-shortcut plugin) turns it off, and a persistent on-screen hint names it.
+- **View-Only Lock (`Alt + L`, all platforms)**: Blocks drag, resize, rotate, crop, delete, text edits, drops and pastes while pan, zoom, selection and focus keep working. It is a UI preference stored in `localStorage`, not in the board file.
+- **Compact Chrome**: While pinned, the header, tool rail and selection toolbar slide away until the cursor nears the top edge.
+
+### Study Tools (`CanvasCompareView.tsx`, `CanvasVideoControls.tsx`)
+- **Focus a Reference** (double-click, or `F` with one item selected): the camera glides to fit the node and every other node is dimmed. `Esc` returns to the previous viewport.
+- **Compare Two** (`C` side by side, `Shift + C` overlay): with two images/videos selected, opens a temporary view with matched heights, or one reference over the other at 50% with a wipe slider. Wheel zoom, drag pan, `Esc` exits; the board is untouched.
+- **Video References as Study Material**: hover (or select) a video node for a scrubber, play/pause (`K`), frame step (`,` / `.`, 24 fps), speed (`J`: 0.25x / 0.5x / 1x), mute (`N`) and loop in/out points (`Alt + [` / `Alt + ]`). `Shift + K` pauses or plays every video. `playbackRate`, `loopStart`, `loopEnd`, `paused` and `muted` persist on the node.
+- **Board-Wide Grayscale Check** (`Alt + Shift + G`): a view-only value check of the whole board; not saved and not in undo history.
+
+### Library Connection (`useCanvasLibraryIndex.ts`, `CanvasFindBar.tsx`, `CanvasRelinkDialog.tsx`)
+- **Node context menu**: *Open in Lightbox* (reuses `MediaLightbox`, cycles through the board's media), *Reveal in Media Organizer* (routes to `/organize?reveal=<path>`, which selects the file; library videos open in the video view) and *Show in File Manager* (desktop only).
+- **Hover Info**: resting on a media node for half a second shows filename, tags and rating from the cached library scan queries. Images carry sidecar tags only; ratings exist for library videos and clips.
+- **Find on Board (`Ctrl + F`)**: search by filename, tag, note text or palette hex; matches are outlined and `Enter` / `Shift + Enter` cycle the camera through them. Not saved.
+- **Relink Missing Media**: the "Media missing" placeholder has a *Relink…* button (pick any library file); the *Find Missing Media…* command probes every reference, matches by unique filename across the library and asks before relinking, as a single undoable step.
+
+### Performance at Scale (`CanvasNodeComponent.tsx`)
+- **Level of detail**: images whose on-screen long edge is under ~400 CSS px load the cached `/api/media/thumbnail` (sized `400 x devicePixelRatio`); zooming in loads the full image invisibly on top, and the thumbnail is only dropped after the full image has decoded, so there is no flash. GIFs always use the full file (to keep animating).
+- **Video pausing**: video nodes that are culled (unmounted) or scrolled out of the visible area stop decoding and resume when they come back.
+
+### Output (`canvasExport.ts`)
+- **Export as PNG (`Ctrl + Shift + E`)**: exports the selection (or the whole board) at 1x or 2x, with or without the canvas background, honoring crop, rotation, flips, grayscale/contrast/invert and opacity. Videos export their current frame. Desktop saves through the native save dialog; the browser downloads the file. Very large boards are scaled down to stay within canvas limits.
+- **Copy Selection as Image (`Ctrl + C`)**: copies the selection to the clipboard as a transparent PNG.
+
 ---
 
 ## 6. Gesture Drawing Practice Studio

@@ -784,9 +784,10 @@ Frame-by-frame animation breakdown studio for sketching lines of action, keyfram
    - Customizable previous frame color (default: Rose `#f43f5e`) and next frame color (default: Cyan `#06b6d4`).
    - Opacity slider (10% to 80%).
    - Range setting (1 to 3 frames backward and forward).
-4. **Keyframe Annotation Timeline (`AnalysisTimeline.tsx`)**:
-   - Scrubber track with visual keyframe bookmark pins (`*`).
-   - Frame step controls (`,`, `.`) and loop region selector.
+4. **Timeline (`AnalysisTimeline.tsx`, parts in `video-analyzer/timeline/`)**:
+   - Playback row: previous/next mark, frame step, play, current frame, framerate, Key/Breakdown buttons, speed, holds, snapshot.
+   - Dope sheet (`TimelineTracks.tsx`): a frame ruler, a lane for marks (one shape per pose type, a bar underneath when the frame has a sketch) and a lane for loops (overlapping loops get their own row). Drag to scrub by whole frames; wheel zooms at the pointer, Shift+wheel pans. Click a loop to switch it on or off; drag the active one to move it, or its ends to trim it.
+   - Loop and zoom row: In/Out, loop, back-and-forth, saved loops (rename, delete), send the loop to Blender, and a miniature of the whole video (`TimelineNavigator.tsx`) whose box is the visible part. `F` zooms to the loop, `Esc` shows everything.
 5. **Keyframes Drawer (`KeyframesDrawer.tsx`)**:
    - Side drawer cataloging all annotated frames with thumbnail previews and artist notes. Clicking jumps playhead to that frame.
 

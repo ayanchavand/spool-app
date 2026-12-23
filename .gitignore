@@ -2,28 +2,57 @@ node_modules/
 dist/
 coverage/
 .DS_Store
+Thumbs.db
 *.log
 
-# A local development fixture; reference media and metadata are never committed.
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Reference media and library data are never committed.
 ReferenceLibrary/
+Reference Library/
+refvault_media/
+refvault_videos/
+refVault_Media/
+refVault_Videos/
+scratch_benchmark_lib/
+.vault/
+*.db
+*.db-shm
+*.db-wal
 
 # Tooling and editor state.
 .vite/
 .eslintcache
-*.tar
-*.tar.gz
-*.zip
+*.tsbuildinfo
+.idea/
+.vscode/
 __pycache__/
+*.pyc
 
-# Go binary and cache output
+# Archives and installers
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
+*.exe
+*.msi
+*.dmg
+*.deb
+*.rpm
+*.AppImage
+
+# Go binary output
 apps/server/server
 apps/server/bin/
-.vault/
+bin/
 
 # Desktop Tauri output & resources
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/resources/bin/
 apps/desktop/src-tauri/gen/
-bin/
-*.exe
-

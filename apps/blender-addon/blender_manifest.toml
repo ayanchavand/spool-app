@@ -7,7 +7,7 @@ tagline = "Import references sent from Spool in real time"
 maintainer = "Spool Team <contact@spool.app>"
 type = "add-on"
 
-website = "https://github.com/your-username/reference-vault"
+website = "https://github.com/ayanchavand/spool-app"
 tags = ["3D View", "Import-Export"]
 
 blender_version_min = "4.2.0"

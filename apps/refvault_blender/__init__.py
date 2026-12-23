@@ -6,7 +6,7 @@ bl_info = {
     "location": "View3D > Sidebar (N) > Spool Tab",
     "description": "Receive references sent from Spool and import into Blender",
     "warning": "",
-    "doc_url": "https://github.com/your-username/reference-vault",
+    "doc_url": "https://github.com/ayanchavand/spool-app",
     "category": "3D View",
 }
 

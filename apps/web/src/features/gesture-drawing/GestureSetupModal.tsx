@@ -37,6 +37,7 @@ interface GestureSetupModalProps {
   videos: ScannedVideo[];
   boards: CanvasBoardInfo[];
   allTags: string[];
+  favorites: Set<string>;
   initialConfig?: Partial<GestureSessionConfig>;
   onStartSession: (config: GestureSessionConfig) => void;
   onCancel: () => void;
@@ -48,6 +49,7 @@ export function GestureSetupModal({
   videos,
   boards,
   allTags,
+  favorites,
   initialConfig,
   onStartSession,
   onCancel,
@@ -99,17 +101,13 @@ export function GestureSetupModal({
       const b = boards.find((item) => item.id === config.boardId);
       poolCount = b ? b.nodeCount : 0;
     } else if (config.sourceType === "favorites") {
-      try {
-        const saved = localStorage.getItem("rv_clip_feed_favorites");
-        const favs: string[] = saved ? JSON.parse(saved) : [];
-        poolCount = favs.length;
-      } catch {
-        poolCount = 0;
-      }
+      poolCount = mediaItems.filter(
+        (i) => favorites.has(i.relativePath) && (i.type === "video" ? includeVideos : includeImages)
+      ).length;
     }
 
     return poolCount;
-  }, [config, mediaItems, videos, boards]);
+  }, [config, mediaItems, videos, boards, favorites]);
 
   const handleToggleTag = (tag: string) => {
     setConfig((prev) => {

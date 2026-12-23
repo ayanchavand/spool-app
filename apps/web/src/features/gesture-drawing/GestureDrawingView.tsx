@@ -4,7 +4,9 @@ import {
   scanLibrary,
   fetchBoards,
   fetchBoard,
+  fetchProjectFavorites,
   saveBoard,
+  toggleProjectFavorite,
 } from "../../lib/api";
 import { buildMediaUrl, shuffleArray } from "../clip-feed/utils";
 import { useVaultNavigate } from "../../lib/router";
@@ -40,6 +42,34 @@ interface GestureDrawingViewProps {
   initialBoardId?: string;
   initialMode?: string;
   onToast?: (message: string, type?: "success" | "error" | "info") => void;
+}
+
+const BROWSER_FAVORITES_KEY = "rv_clip_feed_favorites";
+
+/**
+ * Moves favorites that older versions kept in localStorage into the project.
+ * Only entries that belong to this project are moved; the rest stay for theirs.
+ */
+function recoverBrowserFavorites(rootPath: string, items: ScannedMediaItem[]): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(BROWSER_FAVORITES_KEY) || "[]");
+    if (!Array.isArray(saved) || saved.length === 0) return [];
+    const inProject = new Set(items.map((i) => i.relativePath));
+    const paths = saved.map((p) => String(p).replace(/^media-|^clip-/, ""));
+    const recovered = [...new Set(paths.filter((p) => inProject.has(p)))];
+    if (recovered.length === 0) return [];
+
+    Promise.all(recovered.map((p) => toggleProjectFavorite(rootPath, p, true)))
+      .then(() => {
+        const rest = paths.filter((p) => !inProject.has(p));
+        if (rest.length > 0) localStorage.setItem(BROWSER_FAVORITES_KEY, JSON.stringify(rest));
+        else localStorage.removeItem(BROWSER_FAVORITES_KEY);
+      })
+      .catch((err) => console.warn("[Practice] Failed to move browser favorites:", err));
+    return recovered;
+  } catch {
+    return [];
+  }
 }
 
 export function GestureDrawingView({
@@ -119,14 +149,8 @@ export function GestureDrawingView({
   );
 
   // ─── Favorites State ─────────────────────────────────────────────────────
-  const [favorites, setFavorites] = useState<Set<string>>(() => {
-    try {
-      const saved = localStorage.getItem("rv_clip_feed_favorites");
-      return saved ? new Set(JSON.parse(saved)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
+  // Loaded from the project (.vault/favorites.json), shared with the Media Wall.
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
 
   // Load Library References, Boards & Tags
   useEffect(() => {
@@ -137,13 +161,18 @@ export function GestureDrawingView({
       scanMedia(rootPath).catch(() => ({ items: [] })),
       scanLibrary(rootPath).catch(() => ({ videos: [] })),
       fetchBoards(rootPath).catch(() => ({ boards: [] })),
+      fetchProjectFavorites(rootPath).catch(() => ({ favorites: [] })),
     ])
-      .then(([mediaRes, libRes, boardsRes]) => {
+      .then(([mediaRes, libRes, boardsRes, favoritesRes]) => {
         const items = mediaRes.items || [];
         const vids = libRes.videos || [];
         setMediaItems(items);
         setVideos(vids);
         setBoards(boardsRes.boards || []);
+
+        // Poses starred here used to be kept in the browser only.
+        const recovered = recoverBrowserFavorites(rootPath, items);
+        setFavorites(new Set([...(favoritesRes.favorites || []), ...recovered]));
 
         // Aggregate unique tags
         const tagSet = new Set<string>();
@@ -468,21 +497,27 @@ export function GestureDrawingView({
   const handleToggleFavorite = useCallback(() => {
     if (!currentPoseItem) return;
     const id = currentPoseItem.relativePath;
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-        onToast?.("Removed from favorites", "info");
-      } else {
-        next.add(id);
-        onToast?.("Added to favorites!", "success");
-      }
-      try {
-        localStorage.setItem("rv_clip_feed_favorites", JSON.stringify(Array.from(next)));
-      } catch {}
-      return next;
-    });
-  }, [currentPoseItem, onToast]);
+    const isNowFavorite = !favorites.has(id);
+    const apply = (favorite: boolean) =>
+      setFavorites((prev) => {
+        const next = new Set(prev);
+        if (favorite) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+
+    apply(isNowFavorite);
+    toggleProjectFavorite(rootPath, id, isNowFavorite)
+      .then(() =>
+        isNowFavorite
+          ? onToast?.("Added to favorites!", "success")
+          : onToast?.("Removed from favorites", "info")
+      )
+      .catch(() => {
+        apply(!isNowFavorite);
+        onToast?.("Couldn't save the favorite. Try again.", "error");
+      });
+  }, [currentPoseItem, favorites, rootPath, onToast]);
 
   // Quick Drop Reference to Active Board
   const handleAddToActiveBoard = useCallback(async () => {
@@ -649,6 +684,7 @@ export function GestureDrawingView({
           videos={videos}
           boards={boards}
           allTags={allTags}
+          favorites={favorites}
           initialConfig={config}
           onStartSession={handleStartSession}
           onCancel={() => navigate({ view: "BROWSE_LIBRARY" })}

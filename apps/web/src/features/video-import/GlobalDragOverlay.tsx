@@ -308,7 +308,7 @@ export function GlobalDragOverlay({ rootPath, libraryConfig, onImportSuccess, di
         This prevents the DOM insertion/removal that causes spurious dragleave events.
       */}
       <div
-        className={`fixed inset-0 z-[100] flex flex-col items-center justify-center p-6 text-white select-none transition-all duration-200 ${
+        className={`fixed inset-0 z-[var(--z-modal)] flex flex-col items-center justify-center p-6 text-white select-none transition-all duration-200 ${
           isVisible
             ? "opacity-100 visible pointer-events-auto bg-[#0a0b0f]/95 backdrop-blur-md"
             : "opacity-0 invisible pointer-events-none bg-transparent"
